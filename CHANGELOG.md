@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- [`docs/probing-providers.md`](docs/probing-providers.md) (issue #26): how to point `probe` at OpenRouter, Groq, Together, Fireworks and DeepInfra, with each base URL, model-name format and a command, taken from the providers' documentation on 2026-12-11. The commands have not been run against a live account. Docs only.
+
 ## [0.3.0] - 2026-11-19
 
 Ask the matrix without a checkout (`lookup`, a versioned `matrix.json`, an MCP server, badges), probe the Responses API
