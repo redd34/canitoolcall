@@ -119,6 +119,8 @@ def test_parser_selection(family: str, model: str, thinking: bool | None, parser
         ("nemotron", "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16"),
         ("nemotron", "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-Base-BF16"),
         ("nemotron", "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-GenRM"),
+        # The repo name is anchored at its start too (start of the id or after the org).
+        ("nemotron", "evil/XNVIDIA-Nemotron-3-Nano-4B-BF16"),
         ("seed-oss", "ByteDance-Seed/Seed-OSS-36B-Instruct"),
     ],
 )

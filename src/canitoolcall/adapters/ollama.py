@@ -124,14 +124,14 @@ PARSER_RULES: tuple[ParserRule, ...] = (
     # Base/GenRM and quantized repos match no rule.
     ParserRule(
         "nemotron",
-        r"NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16$",
+        r"(^|/)NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16$",
         "nemotron-3.5-nano",
         "create/metadata.go nemotronRendererParserNameFromTemplate: nemotron_h + '{reasoning effort: efficient}' "
         "in the template -> nemotron-3.5-nano",
     ),
     ParserRule(
         "nemotron",
-        r"NVIDIA-Nemotron-(3-Nano-4B|3-Nano-30B-A3B|3-Super-120B-A12B|3\.5-Lightning-30B-A3B)-BF16$",
+        r"(^|/)NVIDIA-Nemotron-(3-Nano-4B|3-Nano-30B-A3B|3-Super-120B-A12B|3\.5-Lightning-30B-A3B)-BF16$",
         "nemotron-3-nano",
         "create/metadata.go nemotronRendererParserNameFromTemplate: nemotron_h architectures -> nemotron-3-nano",
     ),

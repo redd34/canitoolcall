@@ -32,7 +32,7 @@ The HF API was queried by author on 2026-09-25, sorted by downloads and by creat
 - **Google:** Gemma 4 (2026-03…05) is current.
 - **Mistral:** Mistral-Medium-3.5 and Small-4 (2026-01…03) are current.
 - **OpenAI:** gpt-oss (2025-08) is still the only open-weight LLM.
-- **NVIDIA** (queried 2026-11-19 for the `nemotron` family): Nemotron-3-Nano-4B is the most-downloaded Nemotron 3/3.5 text model; Nemotron-3.5-Lightning (2026-08) is the 3.5 text model covered. Nemotron-3.5-Bolt (2026-10, Gemma 4 based) and the image-text Nemotron-3.5-Super-VL (2026-10) are not covered.
+- **NVIDIA** (queried 2026-11-19 for the `nemotron` family): Nemotron-3-Nano-4B is the reference the generator renders the Nemotron 3 fixtures from; Nemotron-3.5-Lightning (2026-08) is the 3.5 text model covered. Nemotron-3.5-Bolt (2026-10, Gemma 4 based) and the image-text Nemotron-3.5-Super-VL (2026-10) are not covered.
 - **Meta:** there has been no new open-weight Llama since Llama 4 (2025-04). Llama is kept because 3.x is still among the most-downloaded instruct models (Llama-3.1-8B-Instruct has 6.2M downloads).
 
 ### Not covered yet (next candidates)

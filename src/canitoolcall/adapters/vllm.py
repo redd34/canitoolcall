@@ -194,7 +194,7 @@ PARSERS: dict[str, tuple[ModelRule, ...]] = {
         # Only the five repos whose templates docs/formats/nemotron.md checked. Nemotron-3.5-Bolt (Gemma 4
         # based), 3.5-Super-VL, 3-Nano-Omni, the Base/GenRM and quantized repos match no rule.
         _rule(
-            r"NVIDIA-Nemotron-(3-Nano-4B|3-Nano-30B-A3B|3-Super-120B-A12B|3\.5-Lightning-30B-A3B|3-Ultra-550B-A55B)"
+            r"(^|/)NVIDIA-Nemotron-(3-Nano-4B|3-Nano-30B-A3B|3-Super-120B-A12B|3\.5-Lightning-30B-A3B|3-Ultra-550B-A55B)"
             r"-BF16$",
             "qwen3_coder",
             "nemotron_v3",

@@ -84,6 +84,7 @@ def test_supports_mapped_models(family: str, model: str, parser: str) -> None:
         ("gpt-oss", "openai/gpt-oss-20b", "no tool parser"),
         ("deepseek", "deepseek-ai/DeepSeek-V3.1", "no tool parser"),
         ("llama", "meta-llama/Llama-3.3-70B-Instruct", "no tool parser"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16", "not wired up or replayed"),
         ("mistral", "mistralai/Mistral-Small-3.2-24B-Instruct-2506", "infers no tool parser"),
         ("qwen3-hermes", "Qwen/Qwen3-235B-A22B", "not a reference model"),
     ],

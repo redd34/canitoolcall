@@ -1,7 +1,7 @@
 # NVIDIA Nemotron 3 and 3.5, slug `nemotron`
 
-**Models** (Hugging Face `nvidia/` org, by downloads on 2026-11-19):
-- NVIDIA-Nemotron-3-Nano-4B-BF16 (2026-03, the most-downloaded Nemotron 3/3.5 text model) and Nemotron-3-Nano-30B-A3B (2025-12)
+**Models** (Hugging Face `nvidia/` org, listed 2026-11-19):
+- NVIDIA-Nemotron-3-Nano-4B-BF16 (2026-03, the reference whose template renders the `v3-*` fixtures) and Nemotron-3-Nano-30B-A3B (2025-12)
 - NVIDIA-Nemotron-3-Super-120B-A12B (2026-03)
 - NVIDIA-Nemotron-3.5-Lightning-30B-A3B (2026-08)
 - NVIDIA-Nemotron-3-Ultra-550B-A55B (2026-06)
@@ -13,9 +13,10 @@ Nemotron-3-Nano-Omni-30B-A3B-Reasoning, the `-Base-BF16` and `-GenRM` repos, the
 (templates not checked), and the earlier Nemotron Nano v2 (`<TOOLCALL>` JSON).
 
 **Adapter scope.** The vLLM, SGLang and Ollama rules name only the five BF16 repos above, so every other repo id is
-reported `unsupported` (no mapping) rather than assumed to share a template. vLLM and Ollama match the repo name to
-its end (`…-BF16$`). SGLang's `ParserRule` only supports case-insensitive substrings, so there an id that adds a
-suffix after one of the five `…-BF16` names would also match (no such repo was found on 2026-11-19).
+reported `unsupported` (no mapping) rather than assumed to share a template. vLLM and Ollama match the whole repo name
+(`(^|/)NVIDIA-Nemotron-…-BF16$`). SGLang's `ParserRule` only supports case-insensitive substrings, so there an id that
+adds a prefix or suffix to one of the five `NVIDIA-Nemotron-…-BF16` names would also match. No such repo was found on
+2026-11-19 or 2026-12-11; `nvidia/Nemotron-3-Super-120B-A12B-BF16-MTPv2` has no `NVIDIA-` prefix, so it matches no rule.
 
 **Why a family of its own, not a `qwen3-xml` variant.** Issue [#5](https://github.com/redd34/canitoolcall/issues/5)
 asks for a variant of an existing family when the format is the same. The tool-call block is exactly the Qwen3-Coder
@@ -199,6 +200,12 @@ llama.cpp ships the Nano template as
 | llama.cpp `a25c9865` | specialized handler "Qwen3-Coder", selected from the template ([`common/chat.cpp#L1212-L1220`](https://github.com/ggml-org/llama.cpp/blob/a25c9865fe03c954c93fd755b5d79ae86ba99750/common/chat.cpp#L1212-L1220): "Qwen3-Coder XML tool calls, also used by Nemotron Nano 3, …"). Tests: [`tests/test-chat.cpp#L2686-L2687`](https://github.com/ggml-org/llama.cpp/blob/a25c9865fe03c954c93fd755b5d79ae86ba99750/tests/test-chat.cpp#L2686-L2687) | same handler |
 | Ollama `7af39318` | `nemotron-3-nano` and `nemotron-3.5-nano` both construct `Nemotron3NanoParser` ([`model/parsers/parsers.go#L84-L85`](https://github.com/ollama/ollama/blob/7af393188defd52d370464de0d2064649cab9b41/model/parsers/parsers.go#L84-L85)), which wraps `Qwen3CoderParser` ([`model/parsers/nemotron3nano.go`](https://github.com/ollama/ollama/blob/7af393188defd52d370464de0d2064649cab9b41/model/parsers/nemotron3nano.go)). `create/metadata.go` picks the name for `nemotron_h` architectures, `nemotron-3.5-nano` only when the template contains `{reasoning effort: efficient}` (Ultra) ([#L187-L201](https://github.com/ollama/ollama/blob/7af393188defd52d370464de0d2064649cab9b41/create/metadata.go#L187-L201), [#L238-L239](https://github.com/ollama/ollama/blob/7af393188defd52d370464de0d2064649cab9b41/create/metadata.go#L238-L239)) | built in (`Nemotron3NanoParser`) |
 | transformers 5.17.0 | none: no Nemotron 3/3.5 text repo ships a `response_template` (only the Gemma 4 based Bolt does), so the adapter reports `unsupported` | |
+| mlx-lm v0.32.2 (`93e6d4a`) | not wired up, so the adapter reports `unsupported`. Read statically (mlx-lm was not run), `_infer_tool_parser` returns `qwen3_coder` when the chat template contains `<tool_call>\n<function=` ([`mlx_lm/tokenizer_utils.py#L647-L652`](https://github.com/ml-explore/mlx-lm/blob/93e6d4a6447b3080861985947f0820e76fcb957d/mlx_lm/tokenizer_utils.py#L647-L652)); all five templates at the pinned revisions contain that string and none of the markers of the earlier branches. The adapter gets a mapping only after `load_tokenizer` confirms the selection and the corpus is replayed | not checked |
+
+**Replay status.** The vLLM and SGLang mappings were replayed (below). The llama.cpp and Ollama mappings were read in
+source at the pins and are reported `supported`, but this corpus has **not yet been replayed** through either engine,
+so no result counts exist for them. mlx-lm and transformers report `unsupported` and were not run. No results snapshot
+for this family is committed under `results/` yet.
 
 **Official recommendations (model cards):**
 - Nemotron-3-Super-120B-A12B ([README.md#L279-L281](https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16/blob/2dc98e2afe4face0e4ce40972a915c45368bd34a/README.md#L279-L281)) and Nemotron-3.5-Lightning ([README.md#L295-L296](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16/blob/a9904d24bcc1d289a1950fa9d2b978c47cf903b9/README.md#L295-L296)): vLLM `--reasoning-parser nemotron_v3 --tool-call-parser qwen3_coder`.
@@ -226,9 +233,10 @@ Open engine issues that name Nemotron 3 / 3.5 (read 2026-11-19):
   NVFP4): adding `--reasoning-config` with `--reasoning-parser nemotron_v3` returns every response as reasoning
   (`content: null`). The suite does not pass `--reasoning-config`, so the replays do not exercise it.
 
-The tool-call parsers are the Qwen3-Coder ones, so the [`qwen3-xml`](qwen3-xml.md) edge cases apply too. Replays of
-this corpus at the pins (vLLM 0.34.0 and SGLang 0.5.20, 2026-11-19, macOS arm64; 33 fixtures: vLLM `pass=19 soft_pass=3 fail=11`, SGLang
-`pass=3 soft_pass=19 fail=11`) show:
+The tool-call parsers are the Qwen3-Coder ones, so the [`qwen3-xml`](qwen3-xml.md) edge cases apply too. Only vLLM and
+SGLang have been replayed on this corpus: at the pins (vLLM 0.34.0 and SGLang 0.5.20, 2026-11-19, macOS arm64), the 33
+fixtures gave vLLM `pass=19 soft_pass=3 fail=11` and SGLang `pass=3 soft_pass=19 fail=11`. These counts come from the
+contributing session (commit `646d869`); they are not backed by a committed `results/` snapshot. They show:
 
 | Fixture | Observation |
 |---|---|
