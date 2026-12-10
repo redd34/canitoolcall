@@ -87,6 +87,69 @@ def test_setup_reunpacks_when_the_pin_changes() -> None:
     assert 'if [ ! -d "$SRC_DIR/sglang-$SGLANG_VERSION.dist-info" ]; then' in script
 
 
+def _smoke_test_source() -> str:
+    script = (ROOT / "scripts" / "engines" / "sglang.sh").read_text(encoding="utf-8")
+    return script.split("<<'EOF'\n", 1)[1].split("\nEOF\n", 1)[0]
+
+
+def test_setup_smoke_test_checks_the_pin_and_deepseek_recipe() -> None:
+    script = (ROOT / "scripts" / "engines" / "sglang.sh").read_text(encoding="utf-8")
+    assert re.search(r'^CUDA_VISIBLE_DEVICES=-1 "\$PY" .* "\$SRC_DIR" "\$SGLANG_VERSION" <<', script, re.MULTILINE)
+    smoke = _smoke_test_source()
+    compile(smoke, "sglang.sh smoke test", "exec")
+    # SGLang imports deepseek-recipe lazily, so the serving_chat import does not prove it is installed.
+    assert re.search(r"^import deepseek_recipe\b", smoke, re.MULTILINE)
+    assert "if sglang.__version__ != sys.argv[2]:" in smoke
+
+
+def test_setup_pin_drift_regex_reads_pins_with_environment_markers() -> None:
+    # The regex ended in "$" and skipped SGLang 0.5.23's 'deepseek-recipe==0.2.0; (sys_platform == ...'.
+    found = re.search(r're\.match\(r"(Requires-Dist: [^"]+)", line\)', _smoke_test_source())
+    assert found
+    pin = re.compile(found.group(1))
+
+    def groups(line: str) -> tuple[str | None, ...] | None:
+        m = pin.match(line)
+        return m.groups() if m else None
+
+    assert groups("Requires-Dist: transformers==5.19.0") == ("transformers", "5.19.0", None)
+    marker = '(sys_platform == "linux" and platform_machine == "x86_64") or sys_platform == "darwin"'
+    assert groups(f"Requires-Dist: deepseek-recipe==0.2.0; {marker}") == ("deepseek-recipe", "0.2.0", marker)
+    # Extras keep their marker in group 3; the script skips lines whose marker names an extra.
+    assert groups('Requires-Dist: PyYAML==6.0.1; extra == "diffusion"') == ("PyYAML", "6.0.1", 'extra == "diffusion"')
+    assert '"extra ==" in (m.group(3) or "")' in _smoke_test_source()
+    assert groups("Requires-Dist: mistral-common>=1.11.5") is None
+    assert groups("Requires-Dist: requests") is None
+
+
+def test_engine_details_records_deepseek_recipe(monkeypatch: pytest.MonkeyPatch) -> None:
+    # deepseek-recipe is the DeepSeek-V4/V4.1 parser on 0.5.23, so results record its version.
+    import importlib.metadata
+    from types import SimpleNamespace
+
+    import canitoolcall.adapters.sglang as mod
+
+    fake = SimpleNamespace(
+        __file__=str(ROOT / "sglang" / "__init__.py"),
+        FunctionCallParser=SimpleNamespace(ToolCallParserEnum={}),
+        ReasoningParser=SimpleNamespace(DetectorMap={}),
+    )
+    monkeypatch.setattr(mod, "_mod", lambda name: fake)
+    monkeypatch.setattr(importlib.metadata, "version", lambda dist: f"{dist}-version")
+    assert SglangAdapter().engine_details()["deps"]["deepseek-recipe"] == "deepseek-recipe-version"
+
+
+def test_char_strategy_is_not_applicable_with_an_output_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
+    """DeepSeek-V4/V4.1 output is parsed from token ids: ``char:<seed>`` is refused, not given a result."""
+    from types import SimpleNamespace
+
+    adapter = SglangAdapter()
+    rp = SimpleNamespace(serving=SimpleNamespace(_encoding_output=lambda: object()))
+    monkeypatch.setattr(adapter, "_replay", lambda raw, tools, stream: rp)
+    with pytest.raises(NotImplementedError, match="token ids"):
+        adapter.parse_stream_text(None, ["a"], [])  # type: ignore[arg-type]
+
+
 def test_module_does_not_import_sglang() -> None:
     code = (
         "import sys, canitoolcall.adapters.sglang as m; m.SglangAdapter().supports('glm', 'x'); "
@@ -578,8 +641,9 @@ def test_engine_deepseek_v4_output_goes_through_recipe(worker: Worker, fixture_i
     assert _calls(r["nonstream"]) == expected
     for sid in ("one", "token", "rand:1:8"):
         assert _calls(r["streams"][sid]) == expected, sid
-    # The server never sees text deltas for these models: no char:<seed> result is made up.
-    assert "token ids" in (r["streams"]["char:0"]["exception"] or "")
+    # The server never sees text deltas for these models: char:<seed> is skipped, not scored.
+    assert "char:0" not in r["streams"]
+    assert "token ids" in r["skipped"]["char:0"]
 
 
 @pytest.mark.engine("sglang")

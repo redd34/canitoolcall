@@ -117,23 +117,30 @@ echo "$SRC_DIR" > "$site/canitoolcall_sglang.pth"
 # Parsing needs no GPU. With a CUDA GPU visible, torch.cuda.is_available() is true
 # and SGLang takes CUDA-only import branches (flashinfer) that this CPU-only env
 # lacks, so hide the GPUs. `canitoolcall run` does the same for the worker.
-CUDA_VISIBLE_DEVICES=-1 "$PY" -W ignore - "$SRC_DIR" <<'EOF'
+CUDA_VISIBLE_DEVICES=-1 "$PY" -W ignore - "$SRC_DIR" "$SGLANG_VERSION" <<'EOF'
 import re
 import sys
 from importlib import metadata
 from pathlib import Path
 
+import deepseek_recipe  # noqa: F401  SGLang imports it lazily; it parses DeepSeek-V4/V4.1 output
 import sglang
 from sglang.srt.function_call.function_call_parser import FunctionCallParser
 from sglang.srt.parser.reasoning_parser import ReasoningParser
 from sglang.srt.managers.detokenizer_manager import DetokenizerManager  # noqa: F401
 from sglang.srt.entrypoints.openai.serving_chat import OpenAIServingChat  # noqa: F401
 
+if sglang.__version__ != sys.argv[2]:
+    sys.exit(f"sglang {sglang.__version__} imported from {sglang.__file__}, but the pin is {sys.argv[2]}")
+
 meta = next(Path(sys.argv[1]).glob("sglang-*.dist-info")) / "METADATA"
 drift = []
 for line in meta.read_text().splitlines():
-    m = re.match(r"Requires-Dist: ([A-Za-z0-9_.-]+)==([^;\s]+)$", line)
-    if not m:
+    # A pin may carry an environment marker ("deepseek-recipe==0.2.0; sys_platform == ..."). Pins of
+    # optional extras are not this env's; platform markers are not evaluated (a package SGLang pins
+    # for another platform is normally not installed here, and is then skipped below).
+    m = re.match(r"Requires-Dist: ([A-Za-z0-9_.-]+)==([^;\s]+)\s*(?:;\s*(.*))?$", line)
+    if not m or "extra ==" in (m.group(3) or ""):
         continue
     try:
         have = metadata.version(m.group(1))

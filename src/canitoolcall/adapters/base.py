@@ -290,7 +290,9 @@ class Adapter(abc.ABC):
 
         Only called when :attr:`supports_text_deltas` is True. Results from this
         path never count toward a case's status (it can split special tokens,
-        which no real server does).
+        which no real server does). Raise ``NotImplementedError(reason)`` when
+        the engine has no text-delta path for this replay: the worker lists the
+        strategy as skipped with that reason. It is not an engine exception.
         """
         raise NotImplementedError(f"{type(self).__name__} has no text-delta streaming path")
 

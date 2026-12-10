@@ -77,6 +77,21 @@ def test_skip_reasons() -> None:
     }
 
 
+def test_char_strategy_skipped_when_the_text_path_does_not_apply() -> None:
+    """An adapter with a text path can refuse it for one replay; that is a skip, not a parser exception."""
+
+    class NoTextPathHere(RecordingAdapter):
+        supports_text_deltas: ClassVar[bool] = True
+
+        def parse_stream_text(self, raw: ReplayInput, deltas: Sequence[str], tools: Sequence[ToolSpec]) -> ParseResult:
+            raise NotImplementedError("output is parsed from token ids")
+
+    fx, fam = _fixture()
+    reply = replay(NoTextPathHere(), fx, fam, parse_strategies(["one", "char:0"]))
+    assert list(reply["streams"]) == ["one"]
+    assert reply["skipped"] == {"char:0": "synthetic character split: output is parsed from token ids"}
+
+
 def test_char_strategy_uses_text_path() -> None:
     fx, fam = _fixture()
     reply = replay(ReferenceAdapter(), fx, fam, [ChunkStrategy("char", 0), ChunkStrategy("char", 5)])

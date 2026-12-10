@@ -35,7 +35,8 @@ the serving layer an output adapter (0.5.23: the ``deepseekv4``/``deepseekv41``
 parsers, via ``serving_deepseek_recipe.py``), the server skips steps 2 and 3:
 the output token ids go to ``parse_chat_response`` (non-streaming) or
 ``stream_chat_chunks`` per step (streaming). Those models have no text-delta
-path, so ``char:<seed>`` replays return an exception instead of a parse. The
+path, so ``char:<seed>`` is skipped for them (``parse_stream_text`` raises
+``NotImplementedError`` and the worker records the reason in ``skipped``). The
 default ``ServerArgs`` are published (``override_server_args``) because
 ``stream_chat_chunks`` reads ``incremental_streaming_output`` from them.
 
@@ -161,8 +162,7 @@ REQUEST_ID = "chatcmpl-canitoolcall-replay"
 CREATED = 0
 """``created`` of every SSE chunk (the server stamps ``int(time.time())`` once per request)."""
 NO_TEXT_DELTAS = (
-    "NotApplicable: SGLang parses this model's output from token ids (chat encoding output adapter); "
-    "the server has no text-delta path"
+    "SGLang parses this model's output from token ids (chat encoding output adapter); the server has no text-delta path"
 )
 
 
@@ -303,7 +303,17 @@ class SglangAdapter(Adapter):
         root = Path(sglang.__file__).resolve().parent.parent
         dist_info = sorted(p.name for p in root.glob("sglang-*.dist-info"))
         deps: dict[str, str | None] = {}
-        for dist in ("transformers", "tokenizers", "torch", "xgrammar", "pydantic", "partial-json-parser", "orjson"):
+        # deepseek-recipe parses DeepSeek-V4/V4.1 output (serving_deepseek_recipe.py).
+        for dist in (
+            "transformers",
+            "tokenizers",
+            "torch",
+            "xgrammar",
+            "pydantic",
+            "partial-json-parser",
+            "orjson",
+            "deepseek-recipe",
+        ):
             try:
                 deps[dist] = metadata.version(dist)
             except metadata.PackageNotFoundError:
@@ -450,7 +460,7 @@ class SglangAdapter(Adapter):
         """
         rp = self._replay(raw, tools, stream=True)
         if rp.serving._encoding_output() is not None:
-            return ParseResult(exception=NO_TEXT_DELTAS)
+            raise NotImplementedError(NO_TEXT_DELTAS)  # the worker lists char:<seed> as skipped
         texts = list(deltas) or [""]
         kept = self._kept_stop_ids(rp)
         if kept:
