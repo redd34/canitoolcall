@@ -144,6 +144,8 @@ def test_deepseek_v41_is_unsupported() -> None:
     [
         ("nope", "org/model"),
         ("llama", "meta-llama/Llama-2-7b-chat-hf"),
+        ("minimax", "MiniMaxAI/MiniMax-M20"),
+        ("minimax", "MiniMaxAI/MiniMax-M30"),
         ("minimax", "MiniMaxAI/MiniMax-M1-80k"),
         ("seed-oss", "ByteDance-Seed/Seed-OSS-36B-Instruct"),
     ],

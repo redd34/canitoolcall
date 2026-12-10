@@ -6,7 +6,7 @@
 - MiniMax-M2.5 (2026-02)
 - MiniMax-M2.7 (2026-04), the current M2.x release (non-commercial license, so it is covered by the render check but is not the reference)
 - **MiniMax-M3** (2026-06), the reference model for the M3 fixtures (MiniMax Community License)
-- MiniMax-M3.1-Flash (2026-10), same license as M3, covered by the render check
+- MiniMax-M3.1-Flash (2026-10), its own copy of the MiniMax Community License (it names M3.1-Flash where M3's names M3), covered by the render check
 
 M2.x and M3 use **different tool-call encodings**, so the family has two sub-formats, selected by `models[0]` and named by the tags `x-m2` and `x-m3`, as `kimi` does for K2 and K3:
 
@@ -197,7 +197,7 @@ Ids are identical in MiniMax-M3 and M3.1-Flash (`tokenizer.json` has the same Gi
 
 The M3 template has not changed since the repository's first commit (`3a41b31`, same Git blob `93022eb` at `3a41b31`, `f0e1c1e` and `d95e30c`). The M3.1-Flash template differs only outside the assistant turn: the system message (current date and location, a `<model_id>`, `reasoning_effort`), mid-conversation system messages, and the generation prompt, which ignores `thinking_mode` and is always the adaptive `]~b]ai\n`. The generator checks that M3.1-Flash renders every M3 fixture byte-identically (text and token ids). llama.cpp's curated `models/templates/MiniMax-M3.jinja` at `a25c9865` is byte-identical to the M3 template.
 
-**License.** Both repositories ship the **MiniMax Community License** (`license: other`, `license_name: minimax-community`, with a `LICENSE` file). It grants use "for non-commercial purposes" and adds conditions for commercial use (a "Built with MiniMax M3" notice, and a notice to or authorization from MiniMax). As for Kimi-K3, the text is copied verbatim to `LICENSES/minimax-m3-community.txt` (byte-identical to the M3 `LICENSE`, Git blob `f413dfa`), and the fixtures record `LicenseRef-minimax-m3-community`. The fixtures contain only format syntax and text written for this repository: no system prompt or other template text is stored. Whether the corpus may ship in the wheel under these terms is a maintainer decision; it is recorded here, not decided.
+**License.** Both repositories declare the **MiniMax Community License** (`license: other`, `license_name: minimax-community`) and each ships its own `LICENSE` file. The two files are not the same text: M3's is Git blob `f413dfa`, M3.1-Flash's (at `ce7f4df`) is Git blob `48c81da`, and they differ only in the model named in the two commercial-use conditions. The license grants use "for non-commercial purposes" and adds conditions for commercial use: a "Built with MiniMax M3" notice (M3.1-Flash: "Built with MiniMax M3.1-Flash"), and a notice to or authorization from MiniMax, with "M3 licensing" (M3.1-Flash: "M3.1-Flash licensing") in the subject line. As for Kimi-K3, the M3 text is copied verbatim to `LICENSES/minimax-m3-community.txt` (byte-identical to the M3 `LICENSE`), and the fixtures record `LicenseRef-minimax-m3-community`. Nothing from the M3.1-Flash repository is copied, so its license text is not either. The fixtures contain only format syntax and text written for this repository: no system prompt or other template text is stored. Whether the corpus may ship in the wheel under these terms is a maintainer decision; it is recorded here, not decided.
 
 ### M3 engine parser mapping
 
