@@ -1,8 +1,9 @@
 """Warm the Hugging Face cache with every tokenizer/config/template file the fixtures pin.
 
 Downloads, at the pinned revisions, the files adapters read (never weights) for
-every ``family.json`` reference model, its declared mirror, and every fixture
-``tokenizer`` pin. Afterwards replays can run with ``HF_HUB_OFFLINE=1`` (DESIGN.md
+every ``family.json`` reference model, its declared mirror, every fixture
+``tokenizer`` pin, and the transformers adapter's ``PINNED_REPOS`` (the revisions
+it reads ``response_template`` from). Afterwards replays can run with ``HF_HUB_OFFLINE=1`` (DESIGN.md
 adapter rule 10), so bulk runs never hit Hub rate limits. Repository code
 (``tokenization_*.py``, ``configuration_*.py`` and the sibling modules they import
 relatively, as transformers loads them) is fetched only for the reviewed pins in
@@ -24,6 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
+from canitoolcall.adapters import transformers as transformers_adapter  # noqa: E402  (stdlib-only import)
 from canitoolcall.adapters.base import (  # noqa: E402
     REMOTE_CODE_PATTERNS,
     missing_relative_imports,
@@ -64,6 +66,7 @@ def pins(root: Path = ROOT) -> dict[tuple[str, str], None]:
             tok = json.loads(line).get("tokenizer") if line.strip() else None
             if tok:
                 out[(tok["repo"], tok["revision"])] = None
+    out.update(dict.fromkeys(transformers_adapter.PINNED_REPOS.items()))
     return out
 
 

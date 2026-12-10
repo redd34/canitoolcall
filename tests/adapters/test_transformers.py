@@ -17,16 +17,19 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import subprocess
 from collections.abc import Mapping
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from canitoolcall.adapters import adapter_class
+from canitoolcall.adapters import transformers as transformers_adapter
 from canitoolcall.adapters.base import ReplayInput
 from canitoolcall.adapters.transformers import (
     FAMILY_REPOS,
@@ -46,6 +49,7 @@ ROOT = repo_root() or Path(__file__).resolve().parents[2]
 GEMMA = "google/gemma-4-E2B-it"
 GEMMA_REV = PINNED_REPOS[GEMMA]
 QWEN38 = "Qwen/Qwen3.8-27B"
+QWEN38_FIXTURE_REV = "1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0"
 STRATEGIES = [s.id for s in DEFAULT_STRATEGIES]
 
 
@@ -142,6 +146,66 @@ def test_stream_accumulator_is_openai_client_style() -> None:
 
 def test_exception_text() -> None:
     assert exception_text(ValueError("bad")) == "ValueError: bad"
+
+
+def test_prefetch_hf_covers_the_adapters_pinned_revisions() -> None:
+    """``prefetch_hf.py`` + ``HF_HUB_OFFLINE=1`` must be enough for a replay (no transformers needed to import it)."""
+    spec = importlib.util.spec_from_file_location("prefetch_hf", ROOT / "scripts" / "engines" / "prefetch_hf.py")
+    assert spec is not None and spec.loader is not None
+    prefetch_hf = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(prefetch_hf)
+    pins = prefetch_hf.pins()
+    assert set(PINNED_REPOS.items()) <= set(pins)
+    assert (QWEN38, QWEN38_FIXTURE_REV) in pins
+    assert {"tokenizer.json", "tokenizer_config.json"} <= set(prefetch_hf.ALLOW)
+
+
+def _fake_hub(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, files: Mapping[tuple[str, str], bytes]) -> None:
+    """Point the adapter's lazy engine imports at ``files`` (``(revision, name) -> bytes``)."""
+
+    def hf_hub_download(repo: str, name: str, revision: str) -> str:
+        path = tmp_path / revision / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(files[(revision, name)])
+        return str(path)
+
+    auto = SimpleNamespace(from_pretrained=lambda repo, revision: SimpleNamespace(chat_template="{{ prompt }}"))
+    engines = {
+        "huggingface_hub": SimpleNamespace(hf_hub_download=hf_hub_download),
+        "transformers": SimpleNamespace(AutoTokenizer=auto),
+    }
+    monkeypatch.setattr(transformers_adapter, "_engine", engines.__getitem__)
+
+
+def test_load_reads_the_template_at_the_pinned_revision_and_guards_the_tokenizer(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    new, old = PINNED_REPOS[QWEN38], QWEN38_FIXTURE_REV
+    template = {"fields": {"content": {"content": "text"}}}
+    files = {
+        (new, "tokenizer_config.json"): json.dumps({"model_max_length": 1, "response_template": template}).encode(),
+        (old, "tokenizer_config.json"): json.dumps({"model_max_length": 1, "chat_template": "old"}).encode(),
+        (new, "tokenizer.json"): b"{}",
+        (old, "tokenizer.json"): b"{}",
+    }
+    raw = ReplayInput(
+        fixture_id="qwen3-xml/x", family="qwen3-xml", model=QWEN38, text="", tokenizer=TokenizerPin(QWEN38, old)
+    )
+    _fake_hub(monkeypatch, tmp_path, files)
+    loaded = TransformersAdapter()._load(raw)
+    assert (loaded.revision, loaded.template_revision, loaded.template) == (old, new, template)
+
+    different_vocab = {**files, (old, "tokenizer.json"): b'{"added_tokens": []}'}
+    different_config = {**files, (old, "tokenizer_config.json"): json.dumps({"model_max_length": 2}).encode()}
+    no_template = {**files, (new, "tokenizer_config.json"): json.dumps({"model_max_length": 1}).encode()}
+    for broken, message in (
+        (different_vocab, "differs from the one at"),
+        (different_config, "differs from the one at"),
+        (no_template, "does not ship a response_template"),
+    ):
+        _fake_hub(monkeypatch, tmp_path, broken)
+        with pytest.raises(RuntimeError, match=message):
+            TransformersAdapter()._load(raw)
 
 
 # --------------------------------------------------------------------------

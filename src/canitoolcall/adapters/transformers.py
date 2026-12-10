@@ -20,7 +20,7 @@ Entry points (transformers 5.23.0), called exactly as below:
   ``transformers.cli.serving.utils.response_events_to_chunks``. The
   non-streaming reasoning is the first field of transformers'
   ``_REASONING_FIELDS`` (``reasoning_content``, ``thinking``, ``reasoning``)
-  that is set, as ``serve``'s ``parse_response_with_tools`` reads it. Tool-call
+  that is set, as ``serve``'s ``parse_assistant_message`` reads it. Tool-call
   arguments are serialized with its ``_normalize_tool_call``
   (``json.dumps``, so non-ASCII is ``\\u``-escaped; it is still valid JSON).
 * The legacy ``response_schema`` key is dropped by transformers 5.x and is
@@ -32,7 +32,10 @@ Hub repo itself ships a ``response_template`` at the revision pinned in
 and chat template come from the fixture's tokenizer pin, which produced the
 token ids. When the two revisions differ, ``tokenizer.json`` must be
 byte-identical and ``tokenizer_config.json`` identical apart from
-``chat_template``/``response_template``, or the replay is a harness error. At
+``chat_template``/``response_template``, or the replay is a harness error. The
+chat templates themselves are not compared: such a replay combines the prompt
+and tokenizer of the fixture pin with the ``response_template`` of the newer
+revision (for Qwen3.8-27B the two ``chat_template.jinja`` files do differ). At
 load time the adapter re-checks that the downloaded ``tokenizer_config.json``
 contains ``response_template``. Response templates
 copied from transformers' tests, and the ``transformers serve`` fallbacks
@@ -77,7 +80,9 @@ GEMMA4_REPOS: dict[str, str] = {
 
 QWEN3_XML_REPOS: dict[str, str] = {
     # "Add a response template and generation tags (#236)", 2026-11-07. The fixtures' pin,
-    # 1d4bf0f2, has no response_template; tokenizer.json is unchanged between the two.
+    # 1d4bf0f2, has no response_template; tokenizer.json is unchanged between the two and
+    # tokenizer_config.json differs only in chat_template/response_template. chat_template.jinja
+    # differs (37561816 adds the generation tags), and the prompt is rendered at the fixtures' pin.
     "Qwen/Qwen3.8-27B": "37561816e66b5b9153b1b64c10968c18c1e6f4a0",
 }
 """Verified 2026-11-19. Qwen/Qwen3.6-35B-A3B@345d467b ships the same template
