@@ -71,7 +71,8 @@ def replay(
     * ``special``: needs :meth:`Adapter.special_token_ids`; skipped (with a
       reason) when the adapter cannot say which ids are special.
     * ``char``: synthetic text deltas, only through
-      :meth:`Adapter.parse_stream_text`; skipped otherwise. The generic worker
+      :meth:`Adapter.parse_stream_text`; skipped otherwise, and when that
+      method raises ``NotImplementedError`` for this replay. The generic worker
       never fabricates token ids for character splits.
 
     Skipped strategies are listed in ``skipped`` so the gap is visible in results.
@@ -96,7 +97,11 @@ def replay(
             if not adapter.supports_text_deltas:
                 skipped[strat.id] = "synthetic character split: adapter has no text-delta streaming path"
                 continue
-            result = adapter.parse_stream_text(raw, split_text(raw.text, strat), tools)
+            try:
+                result = adapter.parse_stream_text(raw, split_text(raw.text, strat), tools)
+            except NotImplementedError as e:  # no text-delta path for this replay
+                skipped[strat.id] = f"synthetic character split: {e}"
+                continue
         elif strat.kind == "special":
             if not special_known:
                 special, special_known = adapter.special_token_ids(raw), True
