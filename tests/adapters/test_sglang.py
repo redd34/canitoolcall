@@ -120,6 +120,11 @@ def test_module_does_not_import_sglang() -> None:
         ("mistral", "mistralai/Mistral-Small-3.2-24B-Instruct-2506", "mistral", None),
         ("mistral", "mistralai/Magistral-Small-2509", "mistral", "mistral"),
         ("gemma4", "google/gemma-4-31B-it", "gemma4", "gemma4"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16", "qwen3_coder", "nemotron_3"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16", "qwen3_coder", "nemotron_3"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-BF16", "qwen3_coder", "nemotron_3"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16", "qwen3_coder", "nemotron_3"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16", "qwen3_coder", "nemotron_3"),
         ("minimax", "MiniMaxAI/MiniMax-M2.7", "minimax-m2", "minimax"),
         ("minimax", "MiniMaxAI/MiniMax-M2", "minimax-m2", "minimax"),
     ],
@@ -142,6 +147,12 @@ def test_deepseek_v41_is_unsupported() -> None:
     [
         ("nope", "org/model"),
         ("llama", "meta-llama/Llama-2-7b-chat-hf"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-BF16"),
+        # Unverified Nemotron 3/3.5 repos: the rules name only the five checked templates.
+        ("nemotron", "nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-Base-BF16"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-GenRM"),
         ("minimax", "MiniMaxAI/MiniMax-M3"),
         ("seed-oss", "ByteDance-Seed/Seed-OSS-36B-Instruct"),
     ],
@@ -153,7 +164,19 @@ def test_unknown_pairs_are_unsupported(family: str, model: str) -> None:
 
 
 def test_every_family_slug_is_mapped() -> None:
-    slugs = {"qwen3-hermes", "qwen3-xml", "gpt-oss", "deepseek", "kimi", "glm", "minimax", "llama", "mistral", "gemma4"}
+    slugs = {
+        "qwen3-hermes",
+        "qwen3-xml",
+        "gpt-oss",
+        "deepseek",
+        "kimi",
+        "glm",
+        "minimax",
+        "llama",
+        "mistral",
+        "gemma4",
+        "nemotron",
+    }
     assert set(PARSERS) == slugs
 
 

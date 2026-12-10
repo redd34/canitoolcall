@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- New family `nemotron` (NVIDIA Nemotron 3 Nano/Super/Ultra and 3.5 Lightning, issue #5): format notes in `docs/formats/nemotron.md`, 33 template-rendered fixtures from `scripts/fixtures/nemotron/build.py`, and parser mappings for vLLM (`qwen3_coder` + `nemotron_v3`), SGLang (`qwen3_coder` + `nemotron_3`), llama.cpp (the Qwen3-Coder handler) and Ollama (`nemotron-3-nano` / `nemotron-3.5-nano`), limited to the five checked BF16 repos. Known engine issues vllm#62078, #49412 and #39103 are listed in the format notes. The NVIDIA Nemotron Open Model License and OpenMDW-1.1 texts are in `LICENSES/`.
+
 ## [0.3.0] - 2026-11-19
 
 Ask the matrix without a checkout (`lookup`, a versioned `matrix.json`, an MCP server, badges), probe the Responses API
