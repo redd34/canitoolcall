@@ -50,6 +50,7 @@ import asyncio
 import hashlib
 import importlib
 import json
+import re
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from types import SimpleNamespace
@@ -74,7 +75,8 @@ from canitoolcall.results import StreamAccumulator as BaseStreamAccumulator
 class ParserRule:
     """SGLang ``--tool-call-parser`` / ``--reasoning-parser`` for matching models.
 
-    ``match`` is a case-insensitive substring of the HF repo id, or ``"*"``.
+    ``match`` is a case-insensitive substring of the HF repo id that no digit follows
+    (``MiniMax-M3`` is not ``MiniMax-M30``), or ``"*"``.
     ``tool_call_parser=None`` means SGLang has no parser for these models.
     """
 
@@ -84,7 +86,7 @@ class ParserRule:
     unsupported_reason: str | None = None
 
     def matches(self, model: str) -> bool:
-        return self.match == "*" or self.match.lower() in model.lower()
+        return self.match == "*" or re.search(re.escape(self.match) + r"(?!\d)", model, re.IGNORECASE) is not None
 
 
 PARSERS: dict[str, tuple[ParserRule, ...]] = {
@@ -131,6 +133,7 @@ PARSERS: dict[str, tuple[ParserRule, ...]] = {
         # The model cards use --reasoning-parser minimax-append-think, which keeps <think> in content;
         # "minimax" is the detector that separates the reasoning (docs/formats/minimax.md).
         ParserRule("MiniMax-M2", "minimax-m2", "minimax"),
+        ParserRule("MiniMax-M3", "minimax-m3", "minimax-m3"),  # M3 and M3.1-Flash (docs/formats/minimax.md)
     ),
     "llama": (
         ParserRule("Llama-4", "pythonic", None),
