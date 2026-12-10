@@ -10,7 +10,7 @@ from typing import Any, ClassVar
 
 import pytest
 
-from canitoolcall.adapters import ENGINES, adapter_class, engine_python
+from canitoolcall.adapters import ENGINES, EngineSetup, adapter_class, engine_python, engine_setup, venv_python
 from canitoolcall.adapters.base import PLACEHOLDER_USER_MESSAGE, Adapter, ReplayInput, Support, ToolSpec
 from canitoolcall.adapters.worker import serve
 from canitoolcall.fixtures import load_families, read_jsonl
@@ -39,6 +39,23 @@ def test_unknown_engine() -> None:
 def test_engine_python_env_override(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("CANITOOLCALL_VLLM_PYTHON", "/opt/py")
     assert engine_python("vllm", tmp_path) == Path("/opt/py")
+
+
+@pytest.mark.parametrize(("os_name", "relative"), [("posix", "bin/python"), ("nt", "Scripts/python.exe")])
+def test_engine_venv_interpreter_per_platform(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, os_name: str, relative: str
+) -> None:
+    """No Windows machine here: the platform check is faked, and both layouts exist so only it decides."""
+    monkeypatch.delenv("CANITOOLCALL_VLLM_PYTHON", raising=False)
+    venv = tmp_path / ".venvs" / "vllm"
+    for name in ("bin/python", "Scripts/python.exe"):
+        (venv / name).parent.mkdir(parents=True)
+        (venv / name).touch()
+    with monkeypatch.context() as m:
+        m.setattr("canitoolcall.adapters.os.name", os_name)
+        assert venv_python(venv) == venv / relative
+        assert engine_python("vllm", tmp_path) == venv / relative
+        assert engine_setup("vllm", tmp_path) == EngineSetup(venv / relative, "venv")
 
 
 class EchoAdapter(Adapter):

@@ -269,3 +269,35 @@ def test_invalid_replay_returns_3_and_restores_files(run_verifier: RunVerifier, 
     assert result.stderr and side in result.stderr and "Traceback" not in result.stderr
     assert result.stdout == ""
     assert not result.report.exists()
+
+
+@pytest.mark.parametrize(
+    ("os_name", "files", "expected"),
+    [
+        ("posix", ["bin/python", "bin/python3.12"], "bin/python3.12"),
+        ("posix", ["bin/python"], "bin/python"),
+        ("nt", ["Scripts/python.exe", "Scripts/pythonw.exe", "bin/python3.12"], "Scripts/python.exe"),
+    ],
+)
+def test_package_root_uses_the_platform_venv_interpreter(
+    verifier: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, os_name: str, files: list[str], expected: str
+) -> None:
+    """No Windows machine here: the platform check is faked. The interpreter is never started."""
+    venv = tmp_path / ".venvs" / "sglang"
+    for name in files:
+        (venv / name).parent.mkdir(parents=True, exist_ok=True)
+        (venv / name).touch()
+
+    class Started(Exception):
+        pass
+
+    def run(cmd: list[str], **kwargs: object) -> None:
+        raise Started(cmd[0])
+
+    monkeypatch.setattr(verifier, "ROOT", tmp_path)
+    with monkeypatch.context() as m:
+        m.setattr(verifier.subprocess, "run", run)
+        m.setattr("canitoolcall.adapters.os.name", os_name)
+        with pytest.raises(Started) as started:
+            verifier.package_root("sglang", "sglang")
+    assert started.value.args == (str(venv / expected),)

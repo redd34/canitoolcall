@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Native Windows: the per-engine interpreter is now looked up at `.venvs/<engine>\Scripts\python.exe` (it was hard-coded as `bin/python`, so it was never found). One helper, `canitoolcall.adapters.venv_python`, is used by `engine_python`, `engine_setup` and `scripts/verify_upstream_pr.py`. Behaviour on Linux and macOS is unchanged. Covered by unit tests that fake `os.name`; not yet run on Windows (see `WISHLIST.md`). The engine setup scripts still need a POSIX shell.
+
 ## [0.3.0] - 2026-11-19
 
 Ask the matrix without a checkout (`lookup`, a versioned `matrix.json`, an MCP server, badges), probe the Responses API
