@@ -22,7 +22,7 @@ Sizes: **S** is an hour or two, **M** is a day, **L** is several days or needs a
 | Docs: pointing `probe` at hosted OpenAI-compatible providers ([#26](https://github.com/redd34/canitoolcall/issues/26)) | S | The page is written: [`docs/probing-providers.md`](docs/probing-providers.md). Still wanted: one of its commands run against a live account, with the result posted on the issue. |
 | Verify vllm#58829 against the llama fixtures ([#16](https://github.com/redd34/canitoolcall/issues/16)) | S | The verifier output, base and head SHAs, OS, and the supported/unsupported split posted on the issue. |
 | Spec: how generation ended, and fixtures that assume an ignored stop token ([#9](https://github.com/redd34/canitoolcall/issues/9)) | M | The fields landed in [#38](https://github.com/redd34/canitoolcall/pull/38) (spec 0.2). Left: whatever #9 still lists after that first PR. |
-| Native Windows paths (*no issue yet*) | S | `.venvs/<engine>/bin/python` is hard-coded in `adapters/__init__.py` and `verify_upstream_pr.py`; use `Scripts\python.exe` on Windows. Needs a Windows run to confirm. |
+| Native Windows paths: confirm on Windows (*no issue yet*) | S | The code now looks for `.venvs/<engine>\Scripts\python.exe` on Windows (`venv_python` in `adapters/__init__.py`, also used by `verify_upstream_pr.py`), tested only by faking `os.name`. It has not been run on Windows. Left: a real native Windows run (`uv run pytest`, then `canitoolcall engines` and a replay with an engine venv), with the output posted in an issue. |
 
 ## Next: wider coverage
 

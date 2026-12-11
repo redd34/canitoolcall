@@ -34,9 +34,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = str(ROOT / "scripts")
-if SCRIPTS not in sys.path:  # also when loaded by file path, as the tests do
-    sys.path.insert(0, SCRIPTS)
+for _dir in (SCRIPTS, str(ROOT / "src")):  # also when loaded by file path or without site-packages, as the tests do
+    if _dir not in sys.path:
+        sys.path.insert(0, _dir)
 from replay_report import check_inventories, read_cases  # noqa: E402
+
+from canitoolcall.adapters import venv_python  # noqa: E402  (standard library only)
 
 COMPILED_ENGINES = {"ollama", "llamacpp"}
 ENGINES = {
@@ -61,7 +64,8 @@ def gh_raw(repo: str, path: str, ref: str) -> bytes | None:
 
 
 def package_root(engine: str, package: str) -> Path:
-    py = next((ROOT / ".venvs" / engine / "bin").glob("python3*"), None) or ROOT / ".venvs" / engine / "bin" / "python"
+    py = venv_python(ROOT / ".venvs" / engine)
+    py = next(py.parent.glob("python3*"), None) or py  # no python3* in a Windows venv: Scripts/python.exe
     code = f"import importlib.util; print(list(importlib.util.find_spec({package!r}).submodule_search_locations)[0])"
     out = subprocess.run([str(py), "-c", code], check=True, capture_output=True, text=True).stdout.strip()
     return Path(out)
