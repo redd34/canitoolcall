@@ -9,6 +9,9 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - Native Windows: the per-engine interpreter is now looked up at `.venvs/<engine>\Scripts\python.exe` (it was hard-coded as `bin/python`, so it was never found). One helper, `canitoolcall.adapters.venv_python`, is used by `engine_python`, `engine_setup` and `scripts/verify_upstream_pr.py`. Behaviour on Linux and macOS is unchanged. Covered by unit tests that fake `os.name`; not yet run on Windows (see `WISHLIST.md`). The engine setup scripts still need a POSIX shell.
+### Added
+
+- [`docs/probing-providers.md`](docs/probing-providers.md) (issue #26): how to point `probe` at OpenRouter, Groq, Together, Fireworks and DeepInfra, with each base URL, model-name format and a command, taken from the providers' documentation on 2026-12-11. The commands have not been run against a live account. Docs only.
 
 ## [0.3.0] - 2026-11-19
 
