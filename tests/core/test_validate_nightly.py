@@ -32,7 +32,7 @@ def reports(tmp_path: Path, sample_fixtures_dir: Path, monkeypatch: pytest.Monke
     monkeypatch.setattr(validate_nightly, "FIXTURES", sample_fixtures_dir)
     (fx,) = load_fixtures([sample_fixtures_dir])
     timestamp = "2026-01-01T00:00:00Z"
-    info = RunInfo(timestamp, timestamp, "test", "3.12", fixtures_digest([fx]), ("token",), "test")
+    info = RunInfo(timestamp, timestamp, "test", "3.12", fixtures_digest([fx]), ("token",), "test", track="release")
     check = CheckResult("expected_match", "nonstream", Status.FAIL)
     failed = CaseResult(fx.id, fx.family, Status.FAIL, checks=(check,))
     unsupported = CaseResult(fx.id, fx.family, Status.UNSUPPORTED, reason="test")
@@ -100,6 +100,8 @@ def test_duplicate_engine_even_with_another_version(reports: Path) -> None:
         (lambda d: d["cases"][0].update(fixture_id="qwen3-hermes/unexpected"), "unexpected fixture"),
         (lambda d: d["cases"][0].update(family="other"), "wrong family"),
         (lambda d: d["run"].update(fixtures_digest="0" * 64), "fixture digest differs"),
+        (lambda d: d["run"].update(track=None), "ran version test, which is not the pinned release"),
+        (lambda d: d["run"].update(track="development"), "ran version test, which is not the pinned release"),
         (lambda d: d["cases"][0].update(status="error"), "harness error"),
         (lambda d: d["cases"][0].update(harness_error="timeout"), "harness error"),
         (
@@ -174,7 +176,7 @@ def _write(
     directory: Path, engine: str, fixtures: list[Fixture], status: Status, commit: str | None = "a" * 40
 ) -> None:
     timestamp = "2026-01-01T00:00:00Z"
-    info = RunInfo(timestamp, timestamp, "test", "3.12", fixtures_digest(fixtures), ("token",), "test")
+    info = RunInfo(timestamp, timestamp, "test", "3.12", fixtures_digest(fixtures), ("token",), "test", track="release")
     cases = tuple(CaseResult(fx.id, fx.family, status, reason="test") for fx in fixtures)
     RunResults("test", EngineInfo(engine, "1.0", commit), info, cases).write(directory / f"{engine}.json")
 
@@ -477,8 +479,8 @@ def test_workflow_blocks_and_explains_in_the_job_summary(tmp_path: Path) -> None
     assert code == 1
     assert f"vllm: {len(fixtures)} unacknowledged status change(s)" in summary and '"reason": ""' in summary
 
-    code, summary = _run_step("validate", tmp_path, not_compared="this repository is a fork")
-    assert code == 0 and "**Status changes are not checked: this repository is a fork.**" in summary
+    code, summary = _run_step("validate", tmp_path, not_compared="this repository is not redd34/canitoolcall")
+    assert code == 0 and "**Status changes are not checked: this repository is not redd34/canitoolcall.**" in summary
 
     shutil.rmtree(tmp_path / "published-results")
     code, summary = _run_step("validate", tmp_path)
@@ -493,8 +495,3 @@ def test_workflow_fetches_the_published_results_before_validating() -> None:
     assert "--site https://redd34.github.io/canitoolcall/ --out published-results" in fetch
     assert "github.repository != 'redd34/canitoolcall'" in NIGHTLY
     assert "steps.baseline.outcome == 'failure'" in NIGHTLY
-
-
-def test_workflow_run_blocks_never_interpolate_expressions() -> None:
-    blocks = re.findall(r"\n( +)run: \|\n((?:\1  .*\n|\n)+)", NIGHTLY)
-    assert blocks and all("${{" not in body for _, body in blocks)

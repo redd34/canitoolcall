@@ -275,15 +275,15 @@ Repeat with one required report left out. Validation must fail before rendering 
 
 ### Unexplained status changes
 
-The site job compares each report with the results files the live site was built from, fixture by fixture. It compares the status the matrix shows, so synthetic chunkings don't count. The job summary lists the result.
+The site job compares each report with the results files the live site was built from, fixture by fixture. It compares the status the matrix shows, so synthetic chunkings don't count. It does not compare the counts per check, so a run that lost some of its checks can pass. The job summary lists the result.
 
 | Case | Effect |
 |---|---|
 | Same engine pin (name, version and commit), a fixture's status changed in any direction | **Blocks**, unless acknowledged. This holds even if other fixtures were added or edited. |
-| Engine pin changed | Changes are listed, nothing blocks. Read them. |
+| Engine pin changed | Changes are listed, nothing blocks. Read them. A report from any version other than the one its adapter pins is refused. |
 | Fixture only in one of the two runs, or an engine that was not published before | Listed, nothing blocks. |
 | `mlx_lm` skipped because its setup reported an unavailable platform | Listed, nothing blocks. Its column goes away, and its next report has nothing to be compared with. |
-| The published results cannot be downloaded or verified | **Blocks**. Nothing is validated. |
+| The published results cannot be downloaded or verified | **Blocks**. Nothing is published. |
 
 At an unchanged pin, a changed status means that an adapter, a check, a fixture or a dependency changed, or that something broke. Find out which before you acknowledge it.
 
@@ -293,7 +293,7 @@ At an unchanged pin, a changed status means that an adapter, a check, a fixture 
 {"engine": "mlx_lm", "version": "0.32.2", "commit": "93e6d4a6447b3080861985947f0820e76fcb957d", "from": "unsupported", "to": "pass", "fixtures": ["nemotron/v35-no-call"], "reason": "The adapter now maps Nemotron", "link": "https://github.com/redd34/canitoolcall/commit/924e6f3"}
 ```
 
-An entry covers only that pin, those fixtures and that change. An invalid entry blocks. An entry that matches nothing is only noted: remove it once its change is published. Remove a fixture's entries when you delete the fixture.
+An entry covers only that pin, those fixtures and that change. An invalid entry blocks. An entry that matches nothing is only noted: remove it once its change is published, because a leftover entry also accepts the same change if it happens again at that pin. Remove a fixture's entries when you delete the fixture.
 
 **To see the entries before merging,** compare your own report with the live site. One engine is enough: the command then also fails for the missing reports, but still prints the entries. Nightly results come from Linux x86_64, so another platform can differ.
 
@@ -304,7 +304,13 @@ uv run python scripts/carry_forward.py --site https://redd34.github.io/canitoolc
 uv run python scripts/validate_nightly.py --results "$mine" --previous "$published"
 ```
 
-**To recover when the live site has no usable results** (never deployed, deleted, or refused by `carry_forward.py`), first dispatch the nightly again, in case the download failed. If it still fails, a maintainer can publish one night without the comparison:
+**To recover when the published results cannot be used,** first re-run the failed jobs, in case the download failed. If only the site job failed, this keeps the engine reports and repeats only the site job and the deployment:
+
+```sh
+gh run rerun <run id> --repo redd34/canitoolcall --failed
+```
+
+That does not help if the site was never deployed or was deleted, if `carry_forward.py` refuses its files, or if the summary says `cannot check status changes` and names a published results file (for example after a change to the results schema). Then a maintainer can publish one night without the comparison:
 
 ```sh
 gh workflow run nightly.yml --repo redd34/canitoolcall --ref main -f skip_comparison=true
@@ -312,7 +318,7 @@ gh workflow run nightly.yml --repo redd34/canitoolcall --ref main -f skip_compar
 
 Read that run's results yourself, because they become what the next night is compared with. Don't use this to get past a blocked change. The job summary says that nothing was compared. Scheduled runs always compare.
 
-**Forks** don't compare, because this project's site is not theirs. Their job summary says so. All other checks still apply.
+**Forks** don't compare, because this project's site is not theirs. Their job summary says so. All other checks still apply. The workflow recognizes this project by its repository name. If the project is renamed or moved, update that name and the site URLs in `nightly.yml` together, or every night publishes without the comparison.
 
 ### Freshness and failed attempts
 

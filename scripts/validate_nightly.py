@@ -266,6 +266,10 @@ def check_nightly(
 
 
 def _check_report(engine: str, run: RunResults, data: dict[str, Any], inventory: dict[str, str], digest: str) -> None:
+    # Otherwise an engine that drifted from its pin looks like a deliberate pin change, which blocks nothing.
+    if run.run.track != "release":
+        pin = run.engine.details.get("pinned_version")
+        raise ValueError(f"{engine}: ran version {run.engine.version}, which is not the pinned release ({pin})")
     ids = Counter(case.fixture_id for case in run.cases)
     for fid, count in ids.items():
         if count != 1:

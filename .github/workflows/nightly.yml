@@ -161,9 +161,10 @@ jobs:
     timeout-minutes: 15
     env:
       # Why status changes are not checked tonight; empty means they are. A fork has its
-      # own site or none, so comparing it with this project's site would be wrong.
+      # own site or none, so comparing it with this project's site would be wrong. If the
+      # project moves, update this name and the site URLs below, or no night is compared.
       NOT_COMPARED: >-
-        ${{ github.repository != 'redd34/canitoolcall' && 'this repository is a fork' ||
+        ${{ github.repository != 'redd34/canitoolcall' && 'this repository is not redd34/canitoolcall' ||
             inputs.skip_comparison && 'a maintainer started this run with skip_comparison' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -232,8 +233,11 @@ jobs:
                 steps.upload.outcome == 'failure' && 'Pages artifact upload' ||
                 steps.build.outcome != 'skipped' && 'site build' || 'site setup' }}
         run: |
-          echo "**Publication stopped during $STAGE.** Previous site, badges and timestamps are unchanged." >> "$GITHUB_STEP_SUMMARY"
-          echo "Inspect the job logs and available engine artifacts for this run." >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "**Publication stopped during $STAGE.** Previous site, badges and timestamps are unchanged."
+            echo "Inspect the job logs and available engine artifacts for this run."
+            echo "Next steps: 'Troubleshoot a stopped nightly' and 'Unexplained status changes' in docs/PUBLISHING.md."
+          } >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
     name: deploy to GitHub Pages
