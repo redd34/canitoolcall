@@ -5,7 +5,7 @@ engine's own parser, without and with streaming. There is no expected parse, so
 the conclusions are limited to what the capture itself can show:
 
 * the parser contradicts itself between modes, or raises
-* the model wrote a call whose JSON is broken (:func:`scan_call_json`)
+* the model wrote a call whose JSON is broken, or called a tool that was not offered (:func:`scan_calls`)
 * the parse is clean, but the server returned something else
 * anything else is ``unclear``, never a guess
 
@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -52,7 +52,7 @@ CONCLUSIONS: dict[str, str] = {
     "parser": "the parser",
     "model": "the model",
     "model_and_parser": "the model, and the parser does not handle it cleanly",
-    "truncated": "the reply was cut off by its token limit",
+    "truncated": "the reply is cut off, so neither the parser nor the model can be blamed",
     "setup": "not this parser version: look at the server's version, parser flags or chat template",
     "unclear": "can't tell from this capture",
 }
@@ -76,6 +76,12 @@ class Reply:
     model: str | None
     fingerprint: str | None = None
     notes: tuple[str, ...] = ()
+    incomplete: bool = False
+    """The capture does not hold the whole reply, whatever the server says about it."""
+
+    @property
+    def cut_off(self) -> bool:
+        return self.incomplete or self.finish_reason in ("length", "abort", "server_interrupted")
 
     @property
     def server_version(self) -> str | None:
@@ -98,7 +104,7 @@ def _token_ids(choice: Mapping[str, Any]) -> list[int] | None:
 
 def _stream_chunks(text: str) -> list[dict[str, Any]]:
     chunks = []
-    for data in iter_sse_data(line.encode("utf-8") for line in text.splitlines()):
+    for data in iter_sse_data(line.encode("utf-8") for line in text.split("\n")):
         if data.strip() == "[DONE]":
             break
         chunks.append(json.loads(data))
@@ -118,7 +124,7 @@ def read_reply(text: str) -> Reply:
         raise
     except ProbeRequestError as e:
         raise ReplayError(f"the reply has no answer to replay: {e}") from e
-    except (ValueError, TypeError, AttributeError, KeyError) as e:
+    except (ValueError, TypeError, AttributeError, KeyError, RecursionError) as e:
         raise ReplayError(f"the reply is not a chat-completions reply ({type(e).__name__}: {e})") from e
 
 
@@ -129,19 +135,25 @@ def _usage_note(usage: Any, ids: Sequence[int] | None) -> tuple[str, ...]:
     return (f"the reply reports {count} completion tokens but holds {len(ids)} token ids, so it may be incomplete",)
 
 
+def _string(value: Any) -> str | None:
+    return value if isinstance(value, str) else None
+
+
 def _read_json_reply(payload: Mapping[str, Any]) -> Reply:
     parsed = _parse_message(payload, 0.0)
     choices = payload["choices"]
     ids = _token_ids(choices[0])
-    notes = _usage_note(payload.get("usage"), ids) if len(choices) == 1 else ("only the first choice is replayed",)
+    others = len(choices) > 1  # usage then counts every choice
+    short = () if others else _usage_note(payload.get("usage"), ids)
     return Reply(
         parsed=parsed.result,
         streamed=False,
         token_ids=tuple(ids) if ids is not None else None,
         finish_reason=parsed.finish_reason,
-        model=payload.get("model"),
-        fingerprint=payload.get("system_fingerprint"),
-        notes=notes,
+        model=_string(payload.get("model")),
+        fingerprint=_string(payload.get("system_fingerprint")),
+        notes=("only the first choice is replayed",) if others else short,
+        incomplete=bool(short),
     )
 
 
@@ -154,8 +166,8 @@ def _read_stream(chunks: Iterable[Mapping[str, Any]]) -> Reply:
     for chunk in chunks:
         if chunk.get("error"):
             raise ReplayError(f"the stream holds an error: {json.dumps(chunk['error'], ensure_ascii=False)[:300]}")
-        model = model or chunk.get("model")
-        fingerprint = fingerprint or chunk.get("system_fingerprint")
+        model = model or _string(chunk.get("model"))
+        fingerprint = fingerprint or _string(chunk.get("system_fingerprint"))
         usage = chunk.get("usage") or usage
         for choice in chunk.get("choices") or ():
             if choice.get("index", 0) != 0:
@@ -168,10 +180,20 @@ def _read_stream(chunks: Iterable[Mapping[str, Any]]) -> Reply:
                 ids = [*(ids or ()), *new]
     if not seen:
         raise ReplayError("the stream has no choices")
-    notes = ("only the first choice is replayed",) if others else _usage_note(usage, ids)
+    short = () if others else _usage_note(usage, ids)
+    notes = ("only the first choice is replayed",) if others else short
     if finish is None:
-        notes += ("the stream has no finish_reason, so it may be incomplete",)
-    return Reply(acc.result(), True, tuple(ids) if ids is not None else None, finish, model, fingerprint, notes)
+        notes += ("the stream has no finish_reason, so it is incomplete",)
+    return Reply(
+        parsed=acc.result(),
+        streamed=True,
+        token_ids=tuple(ids) if ids is not None else None,
+        finish_reason=finish,
+        model=model,
+        fingerprint=fingerprint,
+        notes=notes,
+        incomplete=bool(short) or finish is None,
+    )
 
 
 _TEMPLATE_THINKING = ("enable_thinking", "thinking")
@@ -198,15 +220,23 @@ class Request:
     tools: tuple[ToolSpec, ...]
     thinking: bool | None = None
     model: str | None = None
-    notes: tuple[str, ...] = ()
+    changed: tuple[str, ...] = ()
+    """Fields set in the request that can change the parse and are not replayed."""
 
 
 def read_tools(value: Any) -> tuple[ToolSpec, ...]:
-    if not isinstance(value, list) or not all(
-        isinstance(t, Mapping) and isinstance(t.get("function"), Mapping) and isinstance(t["function"].get("name"), str)
-        for t in value
-    ):
-        raise ReplayError('tools must be a list of {"type": "function", "function": {"name": ...}} objects')
+    def usable(tool: Any) -> bool:
+        fn = tool.get("function") if isinstance(tool, Mapping) and tool.get("type", "function") == "function" else None
+        return (
+            isinstance(fn, Mapping)
+            and isinstance(fn.get("name"), str)
+            and isinstance(fn.get("parameters"), (Mapping, type(None)))
+        )
+
+    if not isinstance(value, list) or not all(map(usable, value)):
+        raise ReplayError(
+            'tools must be a list of {"type": "function", "function": {"name": ..., "parameters": {...}}} objects'
+        )
     return tuple(value)
 
 
@@ -227,8 +257,7 @@ def read_request(body: Any) -> Request:
     thinking = next((kwargs[k] for k in _TEMPLATE_THINKING if isinstance(kwargs.get(k), bool)), None)
     ignored = [k for k, default in _CHANGES_PARSE.items() if body.get(k) not in (None, default, [], "")]
     ignored += [f"chat_template_kwargs.{k}" for k in kwargs if k not in _TEMPLATE_THINKING]
-    notes = (f"not replayed, and can change the parse: {', '.join(ignored)}",) if ignored else ()
-    return Request(tools, thinking, body.get("model"), notes)
+    return Request(tools, thinking, _string(body.get("model")), tuple(ignored))
 
 
 # --------------------------------------------------------------------------- choosing the model
@@ -266,17 +295,39 @@ def resolve_model(model: str, family: str | None = None, revision: str | None = 
 
 # --------------------------------------------------------------------------- evidence in the raw text
 
+# The markers below are the formats' real ones, including DeepSeek's look-alike characters.
 _CALL_JSON: dict[str, re.Pattern[str]] = {
     "qwen3-hermes": re.compile(r"<tool_call>\s*(?=\{)"),
     "kimi": re.compile(r"<\|tool_call_argument_begin\|>\s*(?=\{)"),
-    "deepseek": re.compile(r"<｜tool▁sep｜>(?:[^\n{]*\n```json\n)?\s*(?=\{)"),  # noqa: RUF001 - the real marker
+    "deepseek": re.compile(r"<｜tool▁sep｜>(?:[^\n{]*\n```json\n)?\s*(?=\{)"),  # noqa: RUF001
     "mistral": re.compile(r"(?:\[TOOL_CALLS\]\s*(?=\{|\[\s*\{)|\[ARGS\]\s*(?=\{))"),
     "llama": re.compile(r"<\|python_tag\|>\s*(?=\{)"),
     "gpt-oss": re.compile(r"to=functions\.[^<]*(?:<\|(?:channel|constrain)\|>[^<]*)*<\|message\|>\s*(?=\{)"),
 }
 """What comes right before a call's JSON, for the formats that write arguments as JSON."""
 
-_THINK = re.compile(r"</?(?:seed:)?think>|\[THINK\]|\[/THINK\]")
+_CALL_NAME: dict[str, re.Pattern[str]] = {
+    "kimi": re.compile(
+        r"<\|tool_call_begin\|>\s*(?:functions\.)?([\w.-]+?)(?::\d+)?\s*<\|tool_call_argument_begin\|>"
+        r'|<\|open\|>call tool="([^"]+)"'
+    ),
+    "deepseek": re.compile(
+        r"<｜tool▁call▁begin｜>(?:function<｜tool▁sep｜>([\w.-]+)\n|([\w.-]+)<｜tool▁sep｜>\s*\{)"  # noqa: RUF001
+        r'|calls>\s*<｜DSML｜\s*invoke name="([^"]+)"'  # noqa: RUF001
+    ),
+    "mistral": re.compile(r"\[TOOL_CALLS\]\s*([\w.-]+)(?=\[(?:ARGS|CALL_ID)\])"),
+    "gpt-oss": re.compile(r"to=functions\.([\w.-]+)"),
+    "qwen3-xml": re.compile(r"<tool_call>\s*<function=([^>\s]+)>"),
+    "nemotron": re.compile(r"<tool_call>\s*<function=([^>\s]+)>"),
+    "seed-oss": re.compile(r"<seed:tool_call>\s*<function=([^>\s]+)>"),
+    "minimax": re.compile(r'<minimax:tool_call>\s*<invoke name="([^"]+)"'),
+    "glm": re.compile(r"<tool_call>([\w.-]+)\s*(?=<arg_key>|</tool_call>)"),
+    "gemma4": re.compile(r"<\|tool_call>call:([\w.-]+)"),
+}
+"""Where a call names its tool, for the formats that keep the name outside the JSON."""
+
+_THINK_OPEN = re.compile(r"\s*(?:<(?:seed:)?think>|\[THINK\])")
+_THINK_CLOSE = re.compile(r"</(?:seed:)?think>|\[/THINK\]")
 
 _CALL_MARKUP = re.compile(
     r"tool[_▁]calls?|TOOL_CALLS|DSML|<\|python_|to=functions|<function=|<invoke|<\|open\|>(?:tools|call)"
@@ -286,32 +337,60 @@ _DECODER = json.JSONDecoder()
 
 
 def after_reasoning(text: str) -> str:
-    """``text`` after its last closed reasoning block; empty when reasoning never closes."""
-    marks = list(_THINK.finditer(text))
-    if not marks:
-        return text
-    return text[marks[-1].end() :] if "/" in marks[-1].group() else ""
+    """``text`` after its leading reasoning block; empty when that block never closes.
 
-
-def scan_call_json(family: str, text: str) -> tuple[int, list[str]]:
-    """``(sound, problems)``: calls in ``text`` whose JSON decodes, and what is wrong with the others.
-
-    Covers only formats that write arguments as JSON; ``(0, [])`` for the rest.
-
-    Built to miss a problem rather than invent one: it looks only at JSON that
-    directly follows a call marker, after the reasoning.
+    The block may have been opened by the prompt. Reasoning markers further on
+    belong to the answer, for example inside an argument.
     """
-    opener = _CALL_JSON.get(family)
-    if opener is None:
-        return 0, []
+    close = _THINK_CLOSE.search(text)
+    if close:
+        return text[close.end() :]
+    return "" if _THINK_OPEN.match(text) else text
+
+
+@dataclass(frozen=True)
+class CallScan:
+    """The calls visible in the raw text, found without a parser."""
+
+    sound: int = 0
+    """Calls whose JSON decodes."""
+    problems: tuple[str, ...] = ()
+    """What is wrong with the JSON of the other calls."""
+    names: tuple[str, ...] = ()
+    """Tools that calls name."""
+
+
+def _is_quoted_markup(text: str, opener: re.Match[str], tools: Collection[str]) -> bool:
+    """Whether a Hermes ``<tool_call>{`` that does not decode may be prose about the format.
+
+    A call starts on its own line, or right after another call, and names an
+    offered tool. The other formats' markers are not something a model writes in prose.
+    """
+    before = text[: opener.start()].rstrip(" \t")
+    body = text[opener.end() :].partition("</tool_call>")[0]
+    return not (before == "" or before.endswith(("\n", "</tool_call>"))) or not any(t in body for t in tools)
+
+
+def scan_calls(family: str, text: str, tools: Collection[str]) -> CallScan:
+    """Look for calls in ``text``, after the reasoning. Empty when no tools were offered.
+
+    Built to miss a problem rather than invent one. JSON is only judged where
+    it directly follows a call marker, in the formats of :data:`_CALL_JSON`.
+    """
+    if not tools:
+        return CallScan()
     text = after_reasoning(text)
+    names = [next(filter(None, m.groups())) for m in _CALL_NAME[family].finditer(text)] if family in _CALL_NAME else []
+    opener = _CALL_JSON.get(family)
     problems: list[str] = []
     sound = pos = 0
-    while m := opener.search(text, pos):
+    while opener is not None and (m := opener.search(text, pos)):
         start = pos = m.end()
         try:
-            _, pos = _DECODER.raw_decode(text, start)
-        except json.JSONDecodeError as e:
+            value, pos = _DECODER.raw_decode(text, start)
+        except (json.JSONDecodeError, RecursionError) as e:
+            if isinstance(e, RecursionError) or (family == "qwen3-hermes" and _is_quoted_markup(text, m, tools)):
+                continue
             if not text[e.pos :].strip():
                 problems.append("a call's JSON stops before it is complete")
             else:
@@ -320,9 +399,12 @@ def scan_call_json(family: str, text: str) -> tuple[int, list[str]]:
         rest = text[pos:].lstrip()
         if rest[:1] in ("}", "]"):
             problems.append(f"a call's JSON has an extra {rest[0]!r} after it")
-        else:
-            sound += 1
-    return sound, problems
+            continue
+        sound += 1
+        if family in ("qwen3-hermes", "llama", "mistral") and not m.group().startswith("[ARGS]"):
+            calls = value if isinstance(value, list) else [value]
+            names += [c["name"] for c in calls if isinstance(c, dict) and isinstance(c.get("name"), str)]
+    return CallScan(sound, tuple(dict.fromkeys(problems)), tuple(dict.fromkeys(names)))
 
 
 # --------------------------------------------------------------------------- judging
@@ -388,72 +470,127 @@ def _differs(a: ParseResult, b: ParseResult) -> bool:
     return compare(a, b) is Status.FAIL  # whitespace alone is not a difference
 
 
+def _tool_names(fixture: Fixture) -> list[str]:
+    return [str(t["function"]["name"]) for t in fixture.tools]
+
+
 def _call_without_parse(fixture: Fixture, obs: Observation) -> bool:
-    """Whether the raw text looks like a tool call that the non-streaming parse does not have."""
-    answer = after_reasoning(fixture.raw_output)
-    return not obs.nonstream.tool_calls and bool(_CALL_MARKUP.search(answer) or answer.lstrip()[:1] in ("{", "["))
+    """Whether the raw text seems to call an offered tool although the non-streaming parse has no call.
+
+    Includes calls in a format the parser does not know, and calls inside reasoning that never closed.
+    """
+    names = _tool_names(fixture)
+    if not names or obs.nonstream.tool_calls:
+        return False
+    answer = after_reasoning(fixture.raw_output) or fixture.raw_output
+    tool = "|".join(map(re.escape, names))
+    return bool(
+        _CALL_MARKUP.search(answer)
+        or answer.lstrip()[:1] in ("{", "[")
+        or re.search(rf'"name"\s*:\s*"(?:{tool})"|(?<![\w.])(?:{tool})\s*\(', answer)
+    )
+
+
+def _unknown_tools(fixture: Fixture, scan: CallScan) -> list[str]:
+    """Tools the raw text calls although they were not offered.
+
+    Empty if any call names an offered tool: the other names may then be
+    markup inside that call's arguments.
+    """
+    offered = _tool_names(fixture)
+    return [] if any(n in offered for n in scan.names) else list(scan.names)
+
+
+def _as_served(parse: ParseResult, changed: Collection[str]) -> list[ParseResult]:
+    """``parse`` as a server may return it for request fields that only filter the finished parse."""
+    out = [parse]
+    if "parallel_tool_calls" in changed:
+        out += [replace(p, tool_calls=p.tool_calls[:1]) for p in out]
+    if "include_reasoning" in changed:
+        out += [replace(p, reasoning_content=None) for p in out]
+    return out
+
+
+_FILTERS = ("parallel_tool_calls", "include_reasoning")
 
 
 def _doubts(fixture: Fixture, family: Family, obs: Observation) -> list[str]:
     """Reasons not to call the parse clean although no culprit is proven."""
-    out: list[str] = []
+    seen: dict[str, list[str]] = {}
     for label, got in [(NONSTREAM, obs.nonstream), *obs.streams.items()]:
         texts = [got.content, got.reasoning_content]
         texts += [s for tc in got.tool_calls for s in (tc.name, tc.arguments_raw) if isinstance(s, str)]
         leaked = [m for m in family.markers if any(t and m in t for t in texts)]
         if leaked:
-            out.append(f"format markers in the parse ({_label([label])}): {', '.join(leaked)}")
+            seen.setdefault(f"format markers in the parse: {', '.join(leaked)}", []).append(label)
     for row in [*check_arguments_json(fixture, family, obs), *check_arguments_schema(fixture, family, obs)]:
         if row.status is not Status.PASS:
-            out.append(f"{row.detail} ({_label([row.strategy])})")
+            seen.setdefault(str(row.detail), []).append(row.strategy)
+    out = [f"{detail} ({_label(labels)})" for detail, labels in seen.items()]
     if _call_without_parse(fixture, obs):
         out.append("the raw text looks like a tool call, but the parse has none")
     return out
 
 
 def judge(
-    fixture: Fixture, family: Family, obs: Observation, server: ParseResult | None = None, streamed: bool = False
+    fixture: Fixture,
+    family: Family,
+    obs: Observation,
+    server: ParseResult | None = None,
+    streamed: bool = False,
+    changed: Collection[str] = (),
 ) -> tuple[str, tuple[Finding, ...], bool | None]:
-    """``(conclusion, findings, server_matches)`` for one replayed capture."""
-    found: list[Finding] = []
+    """``(conclusion, findings, server_matches)`` for one replayed capture.
+
+    ``changed`` is :attr:`Request.changed`.
+    """
     parses = {NONSTREAM: obs.nonstream, **obs.streams}
+    scan = scan_calls(fixture.family, fixture.raw_output, _tool_names(fixture))
+    model: list[Finding] = []
+    if not fixture.truncated:
+        model += [Finding("model_json", p) for p in scan.problems]
+        model += [
+            Finding("model_tool", f"the model called {n!r}, which was not offered")
+            for n in _unknown_tools(fixture, scan)
+        ]
+
+    parser: list[Finding] = []
     raised = {label: p.exception for label, p in parses.items() if p.exception}
     for exc in dict.fromkeys(raised.values()):
         where = _label(label for label, e in raised.items() if e == exc)
-        found.append(Finding("parser_raised", f"the parser raised {exc} ({where})"))
+        parser.append(Finding("parser_raised", f"the parser raised {exc} ({where})"))
     differing = [s for s, p in obs.streams.items() if _differs(obs.nonstream, p)]
     if differing:
         detail = describe_difference(obs.nonstream, obs.streams[differing[0]], want_label="without streaming")
-        found.append(Finding("modes_differ", f"streaming ({_label(differing)}) and non-streaming disagree: {detail}"))
-    sound, broken = scan_call_json(fixture.family, fixture.raw_output)
+        parser.append(Finding("modes_differ", f"streaming ({_label(differing)}) and non-streaming disagree: {detail}"))
     # Modes that only disagree about leftover text, with no call found, may both be right to refuse the
     # markup. That is the parser's fault only if the raw text holds a call with sound JSON.
     refused = _call_without_parse(fixture, obs) and not any(p.tool_calls for p in parses.values())
-    parser = bool(raised) or (bool(differing) and (sound > 0 or not refused))
-    if not fixture.truncated:
-        found = [*(Finding("model_json", b) for b in dict.fromkeys(broken)), *found]
-    doubts = [Finding("doubt", d) for d in dict.fromkeys(_doubts(fixture, family, obs))]
+    blame_parser = bool(raised) or (bool(differing) and (scan.sound > 0 or not refused))
 
+    doubts = [Finding("doubt", d) for d in dict.fromkeys(_doubts(fixture, family, obs))]
+    setup: list[Finding] = []
     matches: bool | None = None
     if server is not None:
-        same_mode = obs.streams.values() if streamed else (obs.nonstream,)
-        matches = any(not _differs(p, server) for p in same_mode)
+        same_mode = list(obs.streams.values()) if streamed else [obs.nonstream]
+        matches = any(not _differs(p, server) for parse in same_mode for p in _as_served(parse, changed))
         if not matches:
-            nearest = next(iter(same_mode), obs.nonstream)
-            detail = describe_difference(nearest, server, want_label="this parser")
-            found.append(Finding("server_differs", f"your server returned something else: {detail}"))
+            detail = describe_difference(same_mode[0] if same_mode else obs.nonstream, server, want_label="this parser")
+            setup.append(Finding("server_differs", f"your server returned something else: {detail}"))
+            if other := [c for c in changed if c not in _FILTERS]:
+                doubts.append(Finding("doubt", f"the request set {', '.join(other)}, which may explain the difference"))
 
     if fixture.truncated:
         conclusion = "truncated"
-    elif broken:
-        conclusion = "model_and_parser" if parser else "model"
-    elif parser:
+    elif model:
+        conclusion = "model_and_parser" if blame_parser else "model"
+    elif blame_parser:
         conclusion = "parser"
     elif doubts:
         conclusion = "unclear"
     else:
         conclusion = "setup" if matches is False else "none"
-    return conclusion, (*found, *doubts), matches
+    return conclusion, (*model, *parser, *setup, *doubts), matches
 
 
 # --------------------------------------------------------------------------- replaying
@@ -507,20 +644,28 @@ def replay_capture(
         text = str(decoded["text"])
         if decoded["last"] in ref.stop_tokens and text.endswith(decoded["last"]):
             stop, ids = decoded["last"], ids[:-1]
+        elif not text:
+            raise ReplayError(f"the token ids mean nothing to the tokenizer of {ref.repo}: is that the right model?")
     elif text is not None:
+        if ref.tokenizer_mode == "mistral":
+            raise ReplayError(
+                "raw text is not enough for this model: its tokenizer does not turn [TOOL_CALLS] and the other control "
+                "tokens back into what the server's parser saw. Pass a --response with token ids"
+            )
         body = text.rstrip("\n")  # a saved file often ends with a newline the model did not write
         if stop := next((s for s in ref.stop_tokens if body.endswith(s)), None):
             text = body
     if text is None:
         raise ReplayError(
             'the reply has no token ids. Repeat the request with "return_token_ids": true, '
-            "or pass the raw model text with --text"
+            "or pass the raw model text with --text. "
+            "(vLLM leaves the ids out when the request sets include_reasoning to false)"
         )
     if stop:
         text = text[: -len(stop)]
     if not text:
         raise ReplayError("the capture is empty: the model wrote nothing before it stopped")
-    truncated = truncated or (reply is not None and reply.finish_reason == "length")
+    truncated = truncated or (reply is not None and reply.cut_off)
     fixture = _fixture(fam, ref, text, request, output_token_ids=ids or None, tags=("truncated",) if truncated else ())
     if stop and not truncated and hello["engine"] == "sglang":  # the only replay engine that takes an explicit finish
         fixture = replace(fixture, finish=Finish("stop", stop))
@@ -533,8 +678,10 @@ def replay_capture(
     obs = Observation.from_dict(answer)
     server = reply.parsed if reply is not None else None
     streamed = reply.streamed if reply is not None else False
-    conclusion, findings, matches = judge(fixture, fam, obs, server, streamed)
-    notes = [*request.notes, *(reply.notes if reply is not None else ())]
+    conclusion, findings, matches = judge(fixture, fam, obs, server, streamed, request.changed)
+    notes = list(reply.notes) if reply is not None else []
+    if request.changed:
+        notes.insert(0, f"not replayed, and can change the parse: {', '.join(request.changed)}")
     server_version = server_version or (reply.server_version if reply is not None else None)
     if server_version and server_version.split("+")[0] != str(hello["version"]).split("+")[0]:
         notes.insert(0, f"your server runs {server_version}, this replay ran {hello['version']}: parsers may differ")
@@ -559,7 +706,7 @@ def replay_capture(
 def read_json(path: Path) -> Any:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except ValueError as e:
+    except (ValueError, RecursionError) as e:
         raise ReplayError(f"{path} is not valid JSON: {e}") from e
 
 

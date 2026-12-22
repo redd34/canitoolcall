@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -14,12 +15,14 @@ from canitoolcall.cli import main
 from canitoolcall.fixtures import Family, Fixture, load_families, load_fixtures
 from canitoolcall.replay import (
     ReplayError,
+    Request,
     after_reasoning,
     judge,
     read_reply,
     read_request,
+    replay_capture,
     resolve_model,
-    scan_call_json,
+    scan_calls,
 )
 from canitoolcall.results import Observation, ParsedToolCall, ParseResult
 
@@ -32,6 +35,7 @@ TOOLS = [
         "function": {"name": "get_weather", "parameters": {"type": "object", "properties": {"city": {}}}},
     }
 ]
+TOOL_NAMES = ["get_weather"]
 PARIS = ParseResult(tool_calls=(ParsedToolCall("get_weather", '{"city": "Paris"}'),))
 TOKYO = ParseResult(tool_calls=(ParsedToolCall("get_weather", '{"city": "Tokyo"}'),))
 
@@ -99,6 +103,7 @@ def test_reply_notes_what_is_missing(text: str, note: str) -> None:
         '{"choices": [{"message": {}, "token_ids": ["a"]}]}',
         'data: {"error": {"message": "no"}}\n\n',
         "data: 3\n\n",
+        '{"choices": ' + "[" * 100_000,
     ],
 )
 def test_unusable_reply_is_refused(text: str) -> None:
@@ -106,12 +111,33 @@ def test_unusable_reply_is_refused(text: str) -> None:
         read_reply(text)
 
 
+@pytest.mark.parametrize(
+    ("text", "cut_off"),
+    [
+        (_sse({"index": 0, "delta": {}, "finish_reason": "stop"}), False),
+        (_sse({"index": 0, "delta": {}, "finish_reason": "length"}), True),
+        (_sse({"index": 0, "delta": {}, "finish_reason": "abort"}), True),
+        (_sse({"index": 0, "delta": {}}), True),
+        (json.dumps({"choices": [{"message": {}, "token_ids": [1]}], "usage": {"completion_tokens": 9}}), True),
+    ],
+)
+def test_incomplete_reply_counts_as_cut_off(text: str, cut_off: bool) -> None:
+    assert read_reply(text).cut_off is cut_off
+
+
+def test_reply_with_odd_values_is_read() -> None:
+    choice = {"index": 0, "delta": {"content": "a\u2028b"}, "finish_reason": "stop"}
+    data = json.dumps({"choices": [choice], "system_fingerprint": 5, "model": 3}, ensure_ascii=False)
+    reply = read_reply(f"data: {data}\n\n")
+    assert (reply.parsed.content, reply.server_version, reply.model) == ("a\u2028b", None, None)
+
+
 def test_read_request_keeps_what_reaches_the_parser() -> None:
     body = {"model": "m", "tools": TOOLS, "tool_choice": "auto", "chat_template_kwargs": {"enable_thinking": False}}
     request = read_request(body)
-    assert (list(request.tools), request.thinking, request.model, request.notes) == (TOOLS, False, "m", ())
-    (note,) = read_request({**body, "parallel_tool_calls": False, "stop": ["x"], "skip_special_tokens": True}).notes
-    assert note.endswith("parallel_tool_calls, stop")
+    assert (list(request.tools), request.thinking, request.model, request.changed) == (TOOLS, False, "m", ())
+    body |= {"parallel_tool_calls": False, "stop": ["x"], "skip_special_tokens": True}
+    assert read_request(body).changed == ("parallel_tool_calls", "stop")
 
 
 @pytest.mark.parametrize(
@@ -119,6 +145,8 @@ def test_read_request_keeps_what_reaches_the_parser() -> None:
     [
         [],
         {"tools": [{"name": "x"}]},
+        {"tools": [{"type": "custom", "function": {"name": "x"}}]},
+        {"tools": [{"type": "function", "function": {"name": "x", "parameters": "oops"}}]},
         {"tools": TOOLS, "tool_choice": "required"},
         {"tools": TOOLS, "tool_choice": {"type": "function", "function": {"name": "get_weather"}}},
     ],
@@ -166,7 +194,7 @@ def test_resolve_model() -> None:
     ],
 )
 def test_broken_json_is_found(family: str, text: str, problem: str) -> None:
-    _, found = scan_call_json(family, text)
+    found = scan_calls(family, text, TOOL_NAMES).problems
     assert len(found) == 1
     assert problem in found[0]
 
@@ -179,19 +207,38 @@ def test_broken_json_is_found(family: str, text: str, problem: str) -> None:
         f"<think>\nMaybe {BROKEN}\n</think>\n\n{CALL}",
         f"<think>\nMaybe {BROKEN}",
         CALL.replace("Paris", "<tool_call>{oops"),
+        "To call a tool, reply with <tool_call>{...}</tool_call> tags.",
+        'Use this form:\n<tool_call>{"name": <name>, "arguments": <args>}</tool_call>',
     ],
 )
 def test_sound_or_uncertain_text_is_not_called_broken(text: str) -> None:
-    assert scan_call_json("qwen3-hermes", text)[1] == []
+    assert scan_calls("qwen3-hermes", text, TOOL_NAMES).problems == ()
 
 
 def test_no_correct_fixture_is_called_broken() -> None:
-    blamed = [
-        f.id
-        for f in load_fixtures()
-        if f.expected is not None and not f.truncated and scan_call_json(f.family, f.raw_output)[1]
-    ]
+    blamed = []
+    for f in load_fixtures():
+        names = [t["function"]["name"] for t in f.tools]
+        if f.expected is not None and not f.truncated and scan_calls(f.family, f.raw_output, names).problems:
+            blamed.append(f.id)
     assert blamed == []
+
+
+def test_nothing_is_blamed_when_no_tools_were_offered() -> None:
+    assert scan_calls("qwen3-hermes", BROKEN, []).problems == ()
+
+
+def test_called_names_are_found_in_every_format() -> None:
+    """Each family's marker pattern finds the names of a correct call (JSON and other formats)."""
+    seen: dict[str, bool] = {}
+    for f in load_fixtures():
+        if f.expected and f.expected.tool_calls and not f.truncated:
+            offered = [t["function"]["name"] for t in f.tools]
+            found = scan_calls(f.family, f.raw_output, offered).names
+            called = {c.name for c in f.expected.tool_calls}
+            seen[f.family] = seen.get(f.family, False) or bool(called & set(found))
+    assert len(seen) == 12
+    assert [family for family, ok in seen.items() if not ok] == []
 
 
 def test_after_reasoning() -> None:
@@ -199,16 +246,26 @@ def test_after_reasoning() -> None:
     assert after_reasoning("a[/THINK]b") == "b"
     assert after_reasoning("<think>a") == ""
     assert after_reasoning("b") == "b"
+    assert after_reasoning('<think>a</think>{"text": "<think>"}') == '{"text": "<think>"}'
+    assert after_reasoning('{"text": "<think>"}') == '{"text": "<think>"}'
 
 
 # --------------------------------------------------------------------------- judging
 
 
-def _judge(raw: str, nonstream: ParseResult, stream: ParseResult, server: ParseResult | None = None, *tags: str) -> str:
+def _judge(
+    raw: str,
+    nonstream: ParseResult,
+    stream: ParseResult,
+    server: ParseResult | None = None,
+    *tags: str,
+    streamed: bool = False,
+    changed: Sequence[str] = (),
+) -> str:
     rec = {**sample_record(), "raw_output": raw, "tools": TOOLS, "tags": list(tags)}
     fixture = Fixture.from_dict({k: v for k, v in rec.items() if k not in ("expected", "output_token_ids")})
     obs = Observation(nonstream, {"one": stream, "token": nonstream})
-    return judge(fixture, Family.from_dict(sample_family()), obs, server)[0]
+    return judge(fixture, Family.from_dict(sample_family()), obs, server, streamed, changed)[0]
 
 
 EMPTY = ParseResult()
@@ -242,6 +299,71 @@ def test_conclusion(
     raw: str, nonstream: ParseResult, stream: ParseResult, server: ParseResult | None, conclusion: str
 ) -> None:
     assert _judge(raw, nonstream, stream, server) == conclusion
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        'Sure:\n```json\n{"name": "get_weather", "arguments": {"city": "Paris"}}\n```',
+        '<toolcall>{"name": "get_weather"}</toolcall>',
+        "get_weather(city='Paris')",
+        f"<think>I will call it.\n{CALL}",
+    ],
+)
+def test_call_in_a_form_the_parser_does_not_know_is_not_a_clean_result(raw: str) -> None:
+    got = ParseResult(content=raw)
+    assert _judge(raw, got, got) == "unclear"
+
+
+@pytest.mark.parametrize("stream", [PARIS, ParseResult(content='"arguments": {}}')])
+def test_tool_that_was_not_offered_is_the_models_fault(stream: ParseResult) -> None:
+    raw = CALL.replace("get_weather", "fetch_weather")
+    unknown = ParseResult(tool_calls=(ParsedToolCall("fetch_weather", '{"city": "Paris"}'),))
+    assert _judge(raw, unknown, unknown) == "model"
+    assert _judge(raw, EMPTY, stream) == "model_and_parser"
+
+
+def test_call_markup_inside_an_argument_is_not_an_unknown_tool() -> None:
+    raw = "[TOOL_CALLS]get_weather[ARGS]" + json.dumps({"city": "[TOOL_CALLS]other[ARGS]{}"})
+    rec = {**sample_record(), "family": "mistral", "raw_output": raw, "tools": TOOLS}
+    fixture = Fixture.from_dict({k: v for k, v in rec.items() if k not in ("expected", "output_token_ids")})
+    dropped = Observation(EMPTY, {"one": EMPTY})
+    assert judge(fixture, load_families()["mistral"], dropped)[0] == "unclear"
+
+
+def test_marker_inside_an_argument_does_not_hide_broken_json() -> None:
+    raw = "<think>\nhm\n</think>\n\n" + BROKEN.replace("Paris", "<think>")
+    assert _judge(raw, EMPTY, PARIS) == "model_and_parser"
+
+
+TWO = ParseResult(reasoning_content="r", tool_calls=PARIS.tool_calls * 2)
+FIRST = ParseResult(reasoning_content="r", tool_calls=PARIS.tool_calls)
+
+
+@pytest.mark.parametrize(
+    ("server", "changed", "conclusion"),
+    [
+        (FIRST, (), "setup"),
+        (FIRST, ("parallel_tool_calls",), "none"),
+        (ParseResult(tool_calls=TWO.tool_calls), ("include_reasoning",), "none"),
+        (PARIS, ("parallel_tool_calls", "include_reasoning"), "none"),
+        (TOKYO, ("parallel_tool_calls",), "setup"),
+        (FIRST, ("stop",), "unclear"),
+    ],
+)
+def test_request_fields_can_explain_a_different_server_reply(
+    server: ParseResult, changed: tuple[str, ...], conclusion: str
+) -> None:
+    assert _judge(CALL + "\n" + CALL, TWO, TWO, server, changed=changed) == conclusion
+
+
+def test_streamed_reply_is_compared_with_the_streaming_parses() -> None:
+    raw = CALL + "\n" + CALL
+    fixture = Fixture.from_dict({**{k: v for k, v in sample_record().items() if k != "expected"}, "raw_output": raw})
+    obs = Observation(TWO, {"one": FIRST})
+    family = Family.from_dict(sample_family())
+    assert judge(fixture, family, obs, FIRST, True)[2] is True
+    assert judge(fixture, family, obs, FIRST, False)[2] is False
 
 
 def test_cut_off_reply_blames_nobody() -> None:
@@ -308,7 +430,32 @@ def test_replay_reads_a_length_finish_as_cut_off(
 ) -> None:
     reply = _reply(CALL[:-20], finish_reason="length")
     assert _run(tmp_path, reference_adapter_spec, reference_env, tools=TOOLS, response=reply) == 1
-    assert "cut off by its token limit" in capsys.readouterr().out
+    assert "the reply is cut off" in capsys.readouterr().out
+
+
+def test_replay_output_is_safe_to_print(
+    tmp_path: Path, reference_adapter_spec: str, reference_env: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    message = {"role": "assistant", "content": "a\ud800\x9b31m\u202e"}
+    files = {"tools": TOOLS, "response": _reply("Hello.", message=message)}
+    assert _run(tmp_path, reference_adapter_spec, reference_env, **files) == 1
+    assert "a\\ud800\\x9b31m\\u202e" in capsys.readouterr().out
+    assert _run(tmp_path, reference_adapter_spec, reference_env, "--json", **files) == 1
+    assert capsys.readouterr().out.isascii()
+
+    stream = 'data: {"error": {"message": "\\u009b31m\\u202e"}}\n\n'
+    assert _run(tmp_path, reference_adapter_spec, reference_env, tools=TOOLS, response=stream) == 2
+    assert "\\x9b31m\\u202e" in capsys.readouterr().err
+
+
+def test_mistral_text_without_token_ids_is_refused() -> None:
+    class Client:
+        def hello(self) -> dict[str, Any]:
+            return {"engine": "vllm", "version": "0", "tokens_per_step": "many"}
+
+    family, ref = resolve_model("mistralai/Mistral-Small-3.2-24B-Instruct-2506")
+    with pytest.raises(ReplayError, match="token ids"):
+        replay_capture(Client(), family, ref, Request(tuple(TOOLS)), text="[TOOL_CALLS]a[ARGS]{}")  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize(

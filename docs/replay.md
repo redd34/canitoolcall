@@ -23,7 +23,7 @@ curl -s http://localhost:30000/v1/chat/completions \
 
 - **vLLM:** works with and without streaming. For a stream, save the `data:` lines as they arrive (`curl -sN`).
 - **SGLang:** works without streaming only. It rejects the option on a stream.
-- **No token IDs?** Pass the raw model text, special tokens included, with `--text raw.txt`. You can add `--response` to compare it with what your server returned.
+- **No token IDs?** vLLM leaves them out when the request sets `include_reasoning` to false. Otherwise, pass the raw model text, special tokens included, with `--text raw.txt`. You can add `--response` to compare it with what your server returned. Most Mistral models need token IDs, because their control tokens cannot be recovered from text.
 
 The same request can produce different text the second time. Check that the saved reply still shows the problem.
 
@@ -82,10 +82,10 @@ The model made the mistake. SGLang then dropped the call and its text without st
 |---|---|---:|
 | no problem found on this text | Both modes agree and the parse is clean. If your server's reply was given, it matches | 0 |
 | the parser | The parser raised an error, or gave different results with and without streaming | 1 |
-| the model | A call's JSON is broken in the raw text | 1 |
+| the model | A call's JSON is broken in the raw text, or the model called a tool you did not offer | 1 |
 | the model, and the parser … | Both of the above | 1 |
 | not this parser version | The parse is clean, but your server returned something else. Compare versions, parser flags and the chat template | 1 |
-| the reply was cut off | It hit its token limit. Raise the limit before you look further | 1 |
+| the reply is cut off | It hit its token limit, or the capture is incomplete. Fix that before you look further | 1 |
 | can't tell | Something looks wrong, but the capture does not show whose fault it is | 1 |
 
 Exit code 2 means the capture could not be replayed. `--json` prints the full report.
@@ -97,8 +97,8 @@ There is no expected answer to compare with, so it can miss problems. We ran eve
 | | vLLM 0.35.0 | SGLang 1.0.0 |
 |---|---:|---:|
 | **Correct parses** | 409 | 351 |
-| no problem found | 400 | 343 |
-| can't tell | 9 | 8 |
+| no problem found | 399 | 342 |
+| can't tell | 10 | 9 |
 | blamed on the parser or the model | 0 | 0 |
 | **Wrong parses** | 66 | 100 |
 | the parser | 45 | 83 |
@@ -108,7 +108,7 @@ There is no expected answer to compare with, so it can miss problems. We ran eve
 - **"No problem found" does not prove the values are right.** Both modes can agree on the same wrong value. Read the call next to the raw text.
 - **Broken JSON is only checked in formats that write arguments as JSON:** Hermes-style Qwen3, Kimi K2, DeepSeek V3 and V3.1, Mistral, Llama 3 after `<|python_tag|>`, and gpt-oss.
 - **It has not been tried on a live server.** We tested it with replies built by the engines' own response classes.
-- **Your prompt is not replayed.** A short placeholder conversation stands in for it, with your tools and thinking setting. Other request fields that can change a parse are listed under `notes`.
+- **Your prompt is not replayed.** A short placeholder conversation stands in for it, with your tools and thinking setting. Other request fields that can change a parse are listed under `notes`, and a different server reply then counts as "can't tell".
 - **Only `tool_choice: "auto"` works.** Forced calls take another path through the server.
 
 ## Models and versions

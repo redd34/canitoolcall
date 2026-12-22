@@ -386,6 +386,7 @@ def cmd_replay(args: argparse.Namespace) -> int:
     from canitoolcall import replay as rp
     from canitoolcall.adapters import adapter_class, engine_python, is_adapter_spec
     from canitoolcall.fixtures import repo_root
+    from canitoolcall.lookup import clean
     from canitoolcall.runner import WorkerClient, WorkerError
 
     try:
@@ -422,11 +423,16 @@ def cmd_replay(args: argparse.Namespace) -> int:
                 server_version=args.server_version,
             )
     except WorkerError as e:
-        return _worker_failed("replay", args.engine, e)
-    except (OSError, ValueError) as e:
-        print(f"canitoolcall replay: {e}", file=sys.stderr)
+        if e.unavailable:
+            return _worker_failed("replay", args.engine, e)
+        lines = str(e).strip().splitlines()  # a worker traceback says little here; its last line is the error
+        print(f"canitoolcall replay: {clean(lines[-1 if 'Traceback' in lines[0] else 0])}", file=sys.stderr)
         return EXIT_ERROR
-    print(json.dumps(report.to_dict(), indent=2, ensure_ascii=False) if args.json else rp.render_text(report))
+    except (OSError, ValueError) as e:
+        print(f"canitoolcall replay: {clean(e)}", file=sys.stderr)
+        return EXIT_ERROR
+    # ASCII only: the captured text may hold control characters or lone surrogates.
+    print(json.dumps(report.to_dict(), indent=2) if args.json else rp.render_text(report))
     return EXIT_OK if report.conclusion == "none" else EXIT_FAILURES
 
 
