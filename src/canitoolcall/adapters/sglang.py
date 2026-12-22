@@ -369,6 +369,9 @@ class SglangAdapter(Adapter):
         ctx = self._context(raw)
         return [int(i) for i in ctx.tokenizer.encode(raw.text, add_special_tokens=False)]
 
+    def decode(self, raw: ReplayInput, ids: Sequence[int]) -> str:
+        return str(self._context(raw).tokenizer.decode(list(ids), skip_special_tokens=False))
+
     def special_token_ids(self, raw: ReplayInput) -> Collection[int] | None:
         tok = self._context(raw).tokenizer
         ids = {int(i) for i in getattr(tok, "all_special_ids", ())}

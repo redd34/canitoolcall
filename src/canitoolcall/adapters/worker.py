@@ -20,6 +20,10 @@ logging. Protocol (version 1):
     (``nonstream``/``streams``/``parser_config``/``skipped`` omitted when unsupported;
     an unsupported reply adds ``"reason_code"``, ``"unknown"`` if the adapter gave none)
 
+``{"op": "decode", "fixture": <fixture record>, "family": <family.json>|null, "ids": [int, ...]}``
+    -> ``{"ok": true, "text": str, "last": str}`` (the literal text of all ids, and
+    of the last one). Only for adapters that implement :meth:`Adapter.decode`.
+
 ``{"op": "shutdown"}``
     -> ``{"ok": true}`` then exit 0.
 
@@ -172,6 +176,11 @@ def handle(adapter: Adapter, msg: Mapping[str, Any]) -> dict[str, Any]:
                 Family.from_dict(fam) if fam else None,
                 [ChunkStrategy.parse(s) for s in msg.get("strategies", [])],
             )
+        if op == "decode":
+            fam = msg.get("family")
+            raw = ReplayInput.from_fixture(Fixture.from_dict(msg["fixture"]), Family.from_dict(fam) if fam else None)
+            ids = [int(i) for i in msg["ids"]]
+            return {"ok": True, "text": adapter.decode(raw, ids), "last": adapter.decode(raw, ids[-1:])}
         if op == "shutdown":
             return {"ok": True}
         return {"ok": False, "error": f"unknown op {op!r}"}

@@ -432,6 +432,9 @@ class VllmAdapter(Adapter):
         tok = self._model(raw).tok
         return [int(i) for i in tok.encode(raw.text, add_special_tokens=False)]
 
+    def decode(self, raw: ReplayInput, ids: Sequence[int]) -> str:
+        return str(self._model(raw).tok.decode(list(ids), skip_special_tokens=False))
+
     def special_token_ids(self, raw: ReplayInput) -> Collection[int] | None:
         """``tok.all_special_ids`` plus added tokens flagged ``special`` (HF), from vLLM's tokenizer."""
         tok = self._model(raw).tok

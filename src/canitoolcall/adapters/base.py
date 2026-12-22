@@ -266,6 +266,14 @@ class Adapter(abc.ABC):
         :class:`~canitoolcall.results.ParseResult`).
         """
 
+    def decode(self, raw: ReplayInput, ids: Sequence[int]) -> str:
+        """Optional: the literal text of ``ids``, special tokens included.
+
+        Lets ``canitoolcall replay`` start from the token ids of a captured
+        reply. Uses the same tokenizer as :meth:`units`.
+        """
+        raise NotImplementedError(f"{type(self).__name__} cannot decode captured token ids")
+
     def special_token_ids(self, raw: ReplayInput) -> Collection[int] | None:
         """Ids the engine's tokenizer treats as special/control tokens.
 

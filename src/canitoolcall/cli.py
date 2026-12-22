@@ -1,7 +1,8 @@
-"""Command-line interface: ``canitoolcall {run,compare,probe,matrix,lookup,mcp,validate,engines}``.
+"""Command-line interface: ``canitoolcall {run,compare,replay,probe,matrix,lookup,mcp,validate,engines}``.
 
 * ``run --engine E``        offline suite: replay fixtures through engine E's parsers
 * ``compare BASE HEAD``    what changed between two runs, e.g. before an engine upgrade
+* ``replay --engine E``     is it the parser or the model? Replays one captured reply
 * ``probe --base-url --model``  live check of an OpenAI-compatible endpoint
 * ``matrix``               build the static matrix site from ``results/*.json``
 * ``lookup NAME``          does family or model NAME parse on an engine? (reads matrix.json)
@@ -10,7 +11,8 @@
 * ``engines``              list known engines and the interpreter each would use
 
 Exit codes: 0 success; 1 conformance failures (run/probe), breaking changes
-(compare) or invalid fixtures (validate); 2 usage or harness error, or runs that
+(compare), any conclusion but "no problem found" (replay) or invalid fixtures
+(validate); 2 usage or harness error, or runs that
 cannot be compared.
 """
 
@@ -21,8 +23,12 @@ import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from canitoolcall import __version__
+
+if TYPE_CHECKING:
+    from canitoolcall.runner import WorkerError
 
 EXIT_OK = 0
 EXIT_FAILURES = 1
@@ -117,6 +123,37 @@ def build_parser() -> argparse.ArgumentParser:
         help="exit 1 when a fixture regressed or lost its verdict (breaking, the default), on any change, or never",
     )
     cp.add_argument("--json", action="store_true", help="print the comparison as JSON")
+
+    rp = sub.add_parser("replay", help="is it the parser or the model? (replays one captured reply offline)")
+    rp.add_argument(
+        "--engine", required=True, type=_engine_arg, metavar="ENGINE", help="vllm or sglang (set up from a checkout)"
+    )
+    rp.add_argument(
+        "--response",
+        type=Path,
+        metavar="FILE",
+        help="saved chat-completions reply, JSON or stream; needs token ids unless --text is given",
+    )
+    rp.add_argument("--request", type=Path, metavar="FILE", help="the JSON body you sent (tools, thinking, model)")
+    rp.add_argument("--text", type=Path, metavar="FILE", help="raw model text, special tokens included")
+    rp.add_argument("--tools", type=Path, metavar="FILE", help="JSON list of tools, instead of --request")
+    rp.add_argument("--model", metavar="REPO", help="Hugging Face ID, if the request names something else")
+    rp.add_argument("--family", metavar="SLUG", help="format family, for a model we do not list")
+    rp.add_argument("--revision", metavar="SHA", help="tokenizer revision, for a model without a pin")
+    rp.add_argument(
+        "--thinking",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="whether the request turned thinking on or off (default: as in --request, else the template's default)",
+    )
+    rp.add_argument("--truncated", action="store_true", help="the reply hit its token limit")
+    rp.add_argument("--server-version", metavar="VERSION", help="your server's version, to warn if it differs")
+    rp.add_argument("--python", type=Path, default=None, help="engine interpreter (default: as for run)")
+    rp.add_argument("--timeout", type=float, default=120.0, help="seconds for one replay (default: 120)")
+    rp.add_argument(
+        "--env", action="append", default=[], type=_env_arg, metavar="KEY=VALUE", help="extra worker environment"
+    )
+    rp.add_argument("--json", action="store_true", help="print the full report, including the captured text")
 
     pr = sub.add_parser("probe", help="check a live OpenAI-compatible endpoint")
     pr.add_argument(
@@ -312,20 +349,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         )
         results = run(cfg)
     except WorkerError as e:
-        if e.unavailable:
-            from canitoolcall.adapters import PYTHON_ENV, is_adapter_spec
-
-            hint = (
-                ""
-                if is_adapter_spec(args.engine)
-                else f": run `bash scripts/engines/{args.engine}.sh` or set "
-                f"{PYTHON_ENV.format(ENGINE=args.engine.upper())} to an interpreter that has it"
-            )
-            print(f"canitoolcall run: {args.engine} is not set up{hint}", file=sys.stderr)
-            print(f"  ({str(e).strip().splitlines()[-1]})", file=sys.stderr)
-        else:
-            print(f"canitoolcall run: {e}", file=sys.stderr)
-        return EXIT_ERROR
+        return _worker_failed("run", args.engine, e)
     except (FixtureValidationError, ValueError, FileNotFoundError) as e:
         print(f"canitoolcall run: {e}", file=sys.stderr)
         return EXIT_ERROR
@@ -337,6 +361,73 @@ def cmd_run(args: argparse.Namespace) -> int:
         print(f"  {fam:14} " + "  ".join(f"{k}={v}" for k, v in counts.items() if v))
     print("  total          " + "  ".join(f"{k}={v}" for k, v in totals.items()))
     return EXIT_FAILURES if totals["fail"] or totals["error"] else EXIT_OK
+
+
+def _worker_failed(command: str, engine: str, e: WorkerError) -> int:
+    if e.unavailable:
+        from canitoolcall.adapters import PYTHON_ENV, is_adapter_spec
+
+        hint = (
+            ""
+            if is_adapter_spec(engine)
+            else f": run `bash scripts/engines/{engine}.sh` or set "
+            f"{PYTHON_ENV.format(ENGINE=engine.upper())} to an interpreter that has it"
+        )
+        print(f"canitoolcall {command}: {engine} is not set up{hint}", file=sys.stderr)
+        print(f"  ({str(e).strip().splitlines()[-1]})", file=sys.stderr)
+    else:
+        print(f"canitoolcall {command}: {e}", file=sys.stderr)
+    return EXIT_ERROR
+
+
+def cmd_replay(args: argparse.Namespace) -> int:
+    from dataclasses import replace
+
+    from canitoolcall import replay as rp
+    from canitoolcall.adapters import adapter_class, engine_python, is_adapter_spec
+    from canitoolcall.fixtures import repo_root
+    from canitoolcall.runner import WorkerClient, WorkerError
+
+    try:
+        if args.engine not in rp.REPLAY_ENGINES and not is_adapter_spec(args.engine):
+            raise rp.ReplayError(f"--engine {args.engine} is not supported yet; use {' or '.join(rp.REPLAY_ENGINES)}")
+        if args.response is None and args.text is None:
+            raise rp.ReplayError("pass the captured reply with --response, or the raw model text with --text")
+        if (args.request is None) == (args.tools is None):
+            raise rp.ReplayError("pass the tools the model was offered with either --request or --tools")
+        if args.request is not None:
+            request = rp.read_request(rp.read_json(args.request))
+        else:
+            request = rp.Request(rp.read_tools(rp.read_json(args.tools)))
+        if args.thinking is not None:
+            request = replace(request, thinking=args.thinking)
+        reply = rp.read_reply(args.response.read_text(encoding="utf-8")) if args.response is not None else None
+        model = args.model or request.model or (reply.model if reply is not None else None)
+        if not model:
+            raise rp.ReplayError("pass the model's Hugging Face ID with --model")
+        family, ref = rp.resolve_model(str(model), args.family, args.revision)
+        support = adapter_class(args.engine)().supports(family.slug, ref.repo)
+        if not support:
+            raise rp.ReplayError(f"{args.engine} cannot replay {ref.repo}: {support.reason}")
+        python = args.python or engine_python(args.engine, repo_root())
+        with WorkerClient(args.engine, python, dict(args.env), args.timeout) as client:
+            report = rp.replay_capture(
+                client,
+                family,
+                ref,
+                request,
+                text=args.text.read_text(encoding="utf-8") if args.text is not None else None,
+                reply=reply,
+                truncated=args.truncated,
+                server_version=args.server_version,
+            )
+    except WorkerError as e:
+        return _worker_failed("replay", args.engine, e)
+    except (OSError, ValueError) as e:
+        print(f"canitoolcall replay: {e}", file=sys.stderr)
+        return EXIT_ERROR
+    print(json.dumps(report.to_dict(), indent=2, ensure_ascii=False) if args.json else rp.render_text(report))
+    return EXIT_OK if report.conclusion == "none" else EXIT_FAILURES
 
 
 def cmd_compare(args: argparse.Namespace) -> int:
@@ -514,6 +605,7 @@ def cmd_engines(args: argparse.Namespace) -> int:
 COMMANDS = {
     "run": cmd_run,
     "compare": cmd_compare,
+    "replay": cmd_replay,
     "probe": cmd_probe,
     "matrix": cmd_matrix,
     "lookup": cmd_lookup,

@@ -45,6 +45,7 @@ This sends 22 requests to the server you name. The example is a local Ollama, bu
 ## Pick your path
 
 - **Your tool call broke:** start from the symptom in [troubleshooting](docs/troubleshooting.md).
+- **You want to know if it was the parser or the model:** [replay the captured reply](docs/replay.md) from a checkout with `canitoolcall replay` (vLLM and SGLang).
 - **You are about to upgrade an engine:** [compare the two versions](docs/comparing-versions.md) from a checkout with `canitoolcall compare`.
 - **You maintain an engine:** [run the fixtures in your own tests](docs/pytest-integration.md).
 - **You are an AI agent, or you use one:** [connect the lookup-only MCP server](docs/agent-clients.md).
