@@ -171,7 +171,7 @@ git ls-remote --tags origin v0 "v$VERSION"   # v0^{} and v$VERSION^{} must show 
 
 ## 7. Check Pages
 
-A release does not deploy the site. [`nightly.yml`](../.github/workflows/nightly.yml) does, from `main`, and only when every engine's report is valid and the site builds. So the site shows the new code after the first nightly that follows the merge.
+A release does not deploy the site. [`nightly.yml`](../.github/workflows/nightly.yml) does, from `main`, and only when every engine's report is valid, no status changed [without an explanation](#unexplained-status-changes) and the site builds. So the site shows the new code after the first nightly that follows the merge.
 
 The nightly is scheduled for 03:17 UTC, but GitHub often starts it hours later. Over the 85 scheduled runs up to 2026-12-21, the median start was 10:38 UTC. The slowest appears to have started about 23 hours late, at 02:25 UTC the next day. To publish sooner, dispatch it:
 
@@ -232,7 +232,7 @@ The last command must list the server at `$VERSION`. It is the only one of the f
 | A version on PyPI | Only partly | A file name can never be uploaded again, even after deletion. Yank the version on PyPI (project **Manage → Releases**, the version's **Options → Yank**, with a reason). Resolvers then skip it unless it is pinned exactly with `==`. Fix forward with a patch release, as 0.1.1 did for 0.1.0. Don't move or delete the `v$VERSION` tag after upload: it records what PyPI got. |
 | GitHub release | Yes | `gh release edit "v$VERSION" ...` or `gh release delete "v$VERSION" --yes` (this keeps the tag). |
 | `v0` Action tag | Yes, for future runs | Point it back at the previous release: `git tag -fa v0 -m "Moving major tag for the GitHub Action (latest 0.x release: v$PREV)" "v$PREV^{commit}"` and `git push --force origin refs/tags/v0`. Jobs that ran in between used the new Action. Do this if you yank a version too, because the Action pins it exactly and would still install it. |
-| Pages | Yes | A failed nightly never deploys, so the previous site stays. To remove a bad deployment, revert the cause on `main` and dispatch `nightly.yml`. |
+| Pages | Yes | A failed nightly never deploys, so the previous site stays. To remove a bad deployment, revert the cause on `main` and dispatch `nightly.yml`. If the engine pin stays the same, the way back is a status change too, so [acknowledge it](#unexplained-status-changes) in the revert. |
 | MCP Registry entry | Only partly | A version's metadata cannot be changed after publication and is never fully removed. `mcp-publisher status --status deleted --message "<reason>" io.github.redd34/canitoolcall $VERSION` hides it, and `--status active` restores it (Registry [FAQ](https://modelcontextprotocol.io/registry/faq); not tried for this project). A correction needs a new version, and so a new PyPI release, because `server.json` pins the package version. |
 
 ## One-time setup
@@ -257,7 +257,7 @@ This was done for v0.1.0 and still holds. Checked with `gh api` on 2026-12-22, e
 
 ## Troubleshoot a stopped nightly
 
-A failed engine job, an incomplete report or a failed site build stops the Pages deployment of the [nightly workflow](../.github/workflows/nightly.yml). The public matrix, badges and timestamps then stay at the last successful deployment. Parser failures count as results and stop nothing.
+A failed engine job, an incomplete report, an [unexplained status change](#unexplained-status-changes) or a failed site build stops the Pages deployment of the [nightly workflow](../.github/workflows/nightly.yml). The public matrix, badges and timestamps then stay at the last successful deployment. Parser failures count as results and stop nothing.
 
 Read the job summaries for the failed stage, then that job's log. The `results-*` artifacts stay available for 90 days, including reports from failed replays.
 
@@ -273,11 +273,52 @@ uv run python scripts/validate_nightly.py --results nightly-results &&
 
 Repeat with one required report left out. Validation must fail before rendering and leave the build in `$out` untouched.
 
+### Unexplained status changes
+
+The site job compares each report with the results files the live site was built from, fixture by fixture. It compares the status the matrix shows, so synthetic chunkings don't count. The job summary lists the result.
+
+| Case | Effect |
+|---|---|
+| Same engine pin (name, version and commit), a fixture's status changed in any direction | **Blocks**, unless acknowledged. This holds even if other fixtures were added or edited. |
+| Engine pin changed | Changes are listed, nothing blocks. Read them. |
+| Fixture only in one of the two runs, or an engine that was not published before | Listed, nothing blocks. |
+| `mlx_lm` skipped because its setup reported an unavailable platform | Listed, nothing blocks. Its column goes away, and its next report has nothing to be compared with. |
+| The published results cannot be downloaded or verified | **Blocks**. Nothing is validated. |
+
+At an unchanged pin, a changed status means that an adapter, a check, a fixture or a dependency changed, or that something broke. Find out which before you acknowledge it.
+
+**To acknowledge a change,** add the lines from the end of the job summary to [`scripts/acknowledged_changes.jsonl`](../scripts/acknowledged_changes.jsonl), and fill in `reason` and `link` (the PR or issue that explains it). Empty ones are refused. Each line looks like this:
+
+```json
+{"engine": "mlx_lm", "version": "0.32.2", "commit": "93e6d4a6447b3080861985947f0820e76fcb957d", "from": "unsupported", "to": "pass", "fixtures": ["nemotron/v35-no-call"], "reason": "The adapter now maps Nemotron", "link": "https://github.com/redd34/canitoolcall/commit/924e6f3"}
+```
+
+An entry covers only that pin, those fixtures and that change. An invalid entry blocks. An entry that matches nothing is only noted: remove it once its change is published. Remove a fixture's entries when you delete the fixture.
+
+**To see the entries before merging,** compare your own report with the live site. One engine is enough: the command then also fails for the missing reports, but still prints the entries. Nightly results come from Linux x86_64, so another platform can differ.
+
+```sh
+mine=$(mktemp -d); published=$(mktemp -d)
+uv run canitoolcall run --engine <engine> --out "$mine" --env HF_HUB_OFFLINE=1
+uv run python scripts/carry_forward.py --site https://redd34.github.io/canitoolcall/ --out "$published"
+uv run python scripts/validate_nightly.py --results "$mine" --previous "$published"
+```
+
+**To recover when the live site has no usable results** (never deployed, deleted, or refused by `carry_forward.py`), first dispatch the nightly again, in case the download failed. If it still fails, a maintainer can publish one night without the comparison:
+
+```sh
+gh workflow run nightly.yml --repo redd34/canitoolcall --ref main -f skip_comparison=true
+```
+
+Read that run's results yourself, because they become what the next night is compared with. Don't use this to get past a blocked change. The job summary says that nothing was compared. Scheduled runs always compare.
+
+**Forks** don't compare, because this project's site is not theirs. Their job summary says so. All other checks still apply.
+
 ### Freshness and failed attempts
 
 The site and `matrix.json` (1.4) show when each engine was last tested. They mark it `stale` once that is more than 72 hours before the build, or `unavailable` without evidence. `lookup` recomputes the status against the current time, so a site that stopped deploying still reads as stale.
 
-They do not show a failed *attempt*. The scripts for that exist, but the workflow does not use them: they change the deployment gate, which needs a maintainer's decision. The proposal for the site job:
+They do not show a failed *attempt*. The scripts for that exist, but the workflow does not use them this way: that would change the deployment gate, which needs a maintainer's decision. The proposal for the site job:
 
 1. Always run `validate_nightly.py --attempt-out attempt.json`.
 2. On a complete night, build from the new reports with `--attempts attempt.json`.

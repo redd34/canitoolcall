@@ -17,7 +17,6 @@ Good places to start without an engine setup: **E11**, or **P08** apart from its
 
 | ID | Work item | Priority | Size | After | Done when |
 |---|---|---|---|---|---|
-| Q02 | Stop unexplained status changes | P0 | M | — | The nightly compares each report with the last published one by fixture ID, building on [`canitoolcall compare`](docs/comparing-versions.md). With the same engine pin and fixture digest, any status change blocks publication unless a committed file acknowledges it. With a changed pin or corpus, the job summary lists the changes. Tested with an all-fail and an all-unsupported report, which both pass today. |
 | Q03 | Live test of the disputed Mistral cases | P1 | M | — | A local `llama-server` built at our pin runs Mistral-7B-v0.3, and Mistral-Small-3.2 if it fits. Raw tokens, generated grammar and parsed reply are saved from the same generation, for about 30 prompts. The write-up says whether the published failures occur. |
 | Q04 | Compare live and offline results | P1 | L | Q03, C01 | A protocol is fixed first. Then Ollama and one Python engine run small models locally, and the same tokens are replayed offline. We publish agreement, every exception with its cause, and how many failing fixtures are reachable live. Results record whether the engine attaches a grammar by default. 20 to 30 reviewed outputs join the corpus with provenance type `recorded`. |
 | Q05 | Close gaps in the checks | P1 | M | — | A fixture that accepts only `no_tool_calls` fails when markup leaks into content. A parser that discards all output no longer gets a strict pass on every malformed or truncated case. The same truncation behaviour gets the same status in each family. The release notes list every changed cell. |
@@ -30,8 +29,8 @@ One engine per PR. Replay the same corpus before and after, and explain the full
 | ID | Work item | Priority | Size | After | Done when |
 |---|---|---|---|---|---|
 | C12 | vLLM Rust frontend: finish the column | P1 | S | — | The adapter landed in [#107](https://github.com/redd34/canitoolcall/pull/107). The site names the frontend of each vLLM column and says which one plain `vllm serve` uses at that release. The `special` strategy is replayed and models without a chat template are on an exact list ([#112](https://github.com/redd34/canitoolcall/pull/112)). The changed counts are explained. |
-| C13 | SGLang 1.0.1 | P1 | S | Q02 | The adapter sets `_uses_mistral_common_tokenizer` the way the server does. A Linux run has no harness errors. The Gemma 4 guide and the [upstream reports](docs/upstream-reports.md) say what is fixed. Links to the 1.0.0 result pages still work or redirect, because the README on PyPI uses one. |
-| C01 | Ollama release pin | P1 | M | Q02 | The pin is a release tag (v0.40.25 or later), and docs and site show the tag. |
+| C13 | SGLang 1.0.1 | P1 | S | — | The adapter sets `_uses_mistral_common_tokenizer` the way the server does. A Linux run has no harness errors. The Gemma 4 guide and the [upstream reports](docs/upstream-reports.md) say what is fixed. Links to the 1.0.0 result pages still work or redirect, because the README on PyPI uses one. |
+| C01 | Ollama release pin | P1 | M | — | The pin is a release tag (v0.40.25 or later), and docs and site show the tag. |
 | C02 | Ollama route selection · [#8](https://github.com/redd34/canitoolcall/issues/8) | P1 | L | C01 | Each model follows the route in a pinned table of Ollama library manifests. Qwen3 and DeepSeek-V3.1 leave the disputed list. Llama 3.3 and the Mistral models that use Ollama's template parser are scored. Models on the native-chat route, including Qwen3-4B-Instruct-2507, are replayed on it or are unsupported with that reason. Cloud-only models have their own unsupported reason. |
 | C14 | Qwen4 | P1 | M | C13, C01 | Fixtures are rendered from the vendor's `encoding_qwen4.py` at a pinned revision and cross-checked with its reference parser. They include markup inside arguments, empty values and CRLF. Replayed on SGLang and Ollama first, and on vLLM once a release has the parser. |
 | C15 | Known configuration gaps | P1 | M | — | mlx-lm replays MiniMax, which the pinned version supports. The November triage no longer blames SGLang for `mistral/llamacpp-ministral3-marker-in-reasoning`, which was our configuration gap ([#105](https://github.com/redd34/canitoolcall/pull/105)). transformers replays the Mistral repos that now ship a `response_template`, and its unsupported reason for Qwen says that `serve` has built-in templates we do not replay. |
@@ -74,7 +73,7 @@ Not planned. Open an issue if one of these would help you, and say how.
 
 ## Retired IDs
 
-IDs are never reused. Finished: A01–A05, C04, C05, D01–D05, E01–E09, I01, I06, I07, N01–N07, P01–P06, R01, R03, R04. Merged into other rows: A06 (docs cleanup), C07 and V02 (C03), C08 (C02), D06 (R02), V04 (C13). Dropped: V01, because vLLM deleted the file that PR changes, and I09, because promotion is on hold.
+IDs are never reused. Finished: A01–A05, C04, C05, D01–D05, E01–E09, I01, I06, I07, N01–N07, P01–P06, Q01, Q02, R01, R03, R04. Merged into other rows: A06 (docs cleanup), C07 and V02 (C03), C08 (C02), D06 (R02), V04 (C13). Dropped: V01, because vLLM deleted the file that PR changes, and I09, because promotion is on hold.
 
 ## Other ways to help
 

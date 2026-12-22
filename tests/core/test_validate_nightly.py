@@ -3,20 +3,28 @@
 from __future__ import annotations
 
 import json
+import os
+import re
+import shutil
+import subprocess
 import sys
+import textwrap
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from canitoolcall.adapters import ENGINES
-from canitoolcall.fixtures import fixtures_digest, load_fixtures
+from canitoolcall.fixtures import Fixture, fixtures_digest, load_fixtures
 from canitoolcall.results import CaseResult, CheckResult, EngineInfo, RunInfo, RunResults, Status
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import validate_nightly
 
 sys.path.pop(0)
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture
@@ -157,3 +165,336 @@ def test_attempt_record_withholds_when_an_engine_job_failed(reports: Path) -> No
     code, record = _attempt(reports, "--engine-jobs", "failure")
     assert code == 0  # the workflow reports the job result itself
     assert set(record["engines"].values()) == {"withheld"}
+
+
+# --------------------------------------------------------------------------- status changes since the published results
+
+
+def _write(
+    directory: Path, engine: str, fixtures: list[Fixture], status: Status, commit: str | None = "a" * 40
+) -> None:
+    timestamp = "2026-01-01T00:00:00Z"
+    info = RunInfo(timestamp, timestamp, "test", "3.12", fixtures_digest(fixtures), ("token",), "test")
+    cases = tuple(CaseResult(fx.id, fx.family, status, reason="test") for fx in fixtures)
+    RunResults("test", EngineInfo(engine, "1.0", commit), info, cases).write(directory / f"{engine}.json")
+
+
+def _edit(path: Path, change: Callable[[RunResults], RunResults]) -> None:
+    change(RunResults.from_dict(json.loads(path.read_text()))).write(path)
+
+
+@pytest.fixture
+def nights(tmp_path: Path, sample_fixtures_dir: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """``published/`` and ``tonight/``: every engine passes the one sample fixture at the same pin in both."""
+    monkeypatch.setattr(validate_nightly, "FIXTURES", sample_fixtures_dir)
+    monkeypatch.setattr(validate_nightly, "ACKNOWLEDGED", tmp_path / "acknowledged_changes.jsonl")
+    (tmp_path / "acknowledged_changes.jsonl").touch()
+    for night in ("published", "tonight"):
+        (tmp_path / night).mkdir()
+        for engine in ENGINES:
+            _write(tmp_path / night, engine, load_fixtures([sample_fixtures_dir]), Status.PASS)
+    return tmp_path
+
+
+def _tonight(nights: Path, engine: str, status: Status, commit: str | None = "a" * 40) -> None:
+    _write(nights / "tonight", engine, load_fixtures([validate_nightly.FIXTURES]), status, commit)
+
+
+def _compare(nights: Path, *args: str) -> int:
+    return validate_nightly.main(["--results", str(nights / "tonight"), "--previous", str(nights / "published"), *args])
+
+
+def _acknowledge(nights: Path, **changes: object) -> None:
+    (fx,) = load_fixtures([validate_nightly.FIXTURES])
+    entry = {
+        "engine": "vllm",
+        "version": "1.0",
+        "commit": "a" * 40,
+        "from": "pass",
+        "to": "fail",
+        "fixtures": [fx.id],
+        "reason": "the check was wrong",
+        "link": "https://github.com/redd34/canitoolcall/pull/1",
+    }
+    (nights / "acknowledged_changes.jsonl").write_text(json.dumps({**entry, **changes}) + "\n")
+
+
+def test_unchanged_statuses_pass(nights: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert _compare(nights) == 0
+    assert capsys.readouterr().out.count("same pin: no status change(s) in 1 shared fixtures") == len(ENGINES)
+
+
+def test_without_published_results_the_summary_says_nothing_was_checked(
+    nights: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert validate_nightly.main(["--results", str(nights / "tonight")]) == 0
+    assert "Status changes were not checked" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (Status.PASS, Status.FAIL),
+        (Status.FAIL, Status.PASS),
+        (Status.PASS, Status.UNSUPPORTED),
+        (Status.UNSUPPORTED, Status.FAIL),
+        (Status.PASS, Status.SOFT_PASS),
+    ],
+)
+def test_any_change_at_the_same_pin_blocks(
+    nights: Path, capsys: pytest.CaptureFixture[str], old: Status, new: Status
+) -> None:
+    _write(nights / "published", "vllm", load_fixtures([validate_nightly.FIXTURES]), old)
+    _tonight(nights, "vllm", new)
+    assert _compare(nights) == 1
+    out, err = capsys.readouterr()
+    assert "vllm: 1 unacknowledged status change(s) at the unchanged pin 1.0 (commit aaaaaaaaaaaa)" in err
+    assert f"{old.value} -> {new.value} (**not acknowledged**): 1: " in out
+
+
+@pytest.mark.parametrize("status", [Status.FAIL, Status.UNSUPPORTED])
+def test_a_night_where_everything_changed_is_blocked(
+    nights: Path, capsys: pytest.CaptureFixture[str], status: Status
+) -> None:
+    for engine in ENGINES:
+        _tonight(nights, engine, status)
+    assert validate_nightly.main(["--results", str(nights / "tonight")]) == 0  # valid on its own
+    capsys.readouterr()
+    assert _compare(nights) == 1
+    err = capsys.readouterr().err
+    assert all(f"{engine}: 1 unacknowledged" in err for engine in ENGINES)
+
+
+def test_printed_entry_passes_only_once_it_has_a_reason_and_a_link(
+    nights: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _tonight(nights, "vllm", Status.FAIL)
+    assert _compare(nights) == 1
+    (line,) = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("{")]
+    acknowledged = nights / "acknowledged_changes.jsonl"
+    acknowledged.write_text(line + "\n")
+    assert _compare(nights) == 1
+    assert "acknowledged_changes.jsonl line 1: $.reason" in capsys.readouterr().err
+    entry = {**json.loads(line), "reason": "why", "link": "https://example.com/pull/1"}
+    acknowledged.write_text(json.dumps(entry) + "\n")
+    assert _compare(nights) == 0
+    assert "pass -> fail (acknowledged, line 1): 1: " in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"engine": "sglang"},
+        {"version": "2.0"},
+        {"commit": "b" * 40},
+        {"commit": None},
+        {"from": "soft_pass"},
+        {"to": "unsupported"},
+    ],
+)
+def test_acknowledgement_covers_only_its_pin_and_transition(
+    nights: Path, capsys: pytest.CaptureFixture[str], changes: dict[str, object]
+) -> None:
+    _tonight(nights, "vllm", Status.FAIL)
+    _acknowledge(nights, **changes)
+    assert _compare(nights) == 1
+    out, err = capsys.readouterr()
+    assert "vllm: 1 unacknowledged" in err and "matched nothing tonight" in out
+
+
+def test_acknowledgement_that_matches_nothing_is_a_note(nights: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _acknowledge(nights)
+    assert _compare(nights) == 0
+    assert "line 1 (vllm 1.0, pass -> fail) matched nothing tonight" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"engine": "unknown"}, "$.engine"),
+        ({"fixtures": ["qwen3-hermes/unknown"]}, "unknown fixture qwen3-hermes/unknown"),
+        ({"fixtures": []}, "$.fixtures"),
+        ({"reason": " "}, "$.reason"),
+        ({"link": ""}, "$.link"),
+        ({"to": "pass"}, "from and to are the same status"),
+        ({"to": "error"}, "$.to"),
+        ({"note": "extra"}, "'note' was unexpected"),
+    ],
+)
+def test_invalid_acknowledgement_blocks(
+    nights: Path, capsys: pytest.CaptureFixture[str], changes: dict[str, object], message: str
+) -> None:
+    _acknowledge(nights, **changes)
+    assert _compare(nights) == 1
+    err = capsys.readouterr().err
+    assert "acknowledged_changes.jsonl line 1: " in err and message in err
+
+
+def test_committed_acknowledgements_are_valid() -> None:
+    inventory = [fx.id for fx in load_fixtures([ROOT / "fixtures"])]
+    validate_nightly.load_acknowledgements(ROOT / "scripts" / "acknowledged_changes.jsonl", inventory)
+
+
+@pytest.mark.parametrize("commit", [None, "b" * 40])
+def test_changed_pin_lists_changes_and_passes(
+    nights: Path, capsys: pytest.CaptureFixture[str], commit: str | None
+) -> None:
+    _tonight(nights, "vllm", Status.FAIL, commit)
+    assert _compare(nights) == 0
+    out = capsys.readouterr().out
+    assert "pin changed from 1.0 (commit aaaaaaaaaaaa), so changes do not block: 1 status change(s)" in out
+    assert "  - pass -> fail: 1: " in out and "acknowledge" not in out
+
+
+def test_same_pin_is_preferred_over_a_newer_published_version(nights: Path) -> None:
+    path = nights / "published" / "newer.json"
+    shutil.copy(nights / "published" / "vllm.json", path)
+    later = "2026-01-02T00:00:00Z"
+    _edit(path, lambda r: replace(r, engine=EngineInfo("vllm", "2.0"), run=replace(r.run, finished_at=later)))
+    _tonight(nights, "vllm", Status.FAIL)
+    assert _compare(nights) == 1
+
+
+def test_changed_corpus_at_the_same_pin_still_blocks(nights: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    def older(run: RunResults) -> RunResults:
+        removed = replace(run.cases[0], fixture_id="qwen3-hermes/removed")
+        return replace(run, run=replace(run.run, fixtures_digest="0" * 64), cases=(*run.cases, removed))
+
+    _edit(nights / "published" / "vllm.json", older)
+    assert _compare(nights) == 0  # an added or removed fixture alone never blocks
+    assert "removed fixtures: 1: qwen3-hermes/removed" in capsys.readouterr().out
+    _tonight(nights, "vllm", Status.FAIL)
+    assert _compare(nights) == 1
+    assert "same pin; fixture corpus changed: 1 status change(s)" in capsys.readouterr().out
+
+
+def test_synthetic_strategies_do_not_count_as_a_change(nights: Path) -> None:
+    def stressed(run: RunResults) -> RunResults:
+        checks = (
+            CheckResult("expected_match", "nonstream", Status.PASS),
+            CheckResult("expected_match", "char:1", Status.FAIL),
+        )
+        case = replace(run.cases[0], status=Status.FAIL, checks=checks)
+        return replace(run, run=replace(run.run, synthetic_strategies=("char:1",)), cases=(case,))
+
+    _edit(nights / "tonight" / "vllm.json", stressed)
+    assert _compare(nights) == 0
+
+
+def test_long_lists_are_cut_but_entries_are_complete() -> None:
+    ids = [f"qwen3-hermes/f{n:02}" for n in range(25)]
+    assert validate_nightly._listed(ids).startswith("25: qwen3-hermes/f00, ")
+    assert validate_nightly._listed(ids).endswith("qwen3-hermes/f19 and 5 more")
+    info = RunInfo("", "", "test", "3.12", "0" * 64, ("token",), "test")
+    old, new = (
+        RunResults("t", EngineInfo("vllm", "1"), info, tuple(CaseResult(i, "qwen3-hermes", s) for i in ids))
+        for s in (Status.PASS, Status.FAIL)
+    )
+    lines, _ = validate_nightly.compare_published({"vllm": new}, [old], [])
+    (entry,) = [json.loads(ln) for ln in lines if ln.startswith("{")]
+    assert entry["fixtures"] == ids
+
+
+def test_new_and_missing_engines_are_named(nights: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (nights / "published" / "vllm.json").unlink()
+    (nights / "tonight" / "mlx_lm.json").unlink()
+    assert _compare(nights, "--skip", "mlx_lm") == 0
+    out = capsys.readouterr().out
+    assert "**vllm** 1.0 (commit aaaaaaaaaaaa): no published results to compare with" in out
+    assert "**mlx_lm**: skipped tonight, so its published column goes away" in out
+    (nights / "tonight" / "ollama.json").unlink()
+    assert _compare(nights, "--skip", "mlx_lm") == 1
+    assert "missing report(s): ollama" in capsys.readouterr().err
+
+
+def test_report_problems_come_before_status_changes(nights: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _tonight(nights, "sglang", Status.FAIL)
+    (nights / "tonight" / "vllm.json").write_text("{")
+    assert _compare(nights) == 1
+    first, second = capsys.readouterr().err.splitlines()
+    assert "vllm.json: cannot load report" in first and "sglang: 1 unacknowledged" in second
+
+
+@pytest.mark.parametrize("damage", ["missing", "empty", "corrupt"])
+def test_unusable_published_results_block(nights: Path, capsys: pytest.CaptureFixture[str], damage: str) -> None:
+    published = nights / "published"
+    if damage == "corrupt":
+        (published / "vllm.json").write_text("{}")
+    else:
+        shutil.rmtree(published)
+        if damage == "empty":
+            published.mkdir()
+    assert _compare(nights) == 1
+    assert "cannot check status changes" in capsys.readouterr().err
+
+
+def test_a_blocked_night_is_withheld_in_the_attempt_record(nights: Path) -> None:
+    _tonight(nights, "vllm", Status.FAIL)
+    assert _compare(nights, "--attempt-out", str(nights / "attempt.json")) == 1
+    assert set(json.loads((nights / "attempt.json").read_text())["engines"].values()) == {"withheld"}
+
+
+# --------------------------------------------------------------------------- the nightly workflow's site job
+
+NIGHTLY = (ROOT / ".github" / "workflows" / "nightly.yml").read_text(encoding="utf-8")
+
+
+def _step(step_id: str) -> str:
+    """The text of the site job's step with this id."""
+    site = NIGHTLY[NIGHTLY.index("\n  site:\n") : NIGHTLY.index("\n  deploy:\n")]
+    (step,) = [s for s in re.split(r"\n(?=      - )", site) if f"\n        id: {step_id}\n" in s]
+    return step
+
+
+def _run_step(step_id: str, cwd: Path, not_compared: str = "") -> tuple[int, str]:
+    """Run a step as the runner does, with a stand-in for ``uv run python``; return its exit code and job summary."""
+    body = textwrap.dedent(_step(step_id).split("        run: |\n", 1)[1])
+    (cwd / "bin").mkdir(exist_ok=True)
+    (cwd / "bin" / "uv").write_text(f'#!/bin/sh\nshift 2\nexec "{sys.executable}" "$@"\n')
+    (cwd / "bin" / "uv").chmod(0o755)
+    if not (cwd / "scripts").exists():
+        (cwd / "scripts").symlink_to(ROOT / "scripts", target_is_directory=True)
+    env = {
+        **os.environ,
+        "PATH": f"{cwd / 'bin'}{os.pathsep}{os.environ['PATH']}",
+        "GITHUB_STEP_SUMMARY": str(cwd / "summary.md"),
+        "ENGINE_JOBS": "success",
+        "NOT_COMPARED": not_compared,
+    }
+    cmd = ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", body]
+    code = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=120).returncode
+    return code, (cwd / "summary.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_workflow_blocks_and_explains_in_the_job_summary(tmp_path: Path) -> None:
+    fixtures = load_fixtures([ROOT / "fixtures"])
+    for night, status in (("published-results", Status.PASS), ("nightly-results", Status.FAIL)):
+        (tmp_path / night).mkdir()
+        for engine in ENGINES:
+            _write(tmp_path / night, engine, fixtures, status)
+    code, summary = _run_step("validate", tmp_path)
+    assert code == 1
+    assert f"vllm: {len(fixtures)} unacknowledged status change(s)" in summary and '"reason": ""' in summary
+
+    code, summary = _run_step("validate", tmp_path, not_compared="this repository is a fork")
+    assert code == 0 and "**Status changes are not checked: this repository is a fork.**" in summary
+
+    shutil.rmtree(tmp_path / "published-results")
+    code, summary = _run_step("validate", tmp_path)
+    assert code == 1 and "cannot check status changes" in summary
+
+
+def test_workflow_fetches_the_published_results_before_validating() -> None:
+    assert NIGHTLY.index(_step("baseline")) < NIGHTLY.index(_step("validate")) < NIGHTLY.index(_step("build"))
+    fetch = _step("baseline")
+    assert "if: env.NOT_COMPARED == ''" in fetch and "shell: bash" in fetch  # shell: bash sets pipefail
+    assert "continue-on-error" not in fetch
+    assert "--site https://redd34.github.io/canitoolcall/ --out published-results" in fetch
+    assert "github.repository != 'redd34/canitoolcall'" in NIGHTLY
+    assert "steps.baseline.outcome == 'failure'" in NIGHTLY
+
+
+def test_workflow_run_blocks_never_interpolate_expressions() -> None:
+    blocks = re.findall(r"\n( +)run: \|\n((?:\1  .*\n|\n)+)", NIGHTLY)
+    assert blocks and all("${{" not in body for _, body in blocks)
