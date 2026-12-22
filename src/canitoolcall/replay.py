@@ -124,7 +124,7 @@ def read_reply(text: str) -> Reply:
         raise
     except ProbeRequestError as e:
         raise ReplayError(f"the reply has no answer to replay: {e}") from e
-    except (ValueError, TypeError, AttributeError, KeyError, RecursionError) as e:
+    except (ValueError, TypeError, AttributeError, KeyError, OverflowError, RecursionError) as e:
         raise ReplayError(f"the reply is not a chat-completions reply ({type(e).__name__}: {e})") from e
 
 
@@ -308,21 +308,21 @@ _CALL_JSON: dict[str, re.Pattern[str]] = {
 
 _CALL_NAME: dict[str, re.Pattern[str]] = {
     "kimi": re.compile(
-        r"<\|tool_call_begin\|>\s*(?:functions\.)?([\w.-]+?)(?::\d+)?\s*<\|tool_call_argument_begin\|>"
+        r"<\|tool_call_begin\|>\s*(?:functions\.)?([^\s<]+?)(?::\d+)?\s*<\|tool_call_argument_begin\|>"
         r'|<\|open\|>call tool="([^"]+)"'
     ),
     "deepseek": re.compile(
-        r"<｜tool▁call▁begin｜>(?:function<｜tool▁sep｜>([\w.-]+)\n|([\w.-]+)<｜tool▁sep｜>\s*\{)"  # noqa: RUF001
+        r"<｜tool▁call▁begin｜>(?:function<｜tool▁sep｜>([^\s<]+)\n|([^\s<]+)<｜tool▁sep｜>\s*\{)"  # noqa: RUF001
         r'|calls>\s*<｜DSML｜\s*invoke name="([^"]+)"'  # noqa: RUF001
     ),
-    "mistral": re.compile(r"\[TOOL_CALLS\]\s*([\w.-]+)(?=\[(?:ARGS|CALL_ID)\])"),
-    "gpt-oss": re.compile(r"to=functions\.([\w.-]+)"),
+    "mistral": re.compile(r"\[TOOL_CALLS\]\s*([^\s\[]+)(?=\[(?:ARGS|CALL_ID)\])"),
+    "gpt-oss": re.compile(r"to=functions\.([^\s<]+)"),
     "qwen3-xml": re.compile(r"<tool_call>\s*<function=([^>\s]+)>"),
     "nemotron": re.compile(r"<tool_call>\s*<function=([^>\s]+)>"),
     "seed-oss": re.compile(r"<seed:tool_call>\s*<function=([^>\s]+)>"),
     "minimax": re.compile(r'<minimax:tool_call>\s*<invoke name="([^"]+)"'),
-    "glm": re.compile(r"<tool_call>([\w.-]+)\s*(?=<arg_key>|</tool_call>)"),
-    "gemma4": re.compile(r"<\|tool_call>call:([\w.-]+)"),
+    "glm": re.compile(r"<tool_call>([^\s<]+)\s*(?=<arg_key>|</tool_call>)"),
+    "gemma4": re.compile(r"<\|tool_call>call:([^\s{<]+)"),
 }
 """Where a call names its tool, for the formats that keep the name outside the JSON."""
 
@@ -336,16 +336,29 @@ _CALL_MARKUP = re.compile(
 _DECODER = json.JSONDecoder()
 
 
+_CALL_OPEN = re.compile(
+    r"(?:^|\n)\s*<(?:\w+:)?tool_call>|<\|tool_call_begin\|>|<｜tool▁call▁begin｜>"  # noqa: RUF001
+    r"|\[TOOL_CALLS\]|<\|python_tag\|>|to=functions\."
+)
+_CALL_CLOSE = re.compile(r"</(?:\w+:)?tool_call>|<\|tool_call_end\|>|<｜tool▁call▁end｜>")  # noqa: RUF001
+
+
 def after_reasoning(text: str) -> str:
     """``text`` after its leading reasoning block; empty when that block never closes.
 
     The block may have been opened by the prompt. Reasoning markers further on
     belong to the answer, for example inside an argument.
     """
+    opened = _THINK_OPEN.match(text)
     close = _THINK_CLOSE.search(text)
-    if close:
-        return text[close.end() :]
-    return "" if _THINK_OPEN.match(text) else text
+    if close is None:
+        return "" if opened else text
+    if not opened:
+        before = text[: close.start()]
+        calls = list(_CALL_OPEN.finditer(before))
+        if calls and not _CALL_CLOSE.search(before, calls[-1].end()):
+            return text  # the marker is inside a call
+    return text[close.end() :]
 
 
 @dataclass(frozen=True)
@@ -358,17 +371,29 @@ class CallScan:
     """What is wrong with the JSON of the other calls."""
     names: tuple[str, ...] = ()
     """Tools that calls name."""
+    quoted: tuple[str, ...] = ()
+    """Names from markup that may only be an example in the answer's prose."""
 
 
-def _is_quoted_markup(text: str, opener: re.Match[str], tools: Collection[str]) -> bool:
-    """Whether a Hermes ``<tool_call>{`` that does not decode may be prose about the format.
+_PROSE_MARKERS = ("qwen3-hermes", "qwen3-xml", "nemotron", "glm", "minimax", "seed-oss")
+"""Formats whose call markers a model can also write in prose, as plain-looking tags."""
 
-    A call starts on its own line, or right after another call, and names an
-    offered tool. The other formats' markers are not something a model writes in prose.
-    """
-    before = text[: opener.start()].rstrip(" \t")
-    body = text[opener.end() :].partition("</tool_call>")[0]
-    return not (before == "" or before.endswith(("\n", "</tool_call>"))) or not any(t in body for t in tools)
+
+def _mid_prose(family: str, text: str, start: int) -> bool:
+    """Whether the markup at ``start`` is in the middle of a sentence or opens a code block, like an example."""
+    before = text[:start].rstrip(" \t")
+    in_sentence = before != "" and not before.endswith(("\n", ">"))
+    return family in _PROSE_MARKERS and (in_sentence or re.search(r"```\w*\s*$", before) is not None)
+
+
+def _is_example(family: str, text: str, opener: re.Match[str], error: int, tools: Collection[str]) -> bool:
+    """Whether call JSON that fails to decode at ``error`` is a description of the format and not a call."""
+    if family not in _PROSE_MARKERS:
+        return False
+    name = re.match(r'\{\s*"name"\s*:\s*"([^"<]+)"', text[opener.end() :])
+    if name is None or re.match(r"\.\.\.|…|<\w", text[error:]):
+        return True
+    return name.group(1) not in tools and _mid_prose(family, text, opener.start())
 
 
 def scan_calls(family: str, text: str, tools: Collection[str]) -> CallScan:
@@ -380,7 +405,9 @@ def scan_calls(family: str, text: str, tools: Collection[str]) -> CallScan:
     if not tools:
         return CallScan()
     text = after_reasoning(text)
-    names = [next(filter(None, m.groups())) for m in _CALL_NAME[family].finditer(text)] if family in _CALL_NAME else []
+    found: list[tuple[str, int]] = []
+    if family in _CALL_NAME:
+        found = [(next(filter(None, m.groups())), m.start()) for m in _CALL_NAME[family].finditer(text)]
     opener = _CALL_JSON.get(family)
     problems: list[str] = []
     sound = pos = 0
@@ -388,8 +415,11 @@ def scan_calls(family: str, text: str, tools: Collection[str]) -> CallScan:
         start = pos = m.end()
         try:
             value, pos = _DECODER.raw_decode(text, start)
-        except (json.JSONDecodeError, RecursionError) as e:
-            if isinstance(e, RecursionError) or (family == "qwen3-hermes" and _is_quoted_markup(text, m, tools)):
+        except RecursionError:
+            problems.append("a call's JSON is nested too deeply to read")
+            continue
+        except json.JSONDecodeError as e:
+            if _is_example(family, text, m, e.pos, tools):
                 continue
             if not text[e.pos :].strip():
                 problems.append("a call's JSON stops before it is complete")
@@ -403,8 +433,10 @@ def scan_calls(family: str, text: str, tools: Collection[str]) -> CallScan:
         sound += 1
         if family in ("qwen3-hermes", "llama", "mistral") and not m.group().startswith("[ARGS]"):
             calls = value if isinstance(value, list) else [value]
-            names += [c["name"] for c in calls if isinstance(c, dict) and isinstance(c.get("name"), str)]
-    return CallScan(sound, tuple(dict.fromkeys(problems)), tuple(dict.fromkeys(names)))
+            found += [(c["name"], m.start()) for c in calls if isinstance(c, dict) and isinstance(c.get("name"), str)]
+    quoted = [name for name, start in found if _mid_prose(family, text, start)]
+    names = [name for name, start in found if not _mid_prose(family, text, start)]
+    return CallScan(sound, *(tuple(dict.fromkeys(x)) for x in (problems, names, quoted)))
 
 
 # --------------------------------------------------------------------------- judging
@@ -487,18 +519,21 @@ def _call_without_parse(fixture: Fixture, obs: Observation) -> bool:
     return bool(
         _CALL_MARKUP.search(answer)
         or answer.lstrip()[:1] in ("{", "[")
-        or re.search(rf'"name"\s*:\s*"(?:{tool})"|(?<![\w.])(?:{tool})\s*\(', answer)
+        or re.search(rf'"\w+"\s*:\s*"(?:{tool})"|<(?:{tool})[\s/>]|(?<![\w.])(?:{tool})\s*\(', answer)
     )
 
 
-def _unknown_tools(fixture: Fixture, scan: CallScan) -> list[str]:
-    """Tools the raw text calls although they were not offered.
+def _unknown_tools(fixture: Fixture, scan: CallScan, parses: Iterable[ParseResult]) -> tuple[list[str], list[str]]:
+    """``(certain, possible)``: tools the raw text calls although they were not offered.
 
-    Empty if any call names an offered tool: the other names may then be
-    markup inside that call's arguments.
+    Only possible when a call also names an offered tool, because the other
+    name may then be markup inside its arguments, or when the markup may be prose.
     """
     offered = _tool_names(fixture)
-    return [] if any(n in offered for n in scan.names) else list(scan.names)
+    unknown = [n for n in scan.names if n not in offered]
+    maybe = [n for n in scan.quoted if n not in offered and n not in unknown]
+    called = [*scan.names, *(tc.name for p in parses for tc in p.tool_calls)]
+    return ([], unknown + maybe) if any(n in offered for n in called) else (unknown, maybe)
 
 
 def _as_served(parse: ParseResult, changed: Collection[str]) -> list[ParseResult]:
@@ -546,13 +581,11 @@ def judge(
     """
     parses = {NONSTREAM: obs.nonstream, **obs.streams}
     scan = scan_calls(fixture.family, fixture.raw_output, _tool_names(fixture))
+    unknown, maybe_unknown = _unknown_tools(fixture, scan, parses.values())
     model: list[Finding] = []
     if not fixture.truncated:
         model += [Finding("model_json", p) for p in scan.problems]
-        model += [
-            Finding("model_tool", f"the model called {n!r}, which was not offered")
-            for n in _unknown_tools(fixture, scan)
-        ]
+        model += [Finding("model_tool", f"the model called {n!r}, which was not offered") for n in unknown]
 
     parser: list[Finding] = []
     raised = {label: p.exception for label, p in parses.items() if p.exception}
@@ -569,6 +602,10 @@ def judge(
     blame_parser = bool(raised) or (bool(differing) and (scan.sound > 0 or not refused))
 
     doubts = [Finding("doubt", d) for d in dict.fromkeys(_doubts(fixture, family, obs))]
+    doubts += [
+        Finding("possible_model_tool", f"the raw text also has a call to {n!r}, which was not offered")
+        for n in maybe_unknown
+    ]
     setup: list[Finding] = []
     matches: bool | None = None
     if server is not None:
@@ -678,7 +715,10 @@ def replay_capture(
     obs = Observation.from_dict(answer)
     server = reply.parsed if reply is not None else None
     streamed = reply.streamed if reply is not None else False
-    conclusion, findings, matches = judge(fixture, fam, obs, server, streamed, request.changed)
+    try:
+        conclusion, findings, matches = judge(fixture, fam, obs, server, streamed, request.changed)
+    except RecursionError:
+        raise ReplayError("the call's arguments are nested too deeply to check") from None
     notes = list(reply.notes) if reply is not None else []
     if request.changed:
         notes.insert(0, f"not replayed, and can change the parse: {', '.join(request.changed)}")

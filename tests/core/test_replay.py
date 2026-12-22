@@ -181,6 +181,9 @@ def test_resolve_model() -> None:
     [
         ("qwen3-hermes", BROKEN, "broken"),
         ("qwen3-hermes", CALL + "\n" + BROKEN, "broken"),
+        ("qwen3-hermes", "Sure! " + BROKEN, "broken"),
+        ("qwen3-hermes", BROKEN.replace("get_weather", "get_wether"), "broken"),
+        ("qwen3-hermes", BROKEN.replace("Paris", "</think>"), "broken"),
         ("qwen3-hermes", CALL.replace("}}", "}}}"), "extra '}'"),
         ("qwen3-hermes", CALL[: CALL.index("}")], "stops before"),
         ("qwen3-hermes", CALL.replace("Paris", "Pa\nris"), "broken"),
@@ -209,6 +212,8 @@ def test_broken_json_is_found(family: str, text: str, problem: str) -> None:
         CALL.replace("Paris", "<tool_call>{oops"),
         "To call a tool, reply with <tool_call>{...}</tool_call> tags.",
         'Use this form:\n<tool_call>{"name": <name>, "arguments": <args>}</tool_call>',
+        'Write <tool_call>{"name": "my_tool", "arguments": {x}}</tool_call> in your reply.',
+        'Use this form:\n<tool_call>{"name": "my_tool", "arguments": {...}}</tool_call>',
     ],
 )
 def test_sound_or_uncertain_text_is_not_called_broken(text: str) -> None:
@@ -222,6 +227,11 @@ def test_no_correct_fixture_is_called_broken() -> None:
         if f.expected is not None and not f.truncated and scan_calls(f.family, f.raw_output, names).problems:
             blamed.append(f.id)
     assert blamed == []
+
+
+def test_runaway_nesting_is_the_models_problem() -> None:
+    raw = CALL.replace('{"city": "Paris"}', "[" * 100_000)  # RecursionError up to Python 3.13, bad JSON after
+    assert len(scan_calls("qwen3-hermes", raw, TOOL_NAMES).problems) == 1
 
 
 def test_nothing_is_blamed_when_no_tools_were_offered() -> None:
@@ -239,6 +249,48 @@ def test_called_names_are_found_in_every_format() -> None:
             seen[f.family] = seen.get(f.family, False) or bool(called & set(found))
     assert len(seen) == 12
     assert [family for family, ok in seen.items() if not ok] == []
+
+
+def _renamed(fixture: Fixture, name: str) -> tuple[str, list[str]] | None:
+    """The raw text and offered names with the first called tool renamed everywhere."""
+    assert fixture.expected is not None
+    old = fixture.expected.tool_calls[0].name
+    if len(old) < 4:  # too short to replace safely
+        return None
+    offered = [t["function"]["name"].replace(old, name) for t in fixture.tools]
+    return fixture.raw_output.replace(old, name), offered
+
+
+@pytest.mark.parametrize("name", ["fs:read", "web/search", "a.b-c_d"])
+def test_punctuation_in_a_tool_name_does_not_make_it_unknown(name: str) -> None:
+    checked, wrong = 0, []
+    for f in load_fixtures():
+        if f.expected and f.expected.tool_calls and not f.truncated and (renamed := _renamed(f, name)):
+            text, offered = renamed
+            names = scan_calls(f.family, text, offered).names
+            checked += 1
+            if names and name in offered and not set(names) & set(offered):
+                wrong.append((f.id, names))
+    assert checked > 200
+    assert wrong == []
+
+
+def test_missing_brace_is_found_in_every_correct_hermes_call() -> None:
+    checked = 0
+    for f in load_fixtures(families=["qwen3-hermes"]):
+        offered = [t["function"]["name"] for t in f.tools]
+        if (
+            f.expected
+            and f.expected.tool_calls
+            and not f.truncated
+            and scan_calls(f.family, f.raw_output, offered).sound
+        ):
+            head, close, tail = f.raw_output.rpartition("</tool_call>")
+            cut = head.rstrip()
+            assert cut.endswith("}"), f.id
+            assert scan_calls(f.family, cut[:-1] + close + tail, offered).problems, f.id
+            checked += 1
+    assert checked > 10
 
 
 def test_after_reasoning() -> None:
@@ -307,6 +359,8 @@ def test_conclusion(
         'Sure:\n```json\n{"name": "get_weather", "arguments": {"city": "Paris"}}\n```',
         '<toolcall>{"name": "get_weather"}</toolcall>',
         "get_weather(city='Paris')",
+        '```json\n{"tool": "get_weather", "parameters": {"city": "Paris"}}\n```',
+        "<get_weather><city>Paris</city></get_weather>",
         f"<think>I will call it.\n{CALL}",
     ],
 )
@@ -315,12 +369,11 @@ def test_call_in_a_form_the_parser_does_not_know_is_not_a_clean_result(raw: str)
     assert _judge(raw, got, got) == "unclear"
 
 
-@pytest.mark.parametrize("stream", [PARIS, ParseResult(content='"arguments": {}}')])
-def test_tool_that_was_not_offered_is_the_models_fault(stream: ParseResult) -> None:
+def test_tool_that_was_not_offered_is_the_models_fault() -> None:
     raw = CALL.replace("get_weather", "fetch_weather")
     unknown = ParseResult(tool_calls=(ParsedToolCall("fetch_weather", '{"city": "Paris"}'),))
     assert _judge(raw, unknown, unknown) == "model"
-    assert _judge(raw, EMPTY, stream) == "model_and_parser"
+    assert _judge(raw, EMPTY, ParseResult(content='"arguments": {}}')) == "model_and_parser"
 
 
 def test_call_markup_inside_an_argument_is_not_an_unknown_tool() -> None:
@@ -329,6 +382,22 @@ def test_call_markup_inside_an_argument_is_not_an_unknown_tool() -> None:
     fixture = Fixture.from_dict({k: v for k, v in rec.items() if k not in ("expected", "output_token_ids")})
     dropped = Observation(EMPTY, {"one": EMPTY})
     assert judge(fixture, load_families()["mistral"], dropped)[0] == "unclear"
+
+
+def test_example_of_a_call_in_prose_is_not_blamed_on_the_model() -> None:
+    raw = 'Write it like <tool_call>{"name": "my_tool", "arguments": {}}</tool_call> in your reply.'
+    example = ParseResult(tool_calls=(ParsedToolCall("my_tool", "{}"),))
+    assert _judge(raw, example, example) == "unclear"
+
+
+def test_unknown_tool_next_to_a_known_one_is_mentioned() -> None:
+    raw = CALL + "\n" + CALL.replace("get_weather", "fetch_weather")
+    rec = {**sample_record(), "raw_output": raw, "tools": TOOLS}
+    fixture = Fixture.from_dict({k: v for k, v in rec.items() if k not in ("expected", "output_token_ids")})
+    family = Family.from_dict(sample_family())
+    conclusion, findings, _ = judge(fixture, family, Observation(PARIS, {"one": EMPTY}))
+    assert conclusion == "parser"
+    assert any("fetch_weather" in f.detail for f in findings)
 
 
 def test_marker_inside_an_argument_does_not_hide_broken_json() -> None:
@@ -433,6 +502,26 @@ def test_replay_reads_a_length_finish_as_cut_off(
     assert "the reply is cut off" in capsys.readouterr().out
 
 
+def test_replay_allows_for_the_request(
+    tmp_path: Path, reference_adapter_spec: str, reference_env: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    request = {"model": MODEL, "tools": TOOLS, "parallel_tool_calls": False}
+    response = _reply(CALL + "\n" + CALL)  # the server kept only the first call
+    rc = _run(tmp_path, reference_adapter_spec, reference_env, request=request, response=response)
+    out = capsys.readouterr().out
+    assert rc == 0, out
+    assert "can change the parse: parallel_tool_calls" in out
+
+
+def test_replay_of_a_broken_off_stream_blames_nobody(
+    tmp_path: Path, reference_adapter_spec: str, reference_env: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    response = _sse({"index": 0, "delta": {"content": "x"}, "token_ids": encode(BROKEN)})
+    args = ("--model", MODEL)
+    assert _run(tmp_path, reference_adapter_spec, reference_env, *args, tools=TOOLS, response=response) == 1
+    assert "conclusion: the reply is cut off" in capsys.readouterr().out
+
+
 def test_replay_output_is_safe_to_print(
     tmp_path: Path, reference_adapter_spec: str, reference_env: dict[str, str], capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -448,11 +537,26 @@ def test_replay_output_is_safe_to_print(
     assert "\\x9b31m\\u202e" in capsys.readouterr().err
 
 
-def test_mistral_text_without_token_ids_is_refused() -> None:
-    class Client:
-        def hello(self) -> dict[str, Any]:
-            return {"engine": "vllm", "version": "0", "tokens_per_step": "many"}
+class Client:
+    """A worker whose tokenizer knows none of the ids."""
 
+    startup_timeout_s = 1.0
+
+    def hello(self) -> dict[str, Any]:
+        return {"engine": "vllm", "version": "0", "tokens_per_step": "many"}
+
+    def request(self, msg: dict[str, Any], timeout: float) -> dict[str, Any]:
+        assert msg["op"] == "decode"
+        return {"ok": True, "text": "", "last": ""}
+
+
+def test_token_ids_of_another_model_are_refused() -> None:
+    reply = read_reply(json.dumps(_reply("", token_ids=[999_999])))
+    with pytest.raises(ReplayError, match="right model"):
+        replay_capture(Client(), *resolve_model(MODEL), Request(tuple(TOOLS)), reply=reply)  # type: ignore[arg-type]
+
+
+def test_mistral_text_without_token_ids_is_refused() -> None:
     family, ref = resolve_model("mistralai/Mistral-Small-3.2-24B-Instruct-2506")
     with pytest.raises(ReplayError, match="token ids"):
         replay_capture(Client(), family, ref, Request(tuple(TOOLS)), text="[TOOL_CALLS]a[ARGS]{}")  # type: ignore[arg-type]

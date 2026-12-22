@@ -425,8 +425,11 @@ def cmd_replay(args: argparse.Namespace) -> int:
     except WorkerError as e:
         if e.unavailable:
             return _worker_failed("replay", args.engine, e)
-        lines = str(e).strip().splitlines()  # a worker traceback says little here; its last line is the error
-        print(f"canitoolcall replay: {clean(lines[-1 if 'Traceback' in lines[0] else 0])}", file=sys.stderr)
+        lines = str(e).strip().splitlines()
+        if lines[0].startswith("Traceback"):  # say what went wrong, not where in the worker
+            at = [i for i, line in enumerate(lines) if line[:1].strip() and i]
+            lines = lines[at[0] :] if at else lines[-1:]
+        print(f"canitoolcall replay: {clean(' '.join(line.strip() for line in lines[:3]))}", file=sys.stderr)
         return EXIT_ERROR
     except (OSError, ValueError) as e:
         print(f"canitoolcall replay: {clean(e)}", file=sys.stderr)
