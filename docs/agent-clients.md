@@ -17,7 +17,7 @@ This server never registers `probe`, so it cannot send requests to an inference 
 **Claude Code** registers it for the current project. Add `--scope user` for all projects.
 
 ```sh
-claude mcp add canitoolcall -- uvx --from 'canitoolcall[mcp]==0.4.0' canitoolcall mcp --lookup-only
+claude mcp add canitoolcall -- uvx --from 'canitoolcall[mcp]==0.5.0' canitoolcall mcp --lookup-only
 claude mcp list
 ```
 
@@ -26,7 +26,7 @@ Look for `Connected`.
 **Codex** registers it for your Codex profile.
 
 ```sh
-codex mcp add canitoolcall -- uvx --from 'canitoolcall[mcp]==0.4.0' canitoolcall mcp --lookup-only
+codex mcp add canitoolcall -- uvx --from 'canitoolcall[mcp]==0.5.0' canitoolcall mcp --lookup-only
 codex mcp list
 ```
 
@@ -39,7 +39,7 @@ Look for `enabled`. This shows the configuration only. Ask a question to check t
   "mcpServers": {
     "canitoolcall": {
       "command": "uvx",
-      "args": ["--from", "canitoolcall[mcp]==0.4.0", "canitoolcall", "mcp", "--lookup-only"]
+      "args": ["--from", "canitoolcall[mcp]==0.5.0", "canitoolcall", "mcp", "--lookup-only"]
     }
   }
 }
@@ -52,7 +52,7 @@ If the name `canitoolcall` is already taken, choose another. Start a new client 
 Leave out `--lookup-only` to add `probe`, which tests a live OpenAI-compatible server. Read [Security](#security) first.
 
 ```sh
-claude mcp add canitoolcall -- uvx --from 'canitoolcall[mcp]==0.4.0' canitoolcall mcp
+claude mcp add canitoolcall -- uvx --from 'canitoolcall[mcp]==0.5.0' canitoolcall mcp
 ```
 
 The Codex command and the JSON change in the same way. With pip, run `pip install 'canitoolcall[mcp]'` and start `canitoolcall mcp`.
@@ -99,7 +99,7 @@ Any setup above can read a saved matrix. Use an absolute path, because a client 
 
 ```sh
 curl -fsSO https://redd34.github.io/canitoolcall/matrix.json
-claude mcp add canitoolcall -- uvx --from 'canitoolcall[mcp]==0.4.0' canitoolcall mcp --lookup-only --matrix "$PWD/matrix.json"
+claude mcp add canitoolcall -- uvx --from 'canitoolcall[mcp]==0.5.0' canitoolcall mcp --lookup-only --matrix "$PWD/matrix.json"
 ```
 
 Once the package is in uv's cache, `uvx --offline --from ...` starts without the network. The answers link to pages next to `matrix.json`, so those links open only if you have the whole site.

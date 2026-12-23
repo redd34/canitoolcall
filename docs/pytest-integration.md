@@ -5,7 +5,7 @@ For maintainers of an inference engine. The `canitoolcall` package contains the 
 ## Install
 
 ```sh
-pip install 'canitoolcall==0.4.0'
+pip install 'canitoolcall==0.5.0'
 ```
 
 The fixtures ship inside the package, so the version pin also fixes the set of tests.

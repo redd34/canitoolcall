@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-23
+
+Two new commands: `canitoolcall replay` says whether the parser or the model broke a captured tool call, and
+`canitoolcall compare` shows what an engine upgrade changes. Also a seventh engine, vLLM's Rust frontend. Release notes:
+[`docs/release-notes/v0.5.0.md`](docs/release-notes/v0.5.0.md).
+
 ### Added
 
 - New engine `vllm_rust`: the Rust frontend of vLLM 0.35.0 (`vllm-rs`), which has its own tool-call and reasoning parsers. The adapter starts the released binary and replays the output ids through its remote generation endpoint. Linux only.
