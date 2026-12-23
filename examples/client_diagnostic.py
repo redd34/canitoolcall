@@ -147,6 +147,8 @@ def _explain(
         outcome = cell["status"]
         body = [head + f"{cell['status']} ({_counts(cell['counts'])}).", _evidence_line(cell, result["model"])]
         body.append(_status_line(cell))
+        if left_out := sum((cell.get("disputed") or {}).get("counts", {}).values()):
+            body.append(f"{left_out} more results are disputed and not counted. The page says why.")
     text = "\n".join([error, *body, version, f"Evidence: {cell['url']}", FOOTER])
     return Diagnostic(text, outcome, {"family": result["family"], "version_matches": matches, "cell": cell})
 

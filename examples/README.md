@@ -37,6 +37,7 @@ show_user(found.text)  # found.outcome and found.data are for logs or a richer U
 | `outcome` | What the text says |
 |---|---|
 | `fail`, `soft_pass`, `pass`, `error` | Status and counts, the engine pin and run date, and a link to the model page. `fail` points to the page, which lists the failing fixtures. Shared-only evidence names the reference models it came from and says it is not this model. |
+| `disputed` | No verdict, because we doubt that the results describe a real server. The text gives the reasons. When some results are disputed but the status stands, the outcome is that status and the text says how many were left out. |
 | `unsupported` | No scored replay. The linked page records the reason. |
 | `family_only` | The run could not be attributed to models, so there is no verdict for this model. |
 | `unknown_model`, `unknown_engine`, `no_replay` | The matrix has nothing for this query. Family names and partial matches are treated as unknown, not guessed. |
@@ -50,8 +51,8 @@ Try it offline with the December snapshot:
 uv run --offline canitoolcall matrix --results results/2026-12-17
 uv run --offline python examples/client_diagnostic.py deepseek-ai/DeepSeek-V3.2 \
   --engine llamacpp --engine-version a25c9865 --matrix site/_build/matrix.json
-uv run --offline python examples/client_diagnostic.py deepseek-ai/DeepSeek-V3.1-Terminus \
-  --engine ollama --matrix site/_build/matrix.json
+uv run --offline python examples/client_diagnostic.py mistralai/Devstral-Small-2-24B-Instruct-2512 \
+  --engine llamacpp --matrix site/_build/matrix.json
 uv run --offline python examples/client_diagnostic.py deepseek-ai/DeepSeek-V3.2 \
   --engine mlx_lm --engine-version 0.31.0 --matrix site/_build/matrix.json --json
 ```
@@ -88,7 +89,7 @@ def replay(matrix_url: str, engine: str, model: str) -> dict | None:
     }
 ```
 
-`model_row` holds `status`, `counts` and `evidence.basis` (`direct`, `shared`, `mixed` or `unscored`). On the December snapshot, this function returned the same status, counts, basis and page as `diagnose()` for the three commands above.
+`model_row` holds `status`, `counts` and `evidence.basis` (`direct`, `shared`, `mixed` or `unscored`). Check `disputed` too: when its `headline_withheld` is true there is no verdict, and `status` reads `unsupported`. On the December snapshot, this function returned the same status, counts, basis and page as `diagnose()` for the three commands above.
 
 ### Inside LangChain (untested)
 
