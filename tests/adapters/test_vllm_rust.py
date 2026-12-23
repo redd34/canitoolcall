@@ -43,6 +43,8 @@ ONE_CALL_PER_FAMILY = (
         ("gpt-oss", "openai/gpt-oss-20b", True),
         ("mistral", "mistralai/Ministral-3-14B-Instruct-2512", True),
         ("mistral", "mistralai/Magistral-Small-2509", False),
+        ("mistral", "mistralai/Mistral-Small-3.2-24B-Instruct-2506", False),
+        ("mistral", "mistralai/Mistral-Small-3.1-24B-Instruct-2503", True),
         ("llama", "meta-llama/Llama-4-Scout-17B-16E-Instruct", False),
         ("no-such-family", "x/y", False),
     ],
@@ -69,15 +71,29 @@ def test_template_info_reads_what_the_server_logged(tmp_path: Path, monkeypatch:
     assert info("hf", dedicated) == {"renderer": "hf", "source": jinja.name, "sha256": sha256("dedicated\n")}
 
     config = tmp_path / "tokenizer_config.json"
-    hub = SimpleNamespace(hf_hub_download=lambda repo, name, revision: str(config))
+    hub = SimpleNamespace(try_to_load_from_cache=lambda repo, name, revision: str(config))
     monkeypatch.setitem(sys.modules, "huggingface_hub", hub)
     named = [{"name": "default", "template": "plain"}, {"name": "tool_use", "template": "tools"}]
     for chat_template, used in (("plain", "plain"), (named, "tools"), (named[:1], "plain")):
         config.write_text(json.dumps({"chat_template": chat_template}), encoding="utf-8")
         assert info("hf") == {"renderer": "hf", "source": config.name, "sha256": sha256(used)}
 
+    config.write_text("{}", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="x/y@abc have none"):
+        info("hf")
     with pytest.raises(RuntimeError, match="did not log its renderer"):
         template_info("INFO something else", "x/y", "abc")
+
+
+def test_special_ids_come_from_both_tokenizer_files(monkeypatch: pytest.MonkeyPatch) -> None:
+    files: dict[str, Any] = {
+        "tokenizer.json": {"added_tokens": [{"id": 1, "special": True}, {"id": 2, "special": False}]},
+        "tokenizer_config.json": {"added_tokens_decoder": {"2": {"special": True}, "3": {"special": True}, "4": {}}},
+    }
+    monkeypatch.setattr(vllm_rust, "cached_json", lambda repo, revision, name: files[name])
+    assert vllm_rust.special_ids("x/y", "both") == {1, 3}
+    files["tokenizer.json"] = {}  # a repo with a tiktoken file
+    assert vllm_rust.special_ids("x/y", "tiktoken") == {2, 3}
 
 
 class FakeFrontend:
@@ -167,3 +183,4 @@ def test_engine_replays_one_call_per_family() -> None:
     cases = run(RunConfig(engine="vllm_rust", ids=ONE_CALL_PER_FAMILY)).cases
     assert len(cases) == len(ONE_CALL_PER_FAMILY)
     assert {c.fixture_id: c.status for c in cases if c.status not in ("pass", "soft_pass")} == {}
+    assert {c.fixture_id: c.skipped_strategies for c in cases if c.skipped_strategies} == {}

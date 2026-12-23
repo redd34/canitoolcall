@@ -17,16 +17,18 @@ parsers. The ``vllm-rs`` binary comes from the pinned vLLM wheel in
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import http.client
 import importlib.metadata
 import json
+import os
 import re
 import socket
 import subprocess
 import tempfile
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, ClassVar
@@ -39,6 +41,7 @@ from canitoolcall.adapters.base import (
     Support,
     ToolSpec,
 )
+from canitoolcall.adapters.mlx_lm import NO_TEMPLATE
 from canitoolcall.adapters.sglang import harmony_stop_token
 from canitoolcall.adapters.vllm import chat_template_kwargs_for, resolve_parsers
 from canitoolcall.results import ParsedToolCall, ParseResult, StreamAccumulator
@@ -46,16 +49,27 @@ from canitoolcall.results import ParsedToolCall, ParseResult, StreamAccumulator
 RUST_PARSER_NAMES: dict[str | None, str] = {"openai": "auto", "openai_gptoss": "auto"}
 """``vllm-rs`` 0.35.0 has no parser named ``openai``; ``auto`` selects its Harmony parser for gpt-oss."""
 
-UNSUPPORTED = {
-    r"Llama-4": Support(False, "vllm-rs 0.35.0 has no llama4_pythonic parser", "missing_parser"),
-    r"Magistral-Small|Mistral-Small-3|Devstral-Small-25": Support(
-        False, "vllm-rs needs a chat template, and this repo has none", "unavailable_assets"
-    ),
-}
-
 VLLM_COMMIT = "4cc0dd4cb95e7cbe783e2532778520cfda95b914"  # tag v0.35.0
 
 STARTUP_TIMEOUT_SECS = 180
+
+
+def cached_json(repo: str, revision: str, name: str) -> dict[str, Any]:
+    """A repo file from the Hub cache, where the server put what it read; empty if it is not there."""
+    from huggingface_hub import try_to_load_from_cache  # type: ignore[import-not-found]
+
+    path = try_to_load_from_cache(repo, name, revision=revision)
+    return json.loads(Path(path).read_text(encoding="utf-8")) if isinstance(path, str) else {}
+
+
+@functools.cache
+def special_ids(repo: str, revision: str) -> frozenset[int]:
+    """Added tokens flagged ``special``. Repos with a tiktoken file list them only in ``tokenizer_config.json``."""
+    decoder = cached_json(repo, revision, "tokenizer_config.json").get("added_tokens_decoder", {})
+    added = cached_json(repo, revision, "tokenizer.json").get("added_tokens", [])
+    special = {int(i): t.get("special") for i, t in decoder.items()}
+    special |= {t["id"]: t["special"] for t in added}  # vllm-rs prefers tokenizer.json too
+    return frozenset(i for i, flag in special.items() if flag)
 
 
 def template_info(log: str, repo: str, revision: str) -> dict[str, Any]:
@@ -66,18 +80,22 @@ def template_info(log: str, repo: str, revision: str) -> dict[str, Any]:
     if renderer[1] != "hf":
         return {"renderer": renderer[1], "source": "built into vllm-rs (no Jinja template)"}
     if dedicated := re.search(r"loaded dedicated chat template file.* path=(.+)", log):
-        file = Path(dedicated[1])
+        source = Path(dedicated[1]).name
+        template: Any = Path(dedicated[1]).read_text(encoding="utf-8")
+        if source.endswith(".json"):
+            template = json.loads(template)["chat_template"]
     else:
-        from huggingface_hub import hf_hub_download  # type: ignore[import-not-found]
-
-        file = Path(hf_hub_download(repo, "tokenizer_config.json", revision=revision))
-    template = file.read_text(encoding="utf-8")
-    if file.suffix == ".json":
-        template = json.loads(template)["chat_template"]
+        source = "tokenizer_config.json"
+        template = cached_json(repo, revision, source).get("chat_template")
+        if template is None:
+            raise RuntimeError(
+                f"vllm-rs needs a chat template, and the cached files of {repo}@{revision} have none. "
+                "If the cache is complete, add the model to NO_TEMPLATE"
+            )
     if isinstance(template, list):  # named templates: requests with tools use "tool_use"
         named = {t["name"]: t["template"] for t in template}
         template = named.get("tool_use") or named["default"]
-    return {"renderer": "hf", "source": file.name, "sha256": hashlib.sha256(template.encode()).hexdigest()}
+    return {"renderer": "hf", "source": source, "sha256": hashlib.sha256(template.encode()).hexdigest()}
 
 
 class ReplayEngine:
@@ -134,13 +152,17 @@ class Frontend:
     """One ``vllm-rs serve`` process."""
 
     def __init__(self, argv: list[str]) -> None:
+        from huggingface_hub.constants import HF_HUB_CACHE  # type: ignore[import-not-found]
+
         self._dir = tempfile.TemporaryDirectory(prefix="vllm-rs-")
         self._socket = f"{self._dir.name}/http.sock"
         log = Path(self._dir.name, "log")
         # setpriv: the runner kills a worker that hangs, and the server must not outlive it.
         argv = ["setpriv", "--pdeathsig", "KILL", *argv, "--uds", self._socket]
         with log.open("w") as f:
-            self._proc = subprocess.Popen(argv, stdout=f, stderr=subprocess.STDOUT)
+            # vllm-rs ignores some variables that move the cache, such as XDG_CACHE_HOME.
+            env = {**os.environ, "HF_HUB_CACHE": HF_HUB_CACHE}
+            self._proc = subprocess.Popen(argv, stdout=f, stderr=subprocess.STDOUT, env=env)
         deadline = time.monotonic() + STARTUP_TIMEOUT_SECS
         while not self._ready():
             if self._proc.poll() is not None or time.monotonic() > deadline:
@@ -204,7 +226,16 @@ class VllmRustAdapter(Adapter):
             return Support(False, f"no vLLM parser mapping for {model}", "unmapped_route")
         if rule.choice is None:
             return Support(False, rule.reason, "missing_parser")
-        return next((no for pattern, no in UNSUPPORTED.items() if re.search(pattern, model)), Support(True))
+        if "Llama-4" in model:
+            return Support(False, "vllm-rs 0.35.0 has no llama4_pythonic parser", "missing_parser")
+        if model in NO_TEMPLATE:
+            return Support(False, "vllm-rs needs a chat template, and this repo has none", "unavailable_assets")
+        return Support(True)
+
+    @staticmethod
+    def _pin(raw: ReplayInput) -> tuple[str, str]:
+        pin = raw.tokenizer
+        return (pin.repo, pin.revision) if pin else (raw.model, raw.revision or "main")
 
     def _serve(self, raw: ReplayInput) -> tuple[ReplayEngine, Frontend]:
         """The replay engine, and a server for ``raw``'s model (replays come grouped by model)."""
@@ -213,8 +244,7 @@ class VllmRustAdapter(Adapter):
         rule = resolve_parsers(raw.family, raw.model)
         assert rule is not None and rule.choice is not None  # checked by supports()
         tool, reasoning = rule.choice.tool_parser, rule.choice.reasoning_parser
-        pin = raw.tokenizer
-        repo, revision = (pin.repo, pin.revision) if pin else (raw.model, raw.revision or "main")
+        repo, revision = self._pin(raw)
         argv = [
             repo, "--revision", revision, "--max-model-len", "1048576", "--language-model-only", "true",
             "--tool-call-parser", RUST_PARSER_NAMES.get(tool, tool) or "none",
@@ -271,6 +301,10 @@ class VllmRustAdapter(Adapter):
         if raw.token_ids is None:
             raise ValueError("fixture has no output_token_ids")
         return list(raw.token_ids)
+
+    def special_token_ids(self, raw: ReplayInput) -> Collection[int] | None:
+        self._serve(raw)  # puts the tokenizer files in the cache
+        return special_ids(*self._pin(raw)) or None
 
     def _chat(
         self, raw: ReplayInput, updates: Sequence[Sequence[int]], tools: Sequence[ToolSpec], stream: bool
