@@ -229,6 +229,14 @@ def test_no_correct_fixture_is_called_broken() -> None:
     assert blamed == []
 
 
+def test_call_without_arguments_is_not_only_the_parsers_fault() -> None:
+    # From a live vLLM 0.35.0 server that ran with the wrong tool parser.
+    raw = '<tool_call>\n{"name": "get_weather", "parameters": {"city": "Paris"}}'
+    streamed = ParseResult(tool_calls=(ParsedToolCall("get_weather", ""),))
+    assert _judge(raw, ParseResult(content=raw), streamed) == "model_and_parser"
+    assert _judge(raw, PARIS, PARIS) == "none"  # SGLang reads "parameters" too
+
+
 def test_runaway_nesting_is_the_models_problem() -> None:
     raw = CALL.replace('{"city": "Paris"}', "[" * 100_000)  # RecursionError up to Python 3.13, bad JSON after
     assert len(scan_calls("qwen3-hermes", raw, TOOL_NAMES).problems) == 1

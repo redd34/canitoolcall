@@ -373,6 +373,8 @@ class CallScan:
     """Tools that calls name."""
     quoted: tuple[str, ...] = ()
     """Names from markup that may only be an example in the answer's prose."""
+    odd: tuple[str, ...] = ()
+    """Calls with sound JSON of another shape than the format's. Some parsers accept them."""
 
 
 _PROSE_MARKERS = ("qwen3-hermes", "qwen3-xml", "nemotron", "glm", "minimax", "seed-oss")
@@ -410,6 +412,7 @@ def scan_calls(family: str, text: str, tools: Collection[str]) -> CallScan:
         found = [(next(filter(None, m.groups())), m.start()) for m in _CALL_NAME[family].finditer(text)]
     opener = _CALL_JSON.get(family)
     problems: list[str] = []
+    odd: list[str] = []
     sound = pos = 0
     while opener is not None and (m := opener.search(text, pos)):
         start = pos = m.end()
@@ -431,12 +434,14 @@ def scan_calls(family: str, text: str, tools: Collection[str]) -> CallScan:
             problems.append(f"a call's JSON has an extra {rest[0]!r} after it")
             continue
         sound += 1
+        if family == "qwen3-hermes" and "arguments" not in value and not _mid_prose(family, text, m.start()):
+            odd.append(f'a call has no "arguments", only {", ".join(map(repr, value)) or "an empty object"}')
         if family in ("qwen3-hermes", "llama", "mistral") and not m.group().startswith("[ARGS]"):
             calls = value if isinstance(value, list) else [value]
             found += [(c["name"], m.start()) for c in calls if isinstance(c, dict) and isinstance(c.get("name"), str)]
     quoted = [name for name, start in found if _mid_prose(family, text, start)]
     names = [name for name, start in found if not _mid_prose(family, text, start)]
-    return CallScan(sound, *(tuple(dict.fromkeys(x)) for x in (problems, names, quoted)))
+    return CallScan(sound, *(tuple(dict.fromkeys(x)) for x in (problems, names, quoted, odd)))
 
 
 # --------------------------------------------------------------------------- judging
@@ -600,6 +605,9 @@ def judge(
     # markup. That is the parser's fault only if the raw text holds a call with sound JSON.
     refused = _call_without_parse(fixture, obs) and not any(p.tool_calls for p in parses.values())
     blame_parser = bool(raised) or (bool(differing) and (scan.sound > 0 or not refused))
+
+    if blame_parser and not fixture.truncated:
+        model += [Finding("model_json", o) for o in scan.odd]
 
     doubts = [Finding("doubt", d) for d in dict.fromkeys(_doubts(fixture, family, obs))]
     doubts += [

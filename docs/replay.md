@@ -107,9 +107,25 @@ There is no expected answer to compare with, so it can miss problems. We ran eve
 
 - **"No problem found" does not prove the values are right.** Both modes can agree on the same wrong value. Read the call next to the raw text.
 - **Broken JSON is only checked in formats that write arguments as JSON:** Hermes-style Qwen3, Kimi K2, DeepSeek V3 and V3.1, Mistral, Llama 3 after `<|python_tag|>`, and gpt-oss.
-- **It has not been tried on a live server.** We tested it with replies built by the engines' own response classes.
+- **On live servers we have tried one small model.** See [below](#on-live-servers). Other models were only tested offline.
+- **A server set to the wrong tool parser can also change what the model writes.** One vLLM reply then held a malformed call, and the conclusion was "the model, and the parser", not "not this parser version". Check your parser flags first.
 - **Your prompt is not replayed.** A short placeholder conversation stands in for it, with your tools and thinking setting. Other request fields that can change a parse are listed under `notes`, and a different server reply then counts as "can't tell".
 - **Only `tool_choice: "auto"` works.** Forced calls take another path through the server.
+
+### On live servers
+
+On 2026-12-23 we ran `Qwen/Qwen3-0.6B` on real vLLM 0.35.0 (CPU, Linux arm64) and SGLang 1.0.0 (Metal, macOS) servers and replayed their replies with `scripts/replay_live.py`:
+
+| | vLLM 0.35.0 | SGLang 1.0.0 |
+|---|---:|---:|
+| Replies captured | 52 | 19 |
+| No token IDs, so refused | 2 | 0 |
+| Replay gives what the server returned | 50 of 50 | 19 of 19 |
+
+- **What they cover:** single and parallel calls, nested and Unicode arguments, thinking on and off, replies cut by `max_tokens`, and `parallel_tool_calls: false`. vLLM was tried with and without streaming, with up to 4 tokens per chunk.
+- **Failures:** on vLLM, constrained decoding made the model write broken calls, an unknown tool and calls in the wrong format. All 14 of those replies got the right conclusion. On SGLang we got three broken calls by banning closing braces, and one unknown tool by prompting. All four were right too.
+- **Wrong parser flag:** with the Llama 3 tool parser set on purpose, valid calls the model wrote on its own were reported as "not this parser version" on both engines.
+- **A real parser failure:** in one vLLM reply the model mentioned `<tool_call>` while reasoning and then made two valid calls. Without streaming, vLLM returned no call and put part of the reasoning in the answer. Replay blamed the parser.
 
 ## Models and versions
 
