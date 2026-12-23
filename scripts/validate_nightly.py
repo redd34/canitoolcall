@@ -11,6 +11,9 @@ the night is incomplete), failed or unavailable (an explicit platform skip).
 Use --skip mlx_lm only when its setup explicitly reported an unavailable
 platform (exit 3). Never infer a skip from a missing artifact. Point --results
 at a fresh directory containing one night's reports. Only --attempt-out writes a file.
+
+--predates is for a committed snapshot that is older than an engine (the release
+rehearsal checks one). A nightly must never use it, so it excludes --attempt-out.
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ import json
 import re
 import sys
 from collections import Counter
+from collections.abc import Collection
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -35,7 +39,9 @@ FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 OPTIONAL = {"mlx_lm"}
 
 
-def check_nightly(results: Path, skipped: list[str]) -> tuple[dict[str, str], list[str], str]:
+def check_nightly(
+    results: Path, skipped: list[str], predates: Collection[str] = ()
+) -> tuple[dict[str, str], list[str], str]:
     """Check every report; return ``(engine -> ok/failed/unavailable, problems in order, summary)``.
 
     Raises ValueError only when the skips or the checkout itself are unusable.
@@ -44,7 +50,9 @@ def check_nightly(results: Path, skipped: list[str]) -> tuple[dict[str, str], li
         raise ValueError("duplicate engine skip")
     if invalid := set(skipped) - OPTIONAL:
         raise ValueError(f"cannot skip: {', '.join(sorted(invalid))}")
-    expected = ENGINES.keys() - set(skipped)
+    if unknown := set(predates) - ENGINES.keys():
+        raise ValueError(f"unknown engine: {', '.join(sorted(unknown))}")
+    expected = ENGINES.keys() - set(skipped) - set(predates)
     fixtures = load_fixtures([FIXTURES])
     inventory = {fx.id: fx.family for fx in fixtures}
     if not inventory or len(inventory) != len(fixtures):
@@ -146,6 +154,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--results", type=Path, required=True, help="directory containing the nightly reports")
     parser.add_argument("--skip", action="append", default=[], metavar="ENGINE", help="explicit platform skip (mlx_lm)")
     parser.add_argument(
+        "--predates", action="append", default=[], metavar="ENGINE", help="engine added after this committed snapshot"
+    )
+    parser.add_argument(
         "--attempt-out",
         type=Path,
         help="also write this night's attempt record for `canitoolcall matrix --attempts`, even when validation fails",
@@ -157,8 +168,10 @@ def main(argv: list[str] | None = None) -> int:
         help="the engine jobs' overall result; anything but success withholds every report in the attempt record",
     )
     args = parser.parse_args(argv)
+    if args.predates and args.attempt_out is not None:
+        parser.error("--predates is for committed snapshots, not for a nightly attempt")
     try:
-        outcomes, problems, summary = check_nightly(args.results, args.skip)
+        outcomes, problems, summary = check_nightly(args.results, args.skip, args.predates)
     except (OSError, ValueError) as exc:
         print(f"Nightly validation failed: {exc}", file=sys.stderr)
         return 1
