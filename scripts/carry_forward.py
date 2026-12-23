@@ -1,13 +1,14 @@
-"""Copy the results files a published matrix was built from, unchanged, so a failed night can republish them.
+"""Copy the results files a published matrix was built from, unchanged.
 
     uv run python scripts/carry_forward.py --site https://redd34.github.io/canitoolcall/ --out previous-results
     uv run python scripts/carry_forward.py --site site/_build --out previous-results   # a local build
 
-The nightly runs this only when its own reports did not validate. It reads the
+The nightly compares its reports with these files (scripts/validate_nightly.py
+--previous). A failed night could also republish them. The script reads the
 site's matrix.json (schema 1.4 or later lists each column's results file as
 ``engines[].data``), downloads exactly those files and checks that each one is
 the run the matrix names: same engine, version and finish time. Anything
-missing or different stops it, and then nothing is published. The files are
+missing or different stops it, and then the nightly publishes nothing. The files are
 never modified, so rebuilding from them cannot change when an engine was last
 tested; only the attempt record passed to ``canitoolcall matrix --attempts`` is new.
 """

@@ -51,7 +51,7 @@
 {% elif f.status == "unavailable" %}<strong>No evidence.</strong> {{ engine }} has no published results.
 {% endif %}
 {% if f.last_attempt == "failed" %}The latest attempt (<time datetime="{{ f.last_attempted_at }}">{{ f.last_attempted_at|date }}</time>) failed{% if f.last_tested_at %}, so the results shown are from the earlier run{% endif %}.
-{% elif f.last_attempt == "withheld" %}The latest attempt (<time datetime="{{ f.last_attempted_at }}">{{ f.last_attempted_at|date }}</time>) was not published because another engine failed{% if f.last_tested_at %}, so the results shown are from the earlier run{% endif %}.
+{% elif f.last_attempt == "withheld" %}The latest attempt (<time datetime="{{ f.last_attempted_at }}">{{ f.last_attempted_at|date }}</time>) was not published because another engine failed or a status changed without an explanation{% if f.last_tested_at %}, so the results shown are from the earlier run{% endif %}.
 {% endif %}
 </p>
 {% endif %}

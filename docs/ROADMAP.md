@@ -29,7 +29,7 @@ At most two changes that alter published verdicts are open at once, because each
 
 | Weeks | Outcome | Items |
 |---|---|---|
-| 1–2 | **Stop being wrong.** Disputed results are labelled everywhere. A status cannot change unnoticed. Open contributor and upstream work is answered, and finished issues are closed. | Q01 (done), Q02, V03, C12 |
+| 1–2 | **Stop being wrong.** Disputed results are labelled everywhere. A status cannot change unnoticed. Open contributor and upstream work is answered, and finished issues are closed. | Q01 (done), Q02 (done), V03, C12 |
 | 2–4 | **Be current.** SGLang 1.0.1 comes first, by week 3. Then an Ollama release tag, with models replayed on the route the library selects. Known gaps in the checks are closed. | C13, C01, C02, Q05 |
 | 1–6 | **Check against reality.** A first live test on the disputed Mistral cases, then a published comparison of the same tokens, live and offline. | Q03, Q04 |
 | 4–8 | **Get used.** About ten finding pages that can be linked from an upstream issue, one test file offered to one engine, and Qwen4. | E12, I02, C14 |
