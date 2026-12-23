@@ -10,6 +10,7 @@ scripts/carry_forward.py). Reports are compared with them by fixture ID, on the
 status the matrix publishes. At an unchanged engine pin (name, version and commit)
 every status change is a problem unless scripts/acknowledged_changes.jsonl explains
 it, even if the fixture corpus changed. At a changed pin the changes are only listed.
+A report in which no fixture passes is refused at any pin, with or without --previous.
 See "Unexplained status changes" in docs/PUBLISHING.md.
 
 --attempt-out records this night's attempt for `canitoolcall matrix --attempts`, even
@@ -292,6 +293,9 @@ def _check_report(engine: str, run: RunResults, data: dict[str, Any], inventory:
             raise ValueError(f"{engine}: harness error on {case.fixture_id}")
     if run.summary() != data["summary"]:
         raise ValueError(f"{engine}: summary differs from cases")
+    # Checked at any pin: a new pin or a new engine has no comparison to catch a report where nothing works.
+    if not {Status.PASS.value, Status.SOFT_PASS.value} & set(_statuses(run).values()):
+        raise ValueError(f"{engine}: no fixture passes, so the adapter or its environment is probably broken")
 
 
 def validate_nightly(results: Path, skipped: list[str]) -> str:

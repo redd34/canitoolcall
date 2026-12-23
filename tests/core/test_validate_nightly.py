@@ -28,16 +28,31 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture
-def reports(tmp_path: Path, sample_fixtures_dir: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    monkeypatch.setattr(validate_nightly, "FIXTURES", sample_fixtures_dir)
-    (fx,) = load_fixtures([sample_fixtures_dir])
+def corpus(tmp_path_factory: pytest.TempPathFactory, sample_fixtures_dir: Path) -> Path:
+    """The sample fixture and a copy of it. The copy passes in every report, unless a test says otherwise."""
+    root = tmp_path_factory.mktemp("corpus") / "fixtures"
+    shutil.copytree(sample_fixtures_dir, root)
+    (path,) = root.glob("*/*.jsonl")
+    record = json.loads(path.read_text(encoding="utf-8"))
+    lines = [json.dumps(r) + "\n" for r in (record, {**record, "id": "qwen3-hermes/passes"})]
+    path.write_text("".join(lines), encoding="utf-8")
+    return root
+
+
+@pytest.fixture
+def reports(tmp_path: Path, corpus: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setattr(validate_nightly, "FIXTURES", corpus)
+    fx, other = load_fixtures([corpus])
     timestamp = "2026-01-01T00:00:00Z"
-    info = RunInfo(timestamp, timestamp, "test", "3.12", fixtures_digest([fx]), ("token",), "test", track="release")
+    info = RunInfo(
+        timestamp, timestamp, "test", "3.12", fixtures_digest([fx, other]), ("token",), "test", track="release"
+    )
     check = CheckResult("expected_match", "nonstream", Status.FAIL)
     failed = CaseResult(fx.id, fx.family, Status.FAIL, checks=(check,))
     unsupported = CaseResult(fx.id, fx.family, Status.UNSUPPORTED, reason="test")
     for engine in ENGINES:
-        cases = (unsupported,) if engine == "transformers" else (failed,)
+        passed = CaseResult(other.id, other.family, Status.PASS)
+        cases = (unsupported if engine == "transformers" else failed, passed)
         run = RunResults("test", EngineInfo(engine, "test"), info, cases)
         run.write(tmp_path / f"{engine}.json")
     return tmp_path
@@ -96,7 +111,7 @@ def test_duplicate_engine_even_with_another_version(reports: Path) -> None:
     [
         (lambda d: d["engine"].update(name="unexpected"), "unexpected engine"),
         (lambda d: d["cases"].append(d["cases"][0]), "duplicate fixture"),
-        (lambda d: d["cases"].clear(), "missing 1 fixture"),
+        (lambda d: d["cases"].clear(), "missing 2 fixture"),
         (lambda d: d["cases"][0].update(fixture_id="qwen3-hermes/unexpected"), "unexpected fixture"),
         (lambda d: d["cases"][0].update(family="other"), "wrong family"),
         (lambda d: d["run"].update(fixtures_digest="0" * 64), "fixture digest differs"),
@@ -173,11 +188,18 @@ def test_attempt_record_withholds_when_an_engine_job_failed(reports: Path) -> No
 
 
 def _write(
-    directory: Path, engine: str, fixtures: list[Fixture], status: Status, commit: str | None = "a" * 40
+    directory: Path,
+    engine: str,
+    fixtures: list[Fixture],
+    status: Status,
+    commit: str | None = "a" * 40,
+    last: Status = Status.PASS,
 ) -> None:
+    """A report where every fixture has ``status``, except the last one."""
     timestamp = "2026-01-01T00:00:00Z"
     info = RunInfo(timestamp, timestamp, "test", "3.12", fixtures_digest(fixtures), ("token",), "test", track="release")
-    cases = tuple(CaseResult(fx.id, fx.family, status, reason="test") for fx in fixtures)
+    statuses = [status] * (len(fixtures) - 1) + [last]
+    cases = tuple(CaseResult(fx.id, fx.family, s, reason="test") for fx, s in zip(fixtures, statuses, strict=True))
     RunResults("test", EngineInfo(engine, "1.0", commit), info, cases).write(directory / f"{engine}.json")
 
 
@@ -186,15 +208,15 @@ def _edit(path: Path, change: Callable[[RunResults], RunResults]) -> None:
 
 
 @pytest.fixture
-def nights(tmp_path: Path, sample_fixtures_dir: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """``published/`` and ``tonight/``: every engine passes the one sample fixture at the same pin in both."""
-    monkeypatch.setattr(validate_nightly, "FIXTURES", sample_fixtures_dir)
+def nights(tmp_path: Path, corpus: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """``published/`` and ``tonight/``: every engine passes both fixtures at the same pin in both."""
+    monkeypatch.setattr(validate_nightly, "FIXTURES", corpus)
     monkeypatch.setattr(validate_nightly, "ACKNOWLEDGED", tmp_path / "acknowledged_changes.jsonl")
     (tmp_path / "acknowledged_changes.jsonl").touch()
     for night in ("published", "tonight"):
         (tmp_path / night).mkdir()
         for engine in ENGINES:
-            _write(tmp_path / night, engine, load_fixtures([sample_fixtures_dir]), Status.PASS)
+            _write(tmp_path / night, engine, load_fixtures([corpus]), Status.PASS)
     return tmp_path
 
 
@@ -207,7 +229,7 @@ def _compare(nights: Path, *args: str) -> int:
 
 
 def _acknowledge(nights: Path, **changes: object) -> None:
-    (fx,) = load_fixtures([validate_nightly.FIXTURES])
+    fx, _ = load_fixtures([validate_nightly.FIXTURES])
     entry = {
         "engine": "vllm",
         "version": "1.0",
@@ -223,7 +245,7 @@ def _acknowledge(nights: Path, **changes: object) -> None:
 
 def test_unchanged_statuses_pass(nights: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert _compare(nights) == 0
-    assert capsys.readouterr().out.count("same pin: no status change(s) in 1 shared fixtures") == len(ENGINES)
+    assert capsys.readouterr().out.count("same pin: no status change(s) in 2 shared fixtures") == len(ENGINES)
 
 
 def test_without_published_results_the_summary_says_nothing_was_checked(
@@ -255,16 +277,17 @@ def test_any_change_at_the_same_pin_blocks(
 
 
 @pytest.mark.parametrize("status", [Status.FAIL, Status.UNSUPPORTED])
-def test_a_night_where_everything_changed_is_blocked(
-    nights: Path, capsys: pytest.CaptureFixture[str], status: Status
+@pytest.mark.parametrize("case", ["same pin", "new pin", "new engine", "not compared"])
+def test_a_report_where_nothing_passes_is_refused(
+    nights: Path, capsys: pytest.CaptureFixture[str], case: str, status: Status
 ) -> None:
-    for engine in ENGINES:
-        _tonight(nights, engine, status)
-    assert validate_nightly.main(["--results", str(nights / "tonight")]) == 0  # valid on its own
-    capsys.readouterr()
-    assert _compare(nights) == 1
-    err = capsys.readouterr().err
-    assert all(f"{engine}: 1 unacknowledged" in err for engine in ENGINES)
+    fixtures = load_fixtures([validate_nightly.FIXTURES])
+    _write(nights / "tonight", "vllm", fixtures, status, ("b" if case == "new pin" else "a") * 40, last=status)
+    if case == "new engine":
+        (nights / "published" / "vllm.json").unlink()
+    args = [] if case == "not compared" else ["--previous", str(nights / "published")]
+    assert validate_nightly.main(["--results", str(nights / "tonight"), *args]) == 1
+    assert "vllm: no fixture passes" in capsys.readouterr().err
 
 
 def test_printed_entry_passes_only_once_it_has_a_reason_and_a_link(
@@ -302,6 +325,18 @@ def test_acknowledgement_covers_only_its_pin_and_transition(
     assert _compare(nights) == 1
     out, err = capsys.readouterr()
     assert "vllm: 1 unacknowledged" in err and "matched nothing tonight" in out
+
+
+def test_acknowledgement_covers_only_the_fixtures_it_lists(nights: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    fixtures = load_fixtures([validate_nightly.FIXTURES])
+    _write(nights / "published", "vllm", fixtures, Status.FAIL, last=Status.FAIL)
+    _write(nights / "tonight", "vllm", fixtures, Status.SOFT_PASS, last=Status.SOFT_PASS)
+    _acknowledge(nights, **{"from": "fail", "to": "soft_pass"})
+    assert _compare(nights) == 1
+    out, err = capsys.readouterr()
+    assert "vllm: 1 unacknowledged" in err
+    (entry,) = [json.loads(ln) for ln in out.splitlines() if ln.startswith("{")]
+    assert entry["fixtures"] == [fixtures[1].id]
 
 
 def test_acknowledgement_that_matches_nothing_is_a_note(nights: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -350,10 +385,10 @@ def test_changed_pin_lists_changes_and_passes(
 
 def test_same_pin_is_preferred_over_a_newer_published_version(nights: Path) -> None:
     path = nights / "published" / "newer.json"
-    shutil.copy(nights / "published" / "vllm.json", path)
+    _tonight(nights, "vllm", Status.FAIL)
+    shutil.copy(nights / "tonight" / "vllm.json", path)  # the newer column already has tonight's status
     later = "2026-01-02T00:00:00Z"
     _edit(path, lambda r: replace(r, engine=EngineInfo("vllm", "2.0"), run=replace(r.run, finished_at=later)))
-    _tonight(nights, "vllm", Status.FAIL)
     assert _compare(nights) == 1
 
 
@@ -377,7 +412,7 @@ def test_synthetic_strategies_do_not_count_as_a_change(nights: Path) -> None:
             CheckResult("expected_match", "char:1", Status.FAIL),
         )
         case = replace(run.cases[0], status=Status.FAIL, checks=checks)
-        return replace(run, run=replace(run.run, synthetic_strategies=("char:1",)), cases=(case,))
+        return replace(run, run=replace(run.run, synthetic_strategies=("char:1",)), cases=(case, *run.cases[1:]))
 
     _edit(nights / "tonight" / "vllm.json", stressed)
     assert _compare(nights) == 0
@@ -477,7 +512,7 @@ def test_workflow_blocks_and_explains_in_the_job_summary(tmp_path: Path) -> None
             _write(tmp_path / night, engine, fixtures, status)
     code, summary = _run_step("validate", tmp_path)
     assert code == 1
-    assert f"vllm: {len(fixtures)} unacknowledged status change(s)" in summary and '"reason": ""' in summary
+    assert f"vllm: {len(fixtures) - 1} unacknowledged status change(s)" in summary and '"reason": ""' in summary
 
     code, summary = _run_step("validate", tmp_path, not_compared="this repository is not redd34/canitoolcall")
     assert code == 0 and "**Status changes are not checked: this repository is not redd34/canitoolcall.**" in summary

@@ -280,7 +280,8 @@ The site job compares each report with the results files the live site was built
 | Case | Effect |
 |---|---|
 | Same engine pin (name, version and commit), a fixture's status changed in any direction | **Blocks**, unless acknowledged. This holds even if other fixtures were added or edited. |
-| Engine pin changed | Changes are listed, nothing blocks. Read them. A report from any version other than the one its adapter pins is refused. |
+| No fixture passes in a report, at any pin | **Blocks**. Nothing can acknowledge it. |
+| Engine pin changed | Changes are listed, nothing blocks. Read them, because a report that only partly broke is published too. A report from any version other than the one its adapter pins is refused. |
 | Fixture only in one of the two runs, or an engine that was not published before | Listed, nothing blocks. |
 | `mlx_lm` skipped because its setup reported an unavailable platform | Listed, nothing blocks. Its column goes away, and its next report has nothing to be compared with. |
 | The published results cannot be downloaded or verified | **Blocks**. Nothing is published. |

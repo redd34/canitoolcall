@@ -111,7 +111,7 @@
               "status": { "enum": ["fresh", "stale", "unavailable"], "description": "At generated_at: unavailable when there is no evidence, stale when last_tested_at is older than stale_after_hours." },
               "last_tested_at": { "type": ["string", "null"], "description": "Newest run_finished_at of this engine's columns; only results files set it." },
               "last_attempted_at": { "type": ["string", "null"], "description": "When the latest nightly attempt was recorded; null when unknown (for example a local build)." },
-              "last_attempt": { "enum": ["published", "withheld", "failed", "unavailable", null], "description": "published: this attempt's report is the evidence. withheld: the report validated but another engine failed, so nothing new was published. failed: setup, replay or report validation failed. unavailable: the engine cannot run on the nightly platform." }
+              "last_attempt": { "enum": ["published", "withheld", "failed", "unavailable", null], "description": "published: this attempt's report is the evidence. withheld: the report validated but another engine failed or a status changed without an explanation, so nothing new was published. failed: setup, replay or report validation failed. unavailable: the engine cannot run on the nightly platform." }
             }
           }
         }
