@@ -240,6 +240,9 @@ class ReferenceAdapter(Adapter):
     def units(self, raw: ReplayInput) -> list[int]:
         return encode(raw.text)
 
+    def decode(self, raw: ReplayInput, ids: Sequence[int]) -> str:
+        return decode(ids)
+
     def special_token_ids(self, raw: ReplayInput) -> Collection[int] | None:
         if "no-special" in _bugs(raw.fixture_id):
             return None

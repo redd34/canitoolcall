@@ -75,12 +75,12 @@ def clean(text: object) -> str:
     """Make a string from a (possibly hostile) matrix.json safe to print.
 
     Control characters (C0, DEL, C1, including ESC), format characters such as
-    bidi overrides, and line/paragraph separators become visible ``\\xNN`` or
+    bidi overrides, lone surrogates, and line/paragraph separators become visible ``\\xNN`` or
     ``\\uNNNN`` escapes.
     """
     out = []
     for ch in str(text):
-        if unicodedata.category(ch) in ("Cc", "Cf", "Zl", "Zp"):
+        if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp"):
             out.append(f"\\x{ord(ch):02x}" if ord(ch) < 0x100 else f"\\u{ord(ch):04x}")
         else:
             out.append(ch)
