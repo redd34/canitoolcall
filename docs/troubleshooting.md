@@ -35,6 +35,7 @@ This reads the published matrix and does not contact your server. Compare the te
 - **`fail` alone says little.** One failing fixture makes the whole row `fail`, and most vLLM and SGLang rows are `fail`. Open the linked page and look for a case like yours.
 - **`shared`** evidence comes from another model with the same format.
 - **`unsupported`** means there is no verdict, not a pass.
+- **`disputed`** results are not counted, because we doubt that they describe a real server. The row says why. Test your own server instead.
 - **Ollama:** results describe a built-in parser. The library's Qwen3, DeepSeek-V3.1 and Devstral-Small-2 [do not use one](DESIGN.md#known-fidelity-limits), so results for them do not apply to `ollama run`.
 
 ## 4. Probe your server

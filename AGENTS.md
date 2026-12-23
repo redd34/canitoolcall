@@ -20,7 +20,7 @@ Look up recorded evidence before you probe anything. This contacts no inference 
 uvx canitoolcall lookup google/gemma-4-31B-it --engine sglang --json
 ```
 
-Cite the engine pin, run date, `scope`, counts and `evidence.basis`. A `shared` basis means the scored cases used another model with the same format, so don't call it direct evidence. `unsupported` is not a failure. The [lookup contract](https://github.com/redd34/canitoolcall/blob/main/spec/README.md#matrixjson) explains every field.
+Cite the engine pin, run date, `scope`, counts and `evidence.basis`. A `shared` basis means the scored cases used another model with the same format, so don't call it direct evidence. `unsupported` is not a failure. If the row has `disputed` results, say so and give the reason; with `headline_withheld` there is no verdict. The [lookup contract](https://github.com/redd34/canitoolcall/blob/main/spec/README.md#matrixjson) explains every field.
 
 The same lookup over MCP, read-only (0.4.0 or later):
 

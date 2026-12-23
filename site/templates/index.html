@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import badge, counts_line, freshness_flag, legend %}
+{% from "_macros.html" import counts_line, freshness_flag, headline, legend, version_date %}
 {% set fe = freshness.engines %}
 {% set attention = fe|dictsort|selectattr("1.status", "ne", "fresh")|list + fe|dictsort|selectattr("1.status", "eq", "fresh")|selectattr("1.last_attempt", "in", ["failed", "withheld"])|list %}
 {% block main %}
@@ -40,6 +40,7 @@ Select a cell for fixture evidence, expected parses and replay commands.</p>
       <th scope="col" class="eng">
         <span class="eng-name">{{ run.engine.name }}</span>
         <span class="eng-ver">{{ run.engine.version }}</span>
+        {% if version_dates[(run.engine.name, run.engine.version)] %}<span class="eng-date">{{ version_date(version_dates[(run.engine.name, run.engine.version)]) }}</span>{% endif %}
         <span class="eng-date">tested <time datetime="{{ run.run.finished_at }}">{{ run.run.finished_at|date }}</time></span>
         {% if fe.get(run.engine.name, {}).get("last_tested_at") == run.run.finished_at %}{{ freshness_flag(fe[run.engine.name]) }}{% endif %}
       </th>
@@ -58,13 +59,13 @@ Select a cell for fixture evidence, expected parses and replay commands.</p>
       {% if c is none %}
       <td class="cell s-none"><span class="muted">not run</span></td>
       {% else %}
-      <td class="cell s-{{ c.status|sv }}">
+      <td class="cell s-{{ "disputed" if c.withheld else c.status|sv }}">
         <a class="cell-link" href="{{ cell_path(c.engine, c.engine_version, c.family) }}"
-           aria-label="{{ family_names.get(fam, fam) }} on {{ c.engine }} {{ c.engine_version }}: {{ c.status|label }}{% if c.pass_rate is not none %}, {{ c.pass_rate|pct }} strict pass{% endif %}">
-          {{ badge(c.status) }}
+           aria-label="{{ family_names.get(fam, fam) }} on {{ c.engine }} {{ c.engine_version }}: {{ "disputed, no verdict" if c.withheld else c.status|label }}{% if c.pass_rate is not none %}, {{ c.pass_rate|pct }} strict pass{% endif %}">
+          {{ headline(c.status, c.withheld) }}
           {% if c.pass_rate is not none %}<span class="rate">{{ c.pass_rate|pct }}</span>{% endif %}
         </a>
-        <span class="counts">{{ counts_line(c.counts) }}</span>
+        <span class="counts">{{ counts_line(c.counts, c.disputed) }}</span>
         {% if c.weak_checks %}
         <ul class="weak" aria-label="Checks below 100%">
           {% for k in c.weak_checks %}
@@ -85,7 +86,7 @@ Select a cell for fixture evidence, expected parses and replay commands.</p>
 
 <section aria-labelledby="checks-h">
 <h2 id="checks-h">Pass rate by check</h2>
-<p>Over all supported fixtures of each run. A fixture counts once per check: its worst result over the
+<p>Over all supported fixtures of each run, without <a href="{{ disputed_url }}">disputed results</a>. A fixture counts once per check: its worst result over the
 non-streaming parse and every realistic chunking strategy.</p>
 <div class="scroll" role="region" aria-labelledby="checks-h" tabindex="0">
 <table class="checks">
@@ -151,7 +152,7 @@ A failed attempt never changes when an engine was last tested.{% if freshness.ge
   <caption>The run behind each column. When an engine version was run more than once, the latest run is shown.</caption>
   <thead>
     <tr>
-      <th scope="col">Engine</th><th scope="col">Version</th><th scope="col">Commit</th>
+      <th scope="col">Engine</th><th scope="col">Version</th><th scope="col">Version date</th><th scope="col">Commit</th>
       <th scope="col">Finished</th><th scope="col">Platform</th><th scope="col">Python</th>
       <th scope="col">canitoolcall</th><th scope="col">Fixtures digest</th><th scope="col">Strategies</th>
       <th scope="col">Results</th>
@@ -162,6 +163,7 @@ A failed attempt never changes when an engine was last tested.{% if freshness.ge
     <tr>
       <th scope="row">{{ run.engine.name }}</th>
       <td>{{ run.engine.version }}</td>
+      <td>{{ version_date(version_dates[(run.engine.name, run.engine.version)]) or "unknown" }}</td>
       <td>{% if run.engine.commit %}<code title="{{ run.engine.commit }}">{{ run.engine.commit|short }}</code>{% else %}<span class="muted">n/a</span>{% endif %}</td>
       <td><time datetime="{{ run.run.finished_at }}">{{ run.run.finished_at }}</time></td>
       <td>{{ run.run.platform }}</td>

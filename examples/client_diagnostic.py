@@ -131,6 +131,12 @@ def _explain(
             head + f"no result for this model, only for the {result['family']} family.",
             "A family result gives no verdict for this model.",
         ]
+    elif (cell.get("disputed") or {}).get("headline_withheld"):
+        outcome = "disputed"
+        body = [
+            head + "no verdict, because the project disputes its own results.",
+            *(clean(r["reason"]) for r in cell["disputed"]["reasons"]),
+        ]
     elif cell["status"] == "unsupported":
         outcome = "unsupported"
         body = [

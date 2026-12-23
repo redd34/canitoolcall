@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% from "_macros.html" import badge, counts_line, freshness_note, legend, report_link, report_note %}
+{% from "_macros.html" import badge, counts_line, dispute_reasons, freshness_note, headline, legend, report_link, report_note, version_date %}
 {% set fam_name = family_names.get(cell.family, cell.family) %}
-{% set page_description = "How " ~ cell.engine ~ " " ~ cell.engine_version ~ "'s own parsers handle " ~ fam_name ~ " on recorded outputs replayed offline: " ~ cell.status.value|replace("_", " ") ~ ", with each failing fixture, its expected parse and a repro command." %}
+{% set page_description = "How " ~ cell.engine ~ " " ~ cell.engine_version ~ "'s own parsers handle " ~ fam_name ~ " on recorded outputs replayed offline: " ~ ("disputed" if cell.withheld else cell.status|label) ~ ", with each failing fixture, its expected parse and a repro command." %}
 {% block title %}{{ fam_name }} on {{ cell.engine }} {{ cell.engine_version }} · CanIToolCall{% endblock %}
 {% block main %}
 <nav aria-label="Breadcrumb" class="crumbs">
@@ -13,9 +13,9 @@
 
 <h1>{{ fam_name }} <span class="on">on</span> {{ cell.engine }} {{ cell.engine_version }}</h1>
 <p class="headline">
-  {{ badge(cell.status) }}
+  {{ headline(cell.status, cell.withheld) }}
   {% if cell.pass_rate is not none %}<span class="rate">{{ cell.pass_rate|pct }} strict pass</span>{% endif %}
-  <span class="counts">{{ counts_line(cell.counts) }}</span>
+  <span class="counts">{{ counts_line(cell.counts, cell.disputed) }}</span>
 </p>
 {{ freshness_note(cell.engine, freshness.engines.get(cell.engine), freshness.stale_after_hours, generated_at) }}
 
@@ -28,11 +28,12 @@
   <thead><tr><th scope="col">Model</th><th scope="col">Result</th><th scope="col">Direct</th><th scope="col">Shared format</th></tr></thead>
   <tbody>
   {% for model, row in models.items() %}
+    {% set empty = "no undisputed cases" if row.get("disputed") else "no cases" %}
     <tr>
       <th scope="row"><a href="{{ root }}{{ row.page }}">{{ model }}</a></th>
-      <td>{{ badge(row.status) }}</td>
-      <td>{{ counts_line(row.evidence.direct) }}</td>
-      <td>{{ counts_line(row.evidence.shared) }}</td>
+      <td>{{ headline(row.status, (row.get("disputed") or {}).get("headline_withheld")) }}{% if row.get("disputed") %} <span class="counts">{{ row.disputed.counts.values()|sum }} disputed</span>{% endif %}</td>
+      <td>{{ counts_line(row.evidence.direct, empty=empty) }}</td>
+      <td>{{ counts_line(row.evidence.shared, empty=empty) }}</td>
     </tr>
   {% endfor %}
   </tbody>
@@ -44,7 +45,7 @@
 <section aria-labelledby="run-h">
 <h2 id="run-h">Run</h2>
 <dl class="meta">
-  <dt>Engine</dt><dd>{{ run.engine.name }} {{ run.engine.version }}{% if run.engine.commit %} (<code>{{ run.engine.commit }}</code>){% endif %}</dd>
+  <dt>Engine</dt><dd>{{ run.engine.name }} {{ run.engine.version }}{% if run.engine.commit %} (<code>{{ run.engine.commit }}</code>){% endif %}{% set d = version_dates[(run.engine.name, run.engine.version)] %}{% if d %}, {{ version_date(d) }}{% endif %}</dd>
   <dt>Run</dt><dd><time datetime="{{ run.run.started_at }}">{{ run.run.started_at }}</time> to <time datetime="{{ run.run.finished_at }}">{{ run.run.finished_at }}</time></dd>
   <dt>Platform</dt><dd>{{ run.run.platform }}, Python {{ run.run.python }}, canitoolcall {{ run.canitoolcall_version }}</dd>
   <dt>Strategies</dt><dd>{{ run.run.strategies|join(", ") }} (normalization <code>{{ run.run.normalization }}</code>){% if run.run.synthetic_strategies %}; not counted for this engine: {{ run.run.synthetic_strategies|join(", ") }}{% endif %}</dd>
@@ -89,7 +90,7 @@
 </table>
 </div>
 {% else %}
-<p>No checks applied (no supported fixtures).</p>
+<p>{% if cell.disputed %}No checks are counted, because every scored fixture is <a href="#disputed-h">disputed</a>.{% else %}No checks applied (no supported fixtures).{% endif %}</p>
 {% endif %}
 {% if skipped %}
 <p>Strategies the worker could not run (not counted):</p>
@@ -107,20 +108,31 @@ special tokens){% if cell.multi_token_synthetic %}, or a multi-token strategy th
 
 <section aria-labelledby="fx-h">
 <h2 id="fx-h">Fixtures needing attention</h2>
-{% set attention = views|rejectattr("status", "equalto", "unsupported")|list %}
+{% set attention = views|rejectattr("status", "equalto", "unsupported")|rejectattr("fixture_id", "in", disputed)|list %}
+{% set contested = views|selectattr("fixture_id", "in", disputed)|list %}
 {% set unsupported = views|selectattr("status", "equalto", "unsupported")|list %}
 {% if not attention and cell.supported %}
-<p>Every supported fixture passed strictly on every realistic strategy.</p>
+<p>Every {{ "undisputed " if contested }}supported fixture passed strictly on every realistic strategy.</p>
 {% endif %}
 {% if views or passing %}{{ report_note() }}{% endif %}
-{% for v in attention %}
-<details class="case s-{{ v.status|sv }}" id="{{ v.anchor }}"{% if attention|length <= 5 %} open{% endif %}>
+{% for group in (attention, contested) %}
+{% if group is sameas contested and contested %}
+<h3 id="disputed-h">Disputed results</h3>
+<p>These verdicts are left out of the status, counts and rates on this page, because they may not describe what a user of {{ cell.engine }} gets.
+<a href="{{ disputed_url }}">How disputes work</a>.</p>
+{{ dispute_reasons(cell.disputed) }}
+{% endif %}
+{% for v in group %}
+<details class="case s-{{ v.status|sv }}" id="{{ v.anchor }}"{% if group is sameas attention and attention|length <= 5 %} open{% endif %}>
   <summary>
-    {{ badge(v.status) }} <code class="fid">{{ v.fixture_id }}</code>
+    {% if v.fixture_id in disputed %}{{ headline(v.status, true) }} {% endif %}{{ badge(v.status) }} <code class="fid">{{ v.fixture_id }}</code>
     {% set names = v.failing|map(attribute="check")|unique|list %}
     {% if names %}<span class="muted">{{ names|join(", ") }}</span>{% endif %}
   </summary>
   <div class="case-body">
+    {% for d in disputed.get(v.fixture_id, []) %}
+    <p class="warn-note">Disputed: {{ d.reason }} <a href="{{ d.url }}">Evidence<span class="sr-only"> for {{ d.id }}</span></a></p>
+    {% endfor %}
     {% if v.failing %}
     <table class="failing">
       <caption class="sr-only">Checks that did not pass for {{ v.fixture_id }}</caption>
@@ -193,6 +205,7 @@ special tokens){% if cell.multi_token_synthetic %}, or a multi-token strategy th
     {% endif %}
   </div>
 </details>
+{% endfor %}
 {% endfor %}
 
 {% if unsupported %}

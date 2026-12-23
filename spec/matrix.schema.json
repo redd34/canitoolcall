@@ -9,6 +9,35 @@
       "required": ["pass", "soft_pass", "fail", "error", "unsupported"],
       "additionalProperties": { "type": "integer", "minimum": 0 }
     },
+    "disputed": {
+      "description": "Since 1.5. Parser verdicts left out of status, counts, pass_rate, checks, stress_failures and evidence because they may not describe a real server. Absent when there are none.",
+      "type": "object",
+      "required": ["counts", "headline_withheld", "reasons"],
+      "properties": {
+        "counts": {
+          "type": "object",
+          "description": "Disputed cases by the status they got.",
+          "required": ["pass", "soft_pass", "fail"],
+          "additionalProperties": { "type": "integer", "minimum": 0 }
+        },
+        "headline_withheld": { "type": "boolean", "description": "True when the disputed cases would change status. There is then no verdict: status is unsupported and pass_rate null." },
+        "reasons": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Most cases first. A case can have several reasons, so these counts can add up to more than counts.",
+          "items": {
+            "type": "object",
+            "required": ["id", "count", "reason", "url"],
+            "properties": {
+              "id": { "type": "string" },
+              "count": { "type": "integer", "minimum": 1 },
+              "reason": { "type": "string" },
+              "url": { "type": "string", "pattern": "^https://" }
+            }
+          }
+        }
+      }
+    },
     "unsupported_reasons": {
       "description": "Since 1.4. Unsupported cases grouped by reason code and the adapter's raw reason, most frequent first; the counts add up to counts.unsupported. Treat an unrecognized code as unknown. Absent in older matrices: their unsupported cases have unknown reasons.",
       "type": "array",
@@ -51,6 +80,15 @@
           "name": { "type": "string" },
           "version": { "type": "string" },
           "commit": { "type": ["string", "null"] },
+          "version_date": {
+            "description": "Since 1.5. When this engine version came out, if the builder knows: its first PyPI upload (release) or commit date (commit), in UTC.",
+            "type": "object",
+            "required": ["kind", "date"],
+            "properties": {
+              "kind": { "enum": ["release", "commit"] },
+              "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" }
+            }
+          },
           "run_started_at": { "type": "string" },
           "run_finished_at": { "type": "string" },
           "data": { "type": "string", "pattern": "^data/[A-Za-z0-9._-]+\\.json$", "description": "Since 1.4. Site-relative path of the published results file this column was built from." }
@@ -94,6 +132,7 @@
           "stress_failures": { "type": "integer", "minimum": 0 },
           "checks": { "type": "object", "additionalProperties": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } } },
           "unsupported_reasons": { "$ref": "#/$defs/unsupported_reasons" },
+          "disputed": { "$ref": "#/$defs/disputed" },
           "run_at": { "type": "string" },
           "page": { "type": "string", "description": "Cell page path relative to the site root." },
           "fixtures_digest_matches": {
@@ -111,6 +150,7 @@
                 "counts": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } },
                 "pass_rate": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
                 "unsupported_reasons": { "$ref": "#/$defs/unsupported_reasons" },
+                "disputed": { "$ref": "#/$defs/disputed" },
                 "page": { "type": "string", "minLength": 1, "description": "Since 1.3. Model evidence page relative to the site root, for this engine version and family." },
                 "evidence": {
                   "description": "Since 1.1. Direct counts use this repo as fixture reference (models[0]). Shared counts use another reference. Missing evidence means unknown attribution.",

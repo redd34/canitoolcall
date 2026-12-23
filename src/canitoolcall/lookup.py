@@ -21,10 +21,11 @@ from typing import Any
 from urllib.parse import urljoin, urlsplit
 
 from canitoolcall.adapters import engine_name
+from canitoolcall.disputes import SCORED
 from canitoolcall.matrix import (
     ATTEMPT_OUTCOMES,
+    DISPUTED_LABEL,
     STALE_AFTER_HOURS,
-    STATUS_LABELS,
     _date,
     _evidence_basis,
     _natural_key,
@@ -33,6 +34,7 @@ from canitoolcall.matrix import (
     _utc_iso,
     freshness_status,
     newest_test_times,
+    row_status_label,
 )
 from canitoolcall.mismatch import issue_url, pin
 from canitoolcall.results import REASON_CODES, Status
@@ -179,6 +181,11 @@ def check_version(data: Any, source: str = "matrix.json") -> None:
             raise LookupFailure(f"{source} is malformed: an engine entry has no string name")
         if not isinstance(e.get("run_finished_at", ""), str):
             raise LookupFailure(f"{source} is malformed: an engine's run_finished_at is not a string")
+        came_out = e.get("version_date")
+        if "version_date" in e and not (
+            isinstance(came_out, dict) and all(isinstance(came_out.get(k), str) for k in ("kind", "date"))
+        ):
+            raise LookupFailure(f"{source} is malformed: an engine's version_date needs a kind and a date")
     if "generated_at" in data and not isinstance(data["generated_at"], str):
         raise LookupFailure(f"{source} is malformed: generated_at is not a string")
     if "freshness" in data:
@@ -308,6 +315,45 @@ def _check_result(r: Mapping[str, Any], source: str) -> None:
         or ("unsupported_reasons" in r and sum(x["count"] for x in reasons) != counts.get("unsupported", 0))
     ):
         raise LookupFailure(f"{source} is malformed: invalid unsupported_reasons")
+    if "disputed" in r:
+        _check_disputed(r["disputed"], source)
+
+
+def _check_disputed(d: Any, source: str) -> None:
+    reasons = d.get("reasons") if isinstance(d, dict) else None
+    if (
+        not isinstance(d, dict)
+        or not isinstance(d.get("headline_withheld"), bool)
+        or not _valid_counts(d.get("counts"))
+        or not d["counts"].keys() <= {s.value for s in SCORED}
+        or not any(d["counts"].values())
+        or not isinstance(reasons, list)
+        or not reasons
+        or not all(
+            isinstance(x, dict)
+            and all(isinstance(x.get(k), str) for k in ("id", "reason", "url"))
+            and x["url"].startswith("https://")
+            and type(x.get("count")) is int
+            and x["count"] > 0
+            for x in reasons
+        )
+    ):
+        raise LookupFailure(f"{source} is malformed: invalid disputed results")
+
+
+def _disputed(r: Mapping[str, Any]) -> dict[str, Any] | None:
+    """What was left out of ``counts`` and why; None when nothing is disputed (or before schema 1.5)."""
+    d = r.get("disputed")
+    if d is None:
+        return None
+    return {
+        "counts": {clean(k): v for k, v in d["counts"].items()},
+        "headline_withheld": d["headline_withheld"],
+        "reasons": [
+            {"id": clean(x["id"]), "count": x["count"], "reason": clean(x["reason"]), "url": clean(x["url"])}
+            for x in d["reasons"]
+        ],
+    }
 
 
 def _unsupported(r: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -477,6 +523,7 @@ def lookup(
     for c in cells:
         by_engine.setdefault(str(c["engine"]), []).append(c)
     commits = {(str(e["name"]), str(e.get("version"))): e.get("commit") for e in data["engines"]}
+    came_out = {(str(e["name"]), str(e.get("version"))): e.get("version_date") for e in data["engines"]}
     rows = []
     for name in sorted(by_engine):
         c = newest_cell(by_engine[name])
@@ -486,14 +533,19 @@ def lookup(
         evidence = r.get("evidence") if r else None
         url = clean(urljoin(base_url, page or c["page"]))
         commit = commits.get((str(c["engine"]), str(c["engine_version"])))
+        version_date = came_out.get((str(c["engine"]), str(c["engine_version"])))
         rows.append(
             {
                 "engine": clean(c["engine"]),
                 "engine_version": clean(c["engine_version"]),
+                "version_date": None
+                if version_date is None
+                else {"kind": clean(version_date["kind"]), "date": clean(version_date["date"])},
                 "scope": "family" if r is None else "model",
                 "status": (r or c)["status"],
                 "pass_rate": (r or c).get("pass_rate"),
                 "counts": {clean(k): v for k, v in (r or c).get("counts", {}).items()},
+                "disputed": _disputed(r or c),
                 "run_at": clean(c["run_at"]),
                 "unsupported_reasons": _unsupported(r or c),
                 "fixtures_digest_matches": verified,
@@ -514,7 +566,7 @@ def lookup(
                     engine=clean(c["engine"]),
                     pin=clean(pin(c["engine_version"], None if commit is None else str(commit))),
                     run_date=_date(clean(c["run_at"])),
-                    status=STATUS_LABELS[(r or c)["status"]],
+                    status=row_status_label(r or c),
                     scope="family" if r is None else f"model, {evidence['basis']} evidence" if evidence else "model",
                     page=url if url.startswith(DEFAULT_SITE) else None,
                 ),
@@ -551,23 +603,32 @@ def format_table(result: Mapping[str, Any]) -> str:
     rows = []
     for c in result["cells"]:
         basis = (c.get("evidence") or {}).get("basis", "unknown")
-        counts = " ".join(f"{k}={v}" for k, v in c["counts"].items() if v)
+        disputed = c.get("disputed") or {}
+        left_out = sum(disputed.get("counts", {}).values())
+        counts = " ".join(f"{k}={v}" for k, v in [*c["counts"].items(), ("disputed", left_out)] if v)
         rows.append(
             (
                 clean(f"{c['engine']} {c['engine_version']}"),
+                clean((c.get("version_date") or {}).get("date", "unknown")),
                 clean(_date(c["run_at"])),
                 clean((c.get("freshness") or {}).get("status", "unknown")),
                 "family" if c["scope"] == "family" else clean(basis),
-                clean(c["status"]),
+                DISPUTED_LABEL if disputed.get("headline_withheld") else clean(c["status"]),
                 _pct(c["pass_rate"]),
                 clean(counts or "-"),
                 clean(c["url"]),
             )
         )
-    head = ("ENGINE", "RUN DATE", "FRESHNESS", "EVIDENCE", "STATUS", "STRICT", "COUNTS", "PAGE")
+    head = ("ENGINE", "VERSION DATE", "RUN DATE", "FRESHNESS", "EVIDENCE", "STATUS", "STRICT", "COUNTS", "PAGE")
     widths = [max(len(r[i]) for r in [head, *rows]) for i in range(len(head) - 1)]
     for r in [head, *rows]:
         lines.append("  ".join(r[i].ljust(w) for i, w in enumerate(widths)) + "  " + r[-1])
+    for c in result["cells"]:
+        if d := c.get("disputed"):
+            shown = " ".join(f"{k}={v}" for k, v in d["counts"].items() if v)
+            verdict = " They would change the status, so there is none." if d["headline_withheld"] else ""
+            lines.append(clean(f"Disputed on {c['engine']}, not counted: {shown}.{verdict}"))
+            lines.extend(clean(f"  {x['count']} {x['id']}: {x['reason']} {x['url']}") for x in d["reasons"])
     gaps = [(c, x) for c in result["cells"] for x in c.get("unsupported_reasons") or []]
     if gaps:
         lines.append("Unsupported (code: recorded reason):")
@@ -576,7 +637,7 @@ def format_table(result: Mapping[str, Any]) -> str:
         lines.append(clean(f"  {c['engine']} {c['engine_version']}: {x['count']} {x['code']}: {reason}"))
     lines.extend(_freshness_notes(result))
     if model is not None:
-        bases = {r[3] for r in rows}
+        bases = {r[4] for r in rows}
         if "family" in bases:
             lines.append("A family row covers the whole family. It gives no verdict for this model.")
         if any(c.get("fixtures_digest_matches") is False for c in result["cells"]):

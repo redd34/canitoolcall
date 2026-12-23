@@ -32,6 +32,8 @@ def probe_notes(path: Path) -> list[str]:
 def recommendation(row: dict[str, Any]) -> str:
     if row["scope"] == "family":
         return "Check for model-specific coverage before drawing a conclusion."
+    if (row.get("disputed") or {}).get("headline_withheld"):
+        return "No verdict. Read why the results are disputed, then test your own server."
     if row["status"] == "unsupported":
         return "No scored replay. Check the recorded reason and adapter coverage."
     if row["status"] == "error":

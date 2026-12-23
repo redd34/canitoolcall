@@ -80,11 +80,19 @@
     const title = document.createElement('strong');
     title.textContent = [repo, engine.value, row.date, selected].filter(Boolean).join(' · ');
     const details = document.createElement('p');
-    details.textContent = basis[result.basis];
+    details.textContent = result.withheld
+      ? 'No verdict. The disputed results would change the status, so they are left out and none is given.'
+      : basis[result.basis];
     for (const [status, count] of Object.entries(result.counts)) {
       const badge = document.createElement('span');
       badge.className = 'badge s-' + status;
       badge.textContent = count + ' ' + status.replace('_', ' ');
+      details.append(' ', badge);
+    }
+    if (result.disputed) {
+      const badge = document.createElement('span');
+      badge.className = 'badge s-disputed';
+      badge.textContent = result.disputed + ' disputed, not counted';
       details.append(' ', badge);
     }
     answer.append(title, details);
