@@ -177,15 +177,16 @@
       "url": "https://github.com/redd34/canitoolcall/blob/main/docs/DESIGN.md#known-fidelity-limits"
     },
     {
-      "id": "ollama-devstral-small-2-route",
+      "id": "ollama-mistral-shared-route",
       "engine": "ollama",
       "engine_versions": [
         "7af39318"
       ],
       "models": [
-        "mistralai/Devstral-Small-2-24B-Instruct-2512"
+        "mistralai/Devstral-Small-2-24B-Instruct-2512",
+        "mistralai/Magistral-Small-2509"
       ],
-      "reason": "These cases replay Ollama's built-in ministral parser for another model. The Ollama library's devstral-small-2 models name no built-in parser and take another route.",
+      "reason": "These cases replay Ollama's built-in ministral parser for another model. The Ollama library's devstral-small-2 and magistral models name no built-in parser and take another route.",
       "url": "https://github.com/redd34/canitoolcall/blob/main/docs/DESIGN.md#known-fidelity-limits"
     },
     {

@@ -647,7 +647,7 @@ def format_table(result: Mapping[str, Any]) -> str:
         if "mixed" in bases:
             lines.append("Mixed rows combine direct cases with cases from other reference models.")
         if "unscored" in bases:
-            lines.append("Unscored rows have no completed parser verdicts.")
+            lines.append("Unscored rows have no parser verdict that counts.")
         if "unknown" in bases:
             lines.append("Unknown evidence means the matrix does not distinguish direct from shared cases.")
         if any(c["scope"] == "model" and c.get("page_scope") == "family" for c in result["cells"]):
