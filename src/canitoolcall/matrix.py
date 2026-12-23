@@ -23,6 +23,9 @@ Only realistic chunking strategies count toward a status. Synthetic
 strategies are reported separately (see docs/DESIGN.md): ``char:<seed>``
 always, and multi-token strategies for engines that stream one token per event
 (``run.synthetic_strategies`` in the results file).
+
+Disputed cases (:mod:`canitoolcall.disputes`) stay on the pages with their reason,
+but no status, count or rate includes them.
 """
 
 from __future__ import annotations
@@ -33,8 +36,8 @@ import json
 import re
 import shlex
 import shutil
-from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -42,6 +45,7 @@ from urllib.parse import urlsplit
 
 from canitoolcall import __version__
 from canitoolcall.chunking import ChunkStrategy
+from canitoolcall.disputes import SCORED, Dispute, dispute_summary, headline, load_disputes
 from canitoolcall.fixtures import (
     Family,
     Fixture,
@@ -52,6 +56,7 @@ from canitoolcall.fixtures import (
     repo_root,
     spec_dir,
 )
+from canitoolcall.pins import version_date
 from canitoolcall.results import CaseResult, CheckResult, ParseResult, RunResults, Status, worst_status
 
 if TYPE_CHECKING:
@@ -87,6 +92,16 @@ STATUS_ICONS: dict[str, str] = {
     Status.ERROR.value: "!",
     Status.UNSUPPORTED.value: "\N{EN DASH}",
 }
+
+
+DISPUTES_DOC = "https://github.com/redd34/canitoolcall/blob/main/spec/README.md#disputed-results-15"
+DISPUTED_LABEL = "disputed"
+"""Shown instead of a status when a row's headline is withheld."""
+
+
+def row_status_label(row: Mapping[str, Any]) -> str:
+    """The headline of a ``matrix.json`` cell or model row in words."""
+    return DISPUTED_LABEL if (row.get("disputed") or {}).get("headline_withheld") else STATUS_LABELS[row["status"]]
 
 
 # --------------------------------------------------------------------------- aggregation
@@ -183,8 +198,9 @@ class Cell:
     engine: str
     engine_version: str
     counts: dict[str, int]
+    """Cases per status, without disputed ones."""
     status: Status
-    """Headline status: worst over supported cases, or UNSUPPORTED if none."""
+    """Headline status: worst over supported cases, or UNSUPPORTED if none or if ``withheld``."""
     run_at: str
     cases: tuple[CaseResult, ...] = ()
     checks: tuple[CheckStats, ...] = ()
@@ -192,6 +208,25 @@ class Cell:
     """Cases whose synthetic strategies failed; never part of ``status``."""
     synthetic: tuple[str, ...] = ()
     """The run's synthetic strategies (never counted)."""
+    disputes: tuple[Dispute, ...] = ()
+    """Disputes that apply to this engine version."""
+    disputed: Mapping[str, Any] | None = None
+    """The cell's ``disputed`` object in ``matrix.json``, or None."""
+
+    def disputes_for(self, case: CaseResult, model: str | None = None, reference: str | None = None) -> list[Dispute]:
+        """Why this case's verdict is disputed, for ``model``'s row when one is given; empty if it is not."""
+        if case_status(case, self.synthetic) not in SCORED:
+            return []
+        return [d for d in self.disputes if d.covers(case.fixture_id, model, reference)]
+
+    @property
+    def withheld(self) -> bool:
+        """True when the disputed cases would change the headline, so there is none."""
+        return self.disputed is not None and bool(self.disputed["headline_withheld"])
+
+    @property
+    def disputed_cases(self) -> int:
+        return sum(self.disputed["counts"].values()) if self.disputed else 0
 
     @property
     def supported(self) -> int:
@@ -199,8 +234,8 @@ class Cell:
 
     @property
     def pass_rate(self) -> float | None:
-        """Strict passes / supported cases, or None when nothing was supported."""
-        return self.counts[Status.PASS.value] / self.supported if self.supported else None
+        """Strict passes / supported cases, or None when nothing was supported or the headline is withheld."""
+        return self.counts[Status.PASS.value] / self.supported if self.supported and not self.withheld else None
 
     @property
     def multi_token_synthetic(self) -> tuple[str, ...]:
@@ -213,30 +248,51 @@ class Cell:
         return tuple(c for c in self.checks if c.counts[Status.PASS.value] < c.applied)
 
 
-def build_cell(family: str, run: RunResults) -> Cell:
+def tally(
+    cases: Iterable[CaseResult], synthetic: Collection[str], disputes_of: Callable[[CaseResult], list[Dispute]]
+) -> tuple[dict[str, int], Status, dict[str, Any] | None]:
+    """``(counts, status, disputed)``: undisputed cases per status, their headline, and what was left out."""
+    counts = _empty_counts()
+    disputed: list[tuple[Status, list[Dispute]]] = []
+    for case in cases:
+        status = case_status(case, synthetic)
+        if disputes := disputes_of(case):
+            disputed.append((status, disputes))
+        else:
+            counts[status.value] += 1
+    status, withheld = headline([s for s in COUNTED if counts[s.value]], [s for s, _ in disputed])
+    return counts, status, dispute_summary(disputed, withheld)
+
+
+def build_cell(family: str, run: RunResults, disputes: Sequence[Dispute] = ()) -> Cell:
     """Aggregate one family's cases of one run."""
     cases = tuple(c for c in run.cases if c.family == family)
     syn = run.run.synthetic_strategies
-    counts = _empty_counts()
-    for case in cases:
-        counts[case_status(case, syn).value] += 1
-    supported = [case_status(c, syn) for c in cases if case_status(c, syn) is not Status.UNSUPPORTED]
-    stress = sum(
-        1
-        for c in cases
-        if any(not is_realistic(k.strategy, syn) and k.status in (Status.FAIL, Status.ERROR) for k in c.checks)
-    )
-    return Cell(
+    cell = Cell(
         family=family,
         engine=run.engine.name,
         engine_version=run.engine.version,
-        counts=counts,
-        status=worst_status(supported) if supported else Status.UNSUPPORTED,
+        counts=_empty_counts(),
+        status=Status.UNSUPPORTED,
         run_at=run.run.finished_at,
         cases=cases,
-        checks=check_stats(cases, syn),
-        stress_failures=stress,
         synthetic=tuple(syn),
+        disputes=tuple(d for d in disputes if d.applies_to(run.engine.name, run.engine.version)),
+    )
+    counts, status, disputed = tally(cases, syn, cell.disputes_for)
+    counted = [c for c in cases if not cell.disputes_for(c)]
+    stress = sum(
+        1
+        for c in counted
+        if any(not is_realistic(k.strategy, syn) and k.status in (Status.FAIL, Status.ERROR) for k in c.checks)
+    )
+    return replace(
+        cell,
+        counts=counts,
+        status=status,
+        disputed=disputed,
+        checks=check_stats(counted, syn),
+        stress_failures=stress,
     )
 
 
@@ -273,8 +329,11 @@ def _parse_time(ts: str) -> datetime:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
-def build_matrix(runs: Sequence[RunResults]) -> Matrix:
+def build_matrix(runs: Sequence[RunResults], disputes: Sequence[Dispute] = ()) -> Matrix:
     """Aggregate runs into a Matrix (latest run wins per engine@version).
+
+    Cases covered by ``disputes`` are left out of every status, count and rate.
+    Without any, the matrix counts what the runs recorded.
 
     Raises ``ValueError`` when release and development runs share an
     engine@version: one must not stand in for the other. An unknown track
@@ -295,7 +354,9 @@ def build_matrix(runs: Sequence[RunResults]) -> Matrix:
     engines = tuple(sorted(latest, key=lambda k: (k[0], _natural_key(k[1]))))
     chosen = tuple(latest[k] for k in engines)
     families = tuple(sorted({c.family for r in chosen for c in r.cases}))
-    cells = tuple(build_cell(fam, run) for fam in families for run in chosen if any(c.family == fam for c in run.cases))
+    cells = tuple(
+        build_cell(fam, run, disputes) for fam in families for run in chosen if any(c.family == fam for c in run.cases)
+    )
     return Matrix(families=families, engines=engines, cells=cells, runs=chosen)
 
 
@@ -729,7 +790,7 @@ def _environment(templates_dir: Path) -> jinja2.Environment:
     return env
 
 
-MATRIX_SCHEMA_VERSION = "1.4"
+MATRIX_SCHEMA_VERSION = "1.5"
 """``matrix.json`` schema version (``MAJOR.MINOR``, see ``spec/README.md``)."""
 
 
@@ -844,9 +905,8 @@ def _family_info(corpus: _Corpus) -> dict[str, Any]:
 
 def _evidence_basis(direct: Mapping[str, int], shared: Mapping[str, int]) -> str:
     """Only completed conformance verdicts are evidence about a parser."""
-    scored = (Status.PASS.value, Status.SOFT_PASS.value, Status.FAIL.value)
-    has_direct = any(direct[s] for s in scored)
-    has_shared = any(shared[s] for s in scored)
+    has_direct = any(direct[s.value] for s in SCORED)
+    has_shared = any(shared[s.value] for s in SCORED)
     if has_direct and has_shared:
         return "mixed"
     if has_direct:
@@ -872,17 +932,23 @@ def _per_model(cell: Cell, fixture_models: Mapping[str, Sequence[str]]) -> dict[
         for case in cases:
             reference = fixture_models[case.fixture_id][0]
             references.add(reference)
-            bucket = direct if model == reference else shared
-            bucket[case_status(case, cell.synthetic).value] += 1
-        counts = {key: direct[key] + shared[key] for key in direct}
-        supported = [s for s in COUNTED if counts[s.value]]
-        total = sum(counts[s.value] for s in supported)
+            if not cell.disputes_for(case, model, reference):
+                bucket = direct if model == reference else shared
+                bucket[case_status(case, cell.synthetic).value] += 1
+
+        def disputes_of(case: CaseResult, model: str = model) -> list[Dispute]:
+            return cell.disputes_for(case, model, fixture_models[case.fixture_id][0])
+
+        counts, status, disputed = tally(cases, cell.synthetic, disputes_of)
+        total = sum(counts[s.value] for s in COUNTED)
+        withheld = disputed is not None and disputed["headline_withheld"]
         out[model] = {
             "page": model_path(cell.engine, cell.engine_version, cell.family, model),
-            "status": (worst_status(supported) if supported else Status.UNSUPPORTED).value,
+            "status": status.value,
             "counts": counts,
-            "pass_rate": counts[Status.PASS.value] / total if total else None,
+            "pass_rate": counts[Status.PASS.value] / total if total and not withheld else None,
             "unsupported_reasons": unsupported_reasons(cases),
+            **({"disputed": disputed} if disputed else {}),
             "evidence": {
                 "basis": _evidence_basis(direct, shared),
                 "reference_models": sorted(references),
@@ -891,6 +957,12 @@ def _per_model(cell: Cell, fixture_models: Mapping[str, Sequence[str]]) -> dict[
             },
         }
     return out
+
+
+def _version_date(run: RunResults) -> dict[str, str] | None:
+    """When the tested engine version came out, if we recorded it."""
+    known = version_date(run.engine.name, run.engine.version)
+    return {"kind": known[0], "date": known[1]} if known else None
 
 
 def matrix_json(
@@ -932,6 +1004,7 @@ def matrix_json(
                 "name": r.engine.name,
                 "version": r.engine.version,
                 "commit": r.engine.commit,
+                **({"version_date": _version_date(r)} if _version_date(r) else {}),
                 "run_started_at": r.run.started_at,
                 "run_finished_at": r.run.finished_at,
                 **({"data": f} if DATA_PATH.fullmatch(f := files.get((r.engine.name, r.engine.version), "")) else {}),
@@ -954,6 +1027,7 @@ def matrix_json(
                 "stress_failures": c.stress_failures,
                 "checks": {k.check: dict(k.counts) for k in c.checks},
                 "unsupported_reasons": unsupported_reasons(c.cases),
+                **({"disputed": dict(c.disputed)} if c.disputed else {}),
                 "run_at": c.run_at,
                 "page": cell_path(c.engine, c.engine_version, c.family),
                 **attribution(c),
@@ -964,9 +1038,17 @@ def matrix_json(
 
 
 def _finder_entry(
-    model: str, cell: Cell, row: Mapping[str, Any], views: Sequence[CaseView], fixtures: Mapping[str, Fixture]
+    model: str,
+    cell: Cell,
+    row: Mapping[str, Any],
+    views: Sequence[CaseView],
+    fixtures: Mapping[str, Fixture],
+    disputed: Collection[str] = (),
 ) -> dict[str, Any]:
-    """Index verified model pages only. Match their fixture order, attribution and realistic statuses."""
+    """Index verified model pages only. Match their fixture order, attribution and realistic statuses.
+
+    ``disputed`` are the fixture ids left out of the model's counts.
+    """
     from canitoolcall.breakdowns import scenario_label
 
     groups: dict[str, list[CaseView]] = {"": list(views)}
@@ -976,13 +1058,19 @@ def _finder_entry(
     scenarios: dict[str, Any] = {}
     for label, group in groups.items():
         direct, shared = _empty_counts(), _empty_counts()
-        for view in group:
+        undisputed = [v for v in group if v.fixture_id not in disputed]
+        for view in undisputed:
             bucket = direct if fixtures[view.fixture_id].reference_model == model else shared
             bucket[view.status.value] += 1
         counts = {key: direct[key] + shared[key] for key in direct if direct[key] or shared[key]}
-        first = group[0]  # failures before errors, soft passes, unsupported and passing fixtures
         result: dict[str, Any] = {"counts": counts, "basis": _evidence_basis(direct, shared)}
-        if first.status is not Status.PASS:
+        left_statuses = [v.status for v in group if v.fixture_id in disputed]
+        if left_out := len(left_statuses):
+            result["disputed"] = left_out
+            result["withheld"] = headline([v.status for v in undisputed if v.status in COUNTED], left_statuses)[1]
+        # Failures come before errors, soft passes, unsupported and passing fixtures.
+        first = undisputed[0] if undisputed else None
+        if first is not None and first.status is not Status.PASS:
             result["example"] = {
                 "id": first.fixture_id,
                 "anchor": first.anchor,
@@ -1011,8 +1099,11 @@ def render_site(
     site_url: str | None = None,
     attempt: Attempt | None = None,
     generated_at: datetime | None = None,
+    disputes: Sequence[Dispute] | None = None,
 ) -> Path:
     """Render the static site; returns the path of ``index.html``.
+
+    ``disputes`` (default: the committed ``disputed.json``) are left out of every headline.
 
     ``attempt`` is the latest nightly attempt (``--attempts``). It sets only
     when each engine was last attempted and how that went; when it was last
@@ -1039,7 +1130,7 @@ def render_site(
         raise FileNotFoundError(f"no site templates in {templates_dir}")
     files = results_files(results_dir)
     runs = load_results(results_dir)
-    matrix = build_matrix(runs)
+    matrix = build_matrix(runs, load_disputes() if disputes is None else disputes)
     if attempt is not None:
         _check_attempt(attempt, matrix.runs)
     generated_at = generated_at or datetime.now(timezone.utc)
@@ -1082,7 +1173,19 @@ def render_site(
 
     family_names = {slug: fam.name for slug, fam in corpus.families.items()}
     engine_checks = {
-        (r.engine.name, r.engine.version): {k.check: k for k in check_stats(r.cases, r.run.synthetic_strategies)}
+        (r.engine.name, r.engine.version): {
+            k.check: k
+            for k in check_stats(
+                (
+                    case
+                    for cell in matrix.cells
+                    if (cell.engine, cell.engine_version) == (r.engine.name, r.engine.version)
+                    for case in cell.cases
+                    if not cell.disputes_for(case)
+                ),
+                r.run.synthetic_strategies,
+            )
+        }
         for r in matrix.runs
     }
     all_checks = [c for c in CHECKS if any(c in m for m in engine_checks.values())]
@@ -1094,6 +1197,8 @@ def render_site(
         "site_url": base_url,
         "freshness": document["freshness"],
         "generated_at": document["generated_at"],
+        "disputed_url": DISPUTES_DOC,
+        "version_dates": {(r.engine.name, r.engine.version): _version_date(r) for r in matrix.runs},
     }
 
     finder: dict[str, list[dict[str, Any]]] = {}
@@ -1104,10 +1209,14 @@ def render_site(
         cell_run = matrix.run_for(cell.engine, cell.engine_version)
         assert cell_run is not None
         syn = cell_run.run.synthetic_strategies
+        disputed = {c.fixture_id: found for c in cell.cases if (found := cell.disputes_for(c))}
         views = [
             case_view(c, cell.engine, corpus.fixtures, corpus.root, syn)
             for c in cell.cases
-            if models or case_status(c, syn) is not Status.PASS or any(k.status is not Status.PASS for k in c.checks)
+            if models
+            or c.fixture_id in disputed
+            or case_status(c, syn) is not Status.PASS
+            or any(k.status is not Status.PASS for k in c.checks)
         ]
         order = {Status.FAIL: 0, Status.ERROR: 1, Status.SOFT_PASS: 2, Status.UNSUPPORTED: 3, Status.PASS: 4}
         views.sort(key=lambda v: (order[v.status], v.fixture_id))
@@ -1124,7 +1233,7 @@ def render_site(
             v.fixture_id: issue_url(
                 **facts,
                 fixture=v.fixture_id,
-                status=STATUS_LABELS[v.status.value],
+                status=_shown_status(v.status, v.fixture_id in disputed),
                 scope="fixture",
                 page=f"{page_ref}#{v.anchor}",
             )
@@ -1137,8 +1246,9 @@ def render_site(
                 root="../" * rel.count("/"),
                 cell=cell,
                 run=cell_run,
-                views=[v for v in views if v.status is not Status.PASS or v.stress],
-                passing=[v for v in views if v.status is Status.PASS and not v.stress],
+                views=[v for v in views if v.status is not Status.PASS or v.stress or v.fixture_id in disputed],
+                passing=[v for v in views if v.status is Status.PASS and not v.stress and v.fixture_id not in disputed],
+                disputed=disputed,
                 models=models,
                 skipped=skipped_summary(cell.cases),
                 data_file=data_files.get((cell.engine, cell.engine_version)),
@@ -1156,7 +1266,14 @@ def render_site(
             # Use exactly the row published in matrix.json for the verdict and totals.
             cases = [c for c in cell.cases if model in fixture_models[c.fixture_id]]
             model_views = [v for v in views if model in fixture_models[v.fixture_id]]
-            finder.setdefault(model, []).append(_finder_entry(model, cell, row, model_views, corpus.fixtures))
+            row_disputed = {
+                c.fixture_id: found
+                for c in cases
+                if (found := cell.disputes_for(c, model, fixture_models[c.fixture_id][0]))
+            }
+            finder.setdefault(model, []).append(
+                _finder_entry(model, cell, row, model_views, corpus.fixtures, row_disputed)
+            )
             reasons = {c.reason for c in cases}
             path = out_dir / row["page"]
             if path.resolve() != out_dir.resolve() / row["page"]:
@@ -1169,7 +1286,7 @@ def render_site(
                     **facts,
                     fixture=v.fixture_id,
                     model=model,
-                    status=STATUS_LABELS[v.status.value],
+                    status=_shown_status(v.status, v.fixture_id in row_disputed),
                     scope=_fixture_scope(model, fixture_models[v.fixture_id][0]),
                     page=model_ref,
                 )
@@ -1178,7 +1295,7 @@ def render_site(
             model_urls[""] = issue_url(
                 **facts,
                 model=model,
-                status=STATUS_LABELS[row["status"]],
+                status=row_status_label(row),
                 scope=f"model, {row['evidence']['basis']} evidence",
                 page=model_ref,
             )
@@ -1192,8 +1309,11 @@ def render_site(
                     model=model,
                     row=row,
                     common_reason=next(iter(reasons)) if len(reasons) == 1 else None,
-                    breakdown=model_breakdown(cases, corpus.fixtures, syn),
+                    breakdown=model_breakdown(
+                        [c for c in cases if c.fixture_id not in row_disputed], corpus.fixtures, syn
+                    ),
                     views=model_views,
+                    disputed=row_disputed,
                     fixture_models=fixture_models,
                     badge_snippet=model_snippet(matrix, cell, model, base_url),
                     page_url=f"{base_url}{row['page']}" if base_url else None,
@@ -1226,6 +1346,11 @@ def render_site(
         pages.extend(base_url + p.relative_to(out_dir).as_posix() for p in sorted(model_pages))
         (out_dir / "sitemap.xml").write_text(_sitemap(pages, latest), encoding="utf-8")
     return index
+
+
+def _shown_status(status: Status, disputed: bool) -> str:
+    """A fixture's status as its page shows it."""
+    return f"{STATUS_LABELS[status.value]} (disputed)" if disputed else STATUS_LABELS[status.value]
 
 
 def _fixture_scope(model: str, reference: str) -> str:

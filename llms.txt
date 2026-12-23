@@ -12,7 +12,8 @@ Use it to answer "will this model's tool calls parse correctly on this engine?",
 - `scope: family` gives no verdict for the requested model.
 - `evidence.basis` says where the scored cases come from: this model (`direct`), another model with the same format (`shared`), both (`mixed`) or none (`unscored`). Do not claim direct coverage on shared evidence.
 - `unsupported` means the case was not replayed. `unsupported_reasons` says why. It is not a failure or a pass.
-- Ollama rows for Qwen3, DeepSeek-V3.1 and Devstral-Small-2 replay a built-in parser that the Ollama library models do not select. Do not apply them to `ollama run`. The lookup output does not say this. See [known limits](https://github.com/redd34/canitoolcall/blob/main/docs/DESIGN.md#known-fidelity-limits).
+- `disputed` lists verdicts left out of `status` and `counts` because they may not describe a real server, with reasons. Report it. If `headline_withheld` is true there is no verdict, whatever `counts` says.
+- Ollama rows for Qwen3, DeepSeek-V3.1 and Devstral-Small-2 replay a built-in parser that the Ollama library models do not select. Do not apply them to `ollama run`. Matrix schema 1.5 labels them `disputed`; older versions of `lookup` show them as `unsupported`. See [known limits](https://github.com/redd34/canitoolcall/blob/main/docs/DESIGN.md#known-fidelity-limits).
 
 ## Other tasks
 - A tool call is broken: start from the symptom in [troubleshooting](https://github.com/redd34/canitoolcall/blob/main/docs/troubleshooting.md), or use the read-only [diagnostic skill](https://github.com/redd34/canitoolcall/blob/main/skills/canitoolcall-diagnose/SKILL.md).

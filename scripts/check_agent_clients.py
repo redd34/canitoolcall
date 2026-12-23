@@ -60,15 +60,22 @@ async def run(matrix: Path) -> None:
 
         family = await row("deepseek")
         check(
-            family["scope"] == "family" and family["counts"]["pass"] == 12 and family["counts"]["unsupported"] == 77,
-            "Family counts include 77 unsupported cases",
+            family["scope"] == "family"
+            and family["counts"]["unsupported"] == 77
+            and family["disputed"]["counts"]["pass"] == 12,
+            "Family counts include 77 unsupported cases and leave out 12 disputed passes",
         )
-        direct = (await row(V31))["evidence"]
-        check(direct["basis"] == "direct" and direct["direct"]["pass"] == 12, "V3.1 has 12 direct passes")
-        shared = (await row(f"{V31}-Terminus"))["evidence"]
+        direct = await row(V31)
         check(
-            shared["basis"] == "shared" and shared["reference_models"] == [V31] and shared["shared"]["pass"] == 12,
-            "V3.1-Terminus has only shared passes from V3.1",
+            direct["disputed"]["headline_withheld"]
+            and direct["disputed"]["counts"]["pass"] == 12
+            and direct["evidence"]["basis"] == "unscored",
+            "V3.1 has 12 disputed passes and no verdict",
+        )
+        shared = await row(f"{V31}-Terminus")
+        check(
+            shared["disputed"]["headline_withheld"] and shared["evidence"]["reference_models"] == [V31],
+            "V3.1-Terminus has only disputed results from V3.1",
         )
         unsupported = await row(V32)
         check(

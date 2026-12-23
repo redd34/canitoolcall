@@ -128,7 +128,8 @@ An adapter counts only if it runs **the engine's own parser code at a pinned ver
    - Set `tokens_per_step = "one"` if the engine's server streams one event per generated token. Multi-token chunkings are then reported as synthetic and not counted.
 3. **Compiled engines.** For an engine like llama.cpp or Ollama, put the harness in `harnesses/<engine>/`. It speaks JSON lines, and one process serves a whole run.
 4. **Register it.** Add one line to the `ENGINES` registry in `src/canitoolcall/adapters/__init__.py`, and add the engine to the matrix in `.github/workflows/nightly.yml`.
-5. **Test it.** Put the tests in `tests/adapters/test_<engine>.py`:
+5. **Record when the version came out.** Add the pin to `src/canitoolcall/pins.py`. When you move a pin, also check every entry for that engine in [`disputed.json`](spec/README.md#disputed-results-15): add the new version if the reason still holds, or remove the entry. Tests fail until both are done.
+6. **Test it.** Put the tests in `tests/adapters/test_<engine>.py`:
    - a fast test of `supports` and `parser_config` that needs no engine
    - `@pytest.mark.engine("<engine>")` tests that replay at least one fixture per supported family through the real worker
 

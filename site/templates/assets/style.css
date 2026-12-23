@@ -13,6 +13,7 @@
   --fail-bg: #ffebe9; --fail-fg: #a40e26;
   --error-bg: #fff8c5; --error-fg: #7d4e00;
   --unsup-bg: #eaeef2; --unsup-fg: #424a53;
+  --disp-bg: #fbefff; --disp-fg: #6639ba;
   --add-bg: #dafbe1; --del-bg: #ffebe9;
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -31,6 +32,7 @@
     --fail-bg: #3c1618; --fail-fg: #ff7b72;
     --error-bg: #3a2a07; --error-fg: #e3b341;
     --unsup-bg: #21262d; --unsup-fg: #b1bac4;
+    --disp-bg: #2b1d45; --disp-fg: #d2a8ff;
     --add-bg: #12301c; --del-bg: #3c1618;
   }
 }
@@ -85,6 +87,7 @@ h4 { font-size: 0.9375rem; margin: 1rem 0 0.25rem; }
 .badge.s-fail { background: var(--fail-bg); color: var(--fail-fg); }
 .badge.s-error { background: var(--error-bg); color: var(--error-fg); }
 .badge.s-unsupported { background: var(--unsup-bg); color: var(--unsup-fg); }
+.badge.s-disputed { background: var(--disp-bg); color: var(--disp-fg); border: 1px dashed var(--disp-fg); }
 
 .legend { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; font-size: 0.875rem; }
 
@@ -109,6 +112,7 @@ td.cell.s-pass { border-left-color: var(--pass-fg); }
 td.cell.s-soft_pass { border-left-color: var(--soft-fg); }
 td.cell.s-fail { border-left-color: var(--fail-fg); }
 td.cell.s-error { border-left-color: var(--error-fg); }
+td.cell.s-disputed { border-left: 4px dashed var(--disp-fg); }
 td.cell.s-unsupported, td.cell.s-none { border-left-color: var(--line); }
 .cell-link { display: flex; gap: 0.5rem; align-items: center; text-decoration: none; color: inherit; }
 .cell-link:hover .rate, .cell-link:focus-visible .rate { text-decoration: underline; }
@@ -160,7 +164,7 @@ details.case > summary .fid { font-weight: 600; margin-right: 0.5rem; }
 table.failing { margin: 0.5rem 0; font-size: 0.875rem; }
 details.record > summary { cursor: pointer; margin: 0.5rem 0; }
 .strats { margin: 0.5rem 0 0; font-size: 0.875rem; }
-ul.unsupported { font-size: 0.875rem; }
+ul.unsupported, ul.disputes { font-size: 0.875rem; }
 .empty { border: 1px dashed var(--line); border-radius: 6px; padding: 1rem; }
 
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }

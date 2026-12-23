@@ -1,8 +1,11 @@
 {% extends "base.html" %}
-{% from "_macros.html" import badge, counts_line, freshness_note, legend, report_link, report_note %}
+{% from "_macros.html" import badge, counts_line, dispute_reasons, freshness_note, headline, legend, report_link, report_note, version_date %}
 {% set ev = row.evidence %}
+{% set contested = row.get("disputed") %}
+{% set empty = "no undisputed cases" if contested else "no cases" %}
+{% set withheld = contested and contested.headline_withheld %}
 {% set family_url = root ~ family_page %}
-{% set page_description = model ~ " on " ~ cell.engine ~ " " ~ cell.engine_version ~ " · " ~ row.status|label ~ " · " ~ ev.basis ~ " evidence from offline parser replays on " ~ cell.run_at|date ~ "." %}
+{% set page_description = model ~ " on " ~ cell.engine ~ " " ~ cell.engine_version ~ " · " ~ ("disputed" if withheld else row.status|label) ~ " · " ~ ev.basis ~ " evidence from offline parser replays on " ~ cell.run_at|date ~ "." %}
 {% block title %}{{ model }} on {{ cell.engine }} {{ cell.engine_version }} · CanIToolCall{% endblock %}
 {% block main %}
 <nav aria-label="Breadcrumb" class="crumbs">
@@ -14,21 +17,34 @@
 </nav>
 <h1>{{ model }} <span class="on">on</span> {{ cell.engine }} {{ cell.engine_version }}</h1>
 <p class="headline">
-  {{ badge(row.status) }}
+  {{ headline(row.status, withheld) }}
   {% if row.pass_rate is not none %}<span class="rate">{{ row.pass_rate|pct }} strict pass</span>{% endif %}
-  <span class="counts">{{ counts_line(row.counts) }}</span>
+  <span class="counts">{{ counts_line(row.counts, contested) }}</span>
 </p>
+{% set came_out = version_dates[(cell.engine, cell.engine_version)] %}
 <p class="lede">Model scope · <a href="{{ family_url }}#run-h">Run details</a> ·
-<time datetime="{{ cell.run_at }}">{{ cell.run_at|date }}</time> ·
+{% if came_out %}{{ cell.engine }} {{ cell.engine_version }} {{ version_date(came_out) }} · {% endif %}tested <time datetime="{{ cell.run_at }}">{{ cell.run_at|date }}</time> ·
 {{ report_link(mismatch_urls[""], model ~ " on " ~ cell.engine ~ " " ~ cell.engine_version) }}</p>
 {{ freshness_note(cell.engine, freshness.engines.get(cell.engine), freshness.stale_after_hours, generated_at) }}
+
+{% if contested %}
+<section aria-labelledby="disputed-h">
+<h2 id="disputed-h">Disputed results</h2>
+<p>{{ contested.counts.values()|sum }} verdict{{ "s" if contested.counts.values()|sum != 1 }} ({{ counts_line(contested.counts) }}) {{ "are" if contested.counts.values()|sum != 1 else "is" }} left out of this page's status, counts and rates.
+{% if withheld %}
+<strong>They would change the status, so there is no verdict for {{ model }}.</strong>
+{% endif %}
+<a href="{{ disputed_url }}">How disputes work</a>.</p>
+{{ dispute_reasons(contested) }}
+</section>
+{% endif %}
 
 <section aria-labelledby="evidence-h">
 <h2 id="evidence-h">Evidence</h2>
 <p class="lede">
 {% if ev.basis == "unscored" %}
-  <strong>Unscored.</strong> No fixture for this model produced a parser verdict.
-  {% if not common_reason %}Check the <a href="#fixtures-h">recorded reasons</a>.{% endif %}
+  <strong>Unscored.</strong> No {{ "undisputed " if contested }}fixture for this model produced a parser verdict.
+  {% if contested %}See <a href="#disputed-h">why its results are disputed</a>.{% elif not common_reason %}Check the <a href="#fixtures-h">recorded reasons</a>.{% endif %}
 {% elif ev.basis == "shared" %}
   <strong>Shared format only.</strong> Every scored fixture uses a different reference model. There is no direct verdict for {{ model }}.
 {% elif ev.basis == "mixed" %}
@@ -40,14 +56,16 @@
 </p>
 {% if common_reason %}<p class="lede"><strong>Recorded reason</strong> ·{% for r in row.unsupported_reasons %} <code>{{ r.code }}</code>{% endfor %} {{ common_reason }}</p>{% endif %}
 <dl class="meta">
-  <dt>Direct</dt><dd>{{ counts_line(ev.direct) }}</dd>
-  <dt>Shared format</dt><dd>{{ counts_line(ev.shared) }}</dd>
+  <dt>Direct</dt><dd>{{ counts_line(ev.direct, empty=empty) }}</dd>
+  <dt>Shared format</dt><dd>{{ counts_line(ev.shared, empty=empty) }}</dd>
 </dl>
 <p class="muted">Direct fixtures list this model first. Shared fixtures list it alongside another reference model.
 Unsupported fixtures and harness errors provide no parser verdict.</p>
 </section>
 
+{% if breakdown.scenarios %}
 {% include "_breakdowns.html" %}
+{% endif %}
 
 {% if badge_snippet %}
 <section aria-labelledby="badge-h">
@@ -72,7 +90,7 @@ Unsupported fixtures and harness errors provide no parser verdict.</p>
     <tr>
       <th scope="row"><a href="{{ family_url }}#{{ v.anchor }}"><code>{{ v.fixture_id }}</code></a></th>
       <td>{% if ref == model %}Direct{% else %}Shared <span class="counts">{{ ref }}</span>{% endif %}</td>
-      <td>{{ badge(v.status) }}</td>
+      <td>{{ badge(v.status) }}{% if v.fixture_id in disputed %} {{ headline(v.status, true) }}{% endif %}</td>
       {% if not common_reason %}
       <td>
         {% if v.reason or v.harness_error %}

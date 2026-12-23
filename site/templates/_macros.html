@@ -2,12 +2,29 @@
 <span class="badge s-{{ status|sv }}"><span aria-hidden="true">{{ status|icon }}</span> {{ status|label }}</span>
 {%- endmacro %}
 
-{% macro counts_line(counts) -%}
+{% macro headline(status, withheld) -%}
+{% if withheld %}<span class="badge s-disputed"><span aria-hidden="true">?</span> disputed</span>{% else %}{{ badge(status) }}{% endif %}
+{%- endmacro %}
+
+{% macro version_date(d) -%}
+{% if d %}{{ "released" if d.kind == "release" else "committed" }} <time datetime="{{ d.date }}">{{ d.date }}</time>{% endif %}
+{%- endmacro %}
+
+{% macro dispute_reasons(disputed) -%}
+<ul class="disputes">
+  {% for r in disputed.reasons %}
+  <li>{{ r.count }} case{{ "s" if r.count != 1 }}: {{ r.reason }} <a href="{{ r.url }}">Evidence<span class="sr-only"> for {{ r.id }}</span></a></li>
+  {% endfor %}
+</ul>
+{%- endmacro %}
+
+{% macro counts_line(counts, disputed=None, empty="no cases") -%}
 {% set parts = [] %}
-{% for s in ["pass", "soft_pass", "fail", "error", "unsupported"] if counts[s] %}
+{% for s in ["pass", "soft_pass", "fail", "error", "unsupported"] if counts.get(s) %}
 {% set _ = parts.append(counts[s] ~ " " ~ (s|label)) %}
 {% endfor %}
-{{ parts|join(" · ") if parts else "no cases" }}
+{% if disputed %}{% set _ = parts.append(disputed.counts.values()|sum ~ " disputed, not counted") %}{% endif %}
+{{ parts|join(" · ") if parts else empty }}
 {%- endmacro %}
 
 {% macro legend() -%}
@@ -17,6 +34,7 @@
   <li>{{ badge("fail") }} a check failed</li>
   <li>{{ badge("error") }} the harness failed, not the engine's parser</li>
   <li>{{ badge("unsupported") }} no scored replay for this fixture or group</li>
+  <li>{{ headline("unsupported", true) }} not counted, because the result may not describe a real server. As a headline: no verdict, because such results would change the status</li>
 </ul>
 {%- endmacro %}
 

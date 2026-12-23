@@ -50,7 +50,7 @@ Upstream reports filed by this project are listed in [upstream reports](../../do
 **Corrections, 2026-12-22:**
 
 - `triage.jsonl` does not record this project's own reports. Findings such as `vllm-llama3-json-content-swallowed` have `upstream: null` although they were reported on 2026-09-26. Use the upstream reports page instead.
-- `llamacpp-mistral-bos-rejects-calls` names the wrong cause. For Mistral-Small-3.2 the trigger is the EOS token, not BOS, and a live server probably returns correct calls. For Mistral-7B-v0.3 neither token matters.
+- `llamacpp-mistral-bos-rejects-calls` named the wrong cause. Its summary was corrected on 2026-12-23, and the id is unchanged. For Mistral-Small-3.2 the trigger is the EOS token, not BOS, and a live server probably returns correct calls. For Mistral-7B-v0.3 neither token matters.
 - `llamacpp-deepseek-v3-preserved-tokens` describes only the parse error. The tool grammar that llama.cpp generates for these templates also rejects a real call, so a live server may show a different symptom.
 
 The last two come from replays with a modified harness and no model weights. See the llama.cpp findings in [upstream reports](../../docs/upstream-reports.md#llamacpp) and the [known fidelity limits](../../docs/DESIGN.md#known-fidelity-limits).

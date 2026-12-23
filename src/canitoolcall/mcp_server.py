@@ -404,6 +404,10 @@ def build_server(matrix: str | None = None, policy: ProbePolicy | None = None, *
         Check scope before quoting a verdict. Family rows cover the entire format. For a model row,
         evidence.basis distinguishes direct, shared, mixed or unscored cases. Null evidence means unknown.
         page_scope describes the linked page, which can be broader on older matrices.
+        disputed lists parser verdicts left out of status, counts and pass_rate because they may not
+        describe a real server, each with a reason and link. Report it with the counts. When its
+        headline_withheld is true there is no verdict: status then reads "unsupported", which here
+        does not mean the parser is missing.
         unsupported_reasons says why cases were not replayed: a code (missing_parser, unmapped_route,
         unavailable_assets, unsupported_assumption or unknown) with the adapter's recorded reason.
         report_url opens a GitHub issue draft prefilled with the row's public facts; only the user may

@@ -27,6 +27,7 @@ from typing import Any
 
 from canitoolcall import SPEC_VERSION
 from canitoolcall.adapters import ENGINES, adapter_class
+from canitoolcall.disputes import load_disputes
 from canitoolcall.fixtures import fixtures_digest, load_fixtures
 from canitoolcall.matrix import build_matrix, load_results, results_files
 from canitoolcall.results import Status
@@ -76,7 +77,8 @@ def facts(snapshot: Path, root: Path = ROOT) -> dict[str, Any]:
     digests = {r.run.fixtures_digest for r in runs}
     if len(digests) != 1:
         raise ValueError(f"{snapshot}: runs replayed different fixtures ({len(digests)} digests)")
-    matrix = build_matrix(runs)
+    matrix = build_matrix(runs)  # as replayed: disputed results are counted here and totalled below
+    disputed = sum(c.disputed_cases for c in build_matrix(runs, load_disputes()).cells)
     if len({name for name, _ in matrix.engines}) != len(matrix.engines):
         raise ValueError(f"{snapshot}: more than one version of an engine")
     fixtures = load_fixtures([root / "fixtures"])
@@ -121,6 +123,7 @@ def facts(snapshot: Path, root: Path = ROOT) -> dict[str, Any]:
             "fixtures_digest": digest,
             "matches_corpus": digest == fixtures_digest(fixtures),
             "totals": totals,
+            "disputed": disputed,
         },
         "engines": engines,
         "pins": pins,
@@ -192,6 +195,7 @@ PROSE: tuple[tuple[str, str], ...] = (
         r" across (?P<engines>\w+) engines",
     ),
     ("README.md", r"The (?P<fail>\d+) failing cases"),
+    ("README.md", r"- (?P<disputed>\d+) of these results are \[disputed\]"),
     ("README.md", r"Fixture \((?P<corpus_fixtures>\d+) total"),
     (
         "README.md",
@@ -228,6 +232,7 @@ def expected_values(m: dict[str, Any]) -> dict[str, str]:
         "corpus_fixtures": str(m["corpus"]["fixtures"]),
         "engines": word(len(m["engines"])),
         "fail": str(snap["totals"][Status.FAIL.value]),
+        "disputed": str(snap["disputed"]),
         "errors": word(snap["totals"][Status.ERROR.value]),
         "families": ", ".join(m["corpus"]["families"]),
         "engine_labels": ", ".join(_engine_terms(m, raw=False)),

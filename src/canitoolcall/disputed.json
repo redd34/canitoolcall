@@ -1,0 +1,202 @@
+{
+  "disputes": [
+    {
+      "id": "llamacpp-deepseek-v3-grammar",
+      "engine": "llamacpp",
+      "engine_versions": [
+        "a25c9865"
+      ],
+      "fixtures": [
+        "deepseek/v3-empty-arguments",
+        "deepseek/v3-marker-in-arguments",
+        "deepseek/v3-nested-json",
+        "deepseek/v3-numeric-arguments",
+        "deepseek/v3-parallel-two-calls",
+        "deepseek/v3-single-call",
+        "deepseek/v3-text-before-call",
+        "deepseek/v3-unicode-emoji",
+        "deepseek/vllm-v3-escaped-strings",
+        "deepseek/vllm-v3-malformed-missing-brace",
+        "deepseek/vllm-v3-malformed-missing-call-tokens",
+        "deepseek/vllm-v3-parallel-no-newline",
+        "deepseek/vllm-v3-parallel-no-newline-cut-after-second-name",
+        "deepseek/vllm-v3-single-call",
+        "deepseek/vllm-v3-single-call-cut-before-section-close",
+        "deepseek/vllm-v3-various-data-types"
+      ],
+      "reason": "llama-server can constrain sampling with a tool grammar built from the chat template, and the replay does not apply it. At this pin the grammar rejects a token in each of these outputs, so a live server may never produce them.",
+      "url": "https://github.com/redd34/canitoolcall/blob/main/docs/DESIGN.md#known-fidelity-limits"
+    },
+    {
+      "id": "llamacpp-deepseek-v31-grammar",
+      "engine": "llamacpp",
+      "engine_versions": [
+        "a25c9865"
+      ],
+      "fixtures": [
+        "deepseek/v31-empty-arguments",
+        "deepseek/v31-marker-in-arguments",
+        "deepseek/v31-multi-turn-after-tool-result",
+        "deepseek/v31-nested-json",
+        "deepseek/v31-numeric-arguments",
+        "deepseek/v31-parallel-two-calls",
+        "deepseek/v31-single-call",
+        "deepseek/v31-text-before-call",
+        "deepseek/v31-unicode-emoji",
+        "deepseek/vllm-v31-text-before-call"
+      ],
+      "reason": "The tool grammar that llama-server builds from this chat template contains placeholder text and rejects a real call, so a live server may never reach this parse error. The replay does not apply the grammar. These fixtures were not checked against it one by one.",
+      "url": "https://github.com/redd34/canitoolcall/blob/main/docs/upstream-reports.md#llamacpp"
+    },
+    {
+      "id": "llamacpp-mistral-small-32-grammar",
+      "engine": "llamacpp",
+      "engine_versions": [
+        "a25c9865"
+      ],
+      "fixtures": [
+        "mistral/llamacpp-v11-call-id",
+        "mistral/llamacpp-v11-call-id-parallel",
+        "mistral/v11-content-before-call",
+        "mistral/v11-parallel-calls",
+        "mistral/v11-single-call",
+        "mistral/vllm-v11-content-before-call",
+        "mistral/vllm-v11-parallel",
+        "mistral/vllm-v11-parallel-cut-after-second-args",
+        "mistral/vllm-v11-single-call"
+      ],
+      "reason": "llama-server can constrain sampling with a tool grammar built from the chat template, and the replay does not apply it. At this pin the grammar rejects a token in each of these outputs, so a live server may never produce them. With the EOS token the generated grammar asks for [ARGS] twice. Calls in that form parsed correctly, so a live server probably returns correct calls.",
+      "url": "https://github.com/redd34/canitoolcall/blob/main/docs/upstream-reports.md#llamacpp"
+    },
+    {
+      "id": "llamacpp-mistral-7b-v03-grammar",
+      "engine": "llamacpp",
+      "engine_versions": [
+        "a25c9865"
+      ],
+      "fixtures": [
+        "mistral/v3-empty-arguments",
+        "mistral/v3-parallel-calls",
+        "mistral/v3-single-call",
+        "mistral/v3-single-call-cut-before-list-close",
+        "mistral/vllm-v3-arguments-before-name",
+        "mistral/vllm-v3-content-before-call",
+        "mistral/vllm-v3-name-inside-arguments",
+        "mistral/vllm-v3-parallel",
+        "mistral/vllm-v3-parallel-cut-before-list-close"
+      ],
+      "reason": "llama-server can constrain sampling with a tool grammar built from the chat template, and the replay does not apply it. At this pin the grammar rejects a token in each of these outputs, so a live server may never produce them.",
+      "url": "https://github.com/redd34/canitoolcall/blob/main/docs/DESIGN.md#known-fidelity-limits"
+    },
+    {
+      "id": "ollama-qwen3-route",
+      "engine": "ollama",
+      "engine_versions": [
+        "7af39318"
+      ],
+      "fixtures": [
+        "qwen3-hermes/bug-sglang-30480-truncated-at-opener",
+        "qwen3-hermes/bug-sglang-30480-truncated-mid-arguments",
+        "qwen3-hermes/empty-arguments-no-thinking",
+        "qwen3-hermes/empty-arguments-thinking",
+        "qwen3-hermes/instruct2507-empty-arguments",
+        "qwen3-hermes/instruct2507-no-call",
+        "qwen3-hermes/instruct2507-parallel-calls",
+        "qwen3-hermes/instruct2507-single-call",
+        "qwen3-hermes/instruct2507-text-before-call",
+        "qwen3-hermes/json-string-argument",
+        "qwen3-hermes/long-arguments",
+        "qwen3-hermes/marker-in-arguments",
+        "qwen3-hermes/multi-turn-final-answer-thinking",
+        "qwen3-hermes/multi-turn-second-call-thinking",
+        "qwen3-hermes/nested-json-deep",
+        "qwen3-hermes/no-call-no-thinking",
+        "qwen3-hermes/no-call-thinking",
+        "qwen3-hermes/numeric-arguments",
+        "qwen3-hermes/parallel-mixed-tools-text-before-no-thinking",
+        "qwen3-hermes/parallel-three-calls-no-thinking",
+        "qwen3-hermes/parallel-two-calls-thinking",
+        "qwen3-hermes/sglang-malformed-json-in-tags",
+        "qwen3-hermes/sglang-qwen25-four-parallel-calls",
+        "qwen3-hermes/sglang-text-before-call-with-space",
+        "qwen3-hermes/sglang-text-before-call-with-space-cut-mid-arguments",
+        "qwen3-hermes/single-call-no-thinking",
+        "qwen3-hermes/single-call-thinking",
+        "qwen3-hermes/string-escapes-code",
+        "qwen3-hermes/text-before-call-no-thinking",
+        "qwen3-hermes/text-before-call-thinking",
+        "qwen3-hermes/thinking2507-multi-turn",
+        "qwen3-hermes/thinking2507-no-call",
+        "qwen3-hermes/thinking2507-parallel-calls",
+        "qwen3-hermes/thinking2507-single-call",
+        "qwen3-hermes/thinking2507-text-before-call",
+        "qwen3-hermes/thinking2507-truncated-in-reasoning",
+        "qwen3-hermes/truncated-after-open-tag",
+        "qwen3-hermes/truncated-in-reasoning",
+        "qwen3-hermes/truncated-mid-arguments-no-thinking",
+        "qwen3-hermes/truncated-mid-arguments-thinking",
+        "qwen3-hermes/truncated-second-parallel-call",
+        "qwen3-hermes/unicode-emoji-thinking",
+        "qwen3-hermes/vllm-bug-19056-boolean-argument",
+        "qwen3-hermes/vllm-content-and-call-single-chunk",
+        "qwen3-hermes/vllm-invalid-json-missing-brace",
+        "qwen3-hermes/vllm-no-newlines-no-spaces",
+        "qwen3-hermes/vllm-no-newlines-no-spaces-cut-after-name",
+        "qwen3-hermes/vllm-no-newlines-no-spaces-cut-before-outer-close",
+        "qwen3-hermes/vllm-plain-text-forwarded",
+        "qwen3-hermes/vllm-reasoning-multiline",
+        "qwen3-hermes/vllm-reasoning-without-start-token",
+        "qwen3-hermes/vllm-text-then-call-no-separator",
+        "qwen3-hermes/vllm-two-calls-no-separator",
+        "qwen3-hermes/vllm-two-calls-no-separator-cut-after-second-open"
+      ],
+      "reason": "The replay uses Ollama's built-in Qwen3 parser. The Ollama library's qwen3 models name no built-in parser and take another route, so this does not describe `ollama run`.",
+      "url": "https://github.com/redd34/canitoolcall/blob/main/docs/DESIGN.md#known-fidelity-limits"
+    },
+    {
+      "id": "ollama-deepseek-v31-route",
+      "engine": "ollama",
+      "engine_versions": [
+        "7af39318"
+      ],
+      "fixtures": [
+        "deepseek/v31-empty-arguments",
+        "deepseek/v31-marker-in-arguments",
+        "deepseek/v31-multi-turn-after-tool-result",
+        "deepseek/v31-nested-json",
+        "deepseek/v31-no-call",
+        "deepseek/v31-numeric-arguments",
+        "deepseek/v31-parallel-two-calls",
+        "deepseek/v31-single-call",
+        "deepseek/v31-text-before-call",
+        "deepseek/v31-truncated-mid-arguments",
+        "deepseek/v31-unicode-emoji",
+        "deepseek/vllm-v31-text-before-call"
+      ],
+      "reason": "The replay uses Ollama's built-in deepseek3 parser. The Ollama library's deepseek-v3.1 models name no built-in parser and take another route, so this does not describe `ollama run`.",
+      "url": "https://github.com/redd34/canitoolcall/blob/main/docs/DESIGN.md#known-fidelity-limits"
+    },
+    {
+      "id": "ollama-devstral-small-2-route",
+      "engine": "ollama",
+      "engine_versions": [
+        "7af39318"
+      ],
+      "models": [
+        "mistralai/Devstral-Small-2-24B-Instruct-2512"
+      ],
+      "reason": "These cases replay Ollama's built-in ministral parser for another model. The Ollama library's devstral-small-2 models name no built-in parser and take another route.",
+      "url": "https://github.com/redd34/canitoolcall/blob/main/docs/DESIGN.md#known-fidelity-limits"
+    },
+    {
+      "id": "mistral-v11-call-id-unverified",
+      "engine": "*",
+      "fixtures": [
+        "mistral/llamacpp-v11-call-id",
+        "mistral/llamacpp-v11-call-id-parallel"
+      ],
+      "reason": "It is unverified that the model writes [CALL_ID] when it generates freely. The form comes from a llama.cpp test, and mistral-common's generation grammar leaves it out.",
+      "url": "https://github.com/redd34/canitoolcall/blob/main/docs/formats/mistral.md"
+    }
+  ]
+}
