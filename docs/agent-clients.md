@@ -154,10 +154,10 @@ The same checks as prompts, for a manual test in a client:
 | Which CanIToolCall tools are available? | Only `list_engines`, `list_families` and `lookup`. |
 | Which family contains `deepseek-ai/DeepSeek-V3.2`? | `deepseek`. |
 | Is my SGLang 0.5.23 represented here? | No. The only SGLang pin is 1.0.0, which cannot establish behavior on 0.5.23. |
-| What is the DeepSeek family coverage on Ollama? | 12 passes and 77 unsupported cases, at pin `7af39318`. |
-| How much direct evidence backs `deepseek-ai/DeepSeek-V3.1` on Ollama? | 12 direct passes. |
-| Did Ollama replay `deepseek-ai/DeepSeek-V3.1-Terminus` directly? | No. All 12 passes are shared evidence from V3.1. |
-| Does the family pass establish V3.2 support on Ollama? | No. V3.2 has 17 unsupported cases and no scored verdict. |
+| What is the DeepSeek family coverage on Ollama? | No verdict at pin `7af39318`: 77 unsupported cases, and 12 disputed passes that are not counted. |
+| How much direct evidence backs `deepseek-ai/DeepSeek-V3.1` on Ollama? | None that counts. All 12 passes are disputed, because the Ollama library's model takes another route. |
+| Did Ollama replay `deepseek-ai/DeepSeek-V3.1-Terminus` directly? | No. Its only results come from V3.1, and they are disputed. |
+| Does the family result establish V3.2 support on Ollama? | No. V3.2 has 17 unsupported cases and no scored verdict. |
 | Show failures for `google/gemma-4-31B-it` on SGLang. | 12 direct failures and a local model page. |
 | Look up `example/no-such-model` on Ollama. | Unknown model error, with no guessed match. |
 | Can this registration run a probe? | No. The tool is absent, and a call by name is rejected. |

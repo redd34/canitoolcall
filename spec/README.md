@@ -232,14 +232,14 @@ Two runs are comparable fixture by fixture when they agree on `fixtures_digest`,
 
 | Field | Meaning |
 |---|---|
-| `schema_version` | `MAJOR.MINOR` string, currently `"1.4"` |
+| `schema_version` | `MAJOR.MINOR` string, currently `"1.5"` |
 | `canitoolcall_version` | version of the tool that built it |
 | `generated_at` | ISO 8601 UTC time of the build (since 1.4) |
 | `families` | family slugs |
 | `family_info` | optional `{slug: {name, models}}` (display name, HF repo ids from `family.json` and the fixtures); present when the corpus was available at build time |
-| `engines` | one entry per column: `name`, `version`, `commit`, `run_started_at`, `run_finished_at`, and since 1.4 `data`, the site-relative path of the published results file |
+| `engines` | one entry per column: `name`, `version`, `commit`, `run_started_at`, `run_finished_at`, and since 1.4 `data`, the site-relative path of the published results file. Since 1.5 `version_date` (`{kind, date}`) says when that engine version came out: its first PyPI upload (`release`) or commit date (`commit`), in UTC. It is absent when we have not recorded it |
 | `freshness` | since 1.4: per engine, how old its evidence is and what the latest nightly attempt did (see below) |
-| `cells` | one per family and engine: `status` (worst over supported cases), `counts` per status, `pass_rate` (strict pass over supported cases, `null` if none), `stress_failures`, per-check `checks`, `unsupported_reasons` (since 1.4, below), `run_at` (ISO 8601 time the run finished; pick an engine's newest version by this, not by the version string, which may be a commit hash), `page` (site-relative cell page), and optional `models`: `{repo: {status, counts, pass_rate, unsupported_reasons?, evidence?, page?}}` over the cases whose fixture lists that repo in its `models` (a fixture listing several models counts for each; published only for a verified selection with complete model metadata) |
+| `cells` | one per family and engine: `status` (worst over supported cases, see [disputed results](#disputed-results-15) for the exception), `counts` per status, `pass_rate` (strict pass over supported cases, `null` if none), `stress_failures`, per-check `checks`, `unsupported_reasons` (since 1.4, below), `run_at` (ISO 8601 time the run finished; pick an engine's newest version by this, not by the version string, which may be a commit hash), `page` (site-relative cell page), and optional `models`: `{repo: {status, counts, pass_rate, unsupported_reasons?, evidence?, page?}}` over the cases whose fixture lists that repo in its `models` (a fixture listing several models counts for each; published only for a verified selection with complete model metadata) |
 
 Versioning rule: adding optional fields is a minor bump; removing or renaming a field, or changing its meaning, is a major bump. Readers must ignore unknown fields and must reject an unknown major version.
 
@@ -279,6 +279,8 @@ The scenario table groups fixtures by expected calls and reasoning, with separat
 | `scope` | `model` means the counts belong to that repository. A `family` fallback gives no verdict on the requested model. |
 | `evidence` | The model's evidence object, or `null` for family results and older rows without an evidence breakdown. |
 | `unsupported_reasons` | Why the scope's unsupported cases were not replayed (see "Unsupported reasons (1.4)"). |
+| `disputed` | What was left out of the scope's `status`, `counts` and `evidence`, and why (see "Disputed results (1.5)"). `null` when nothing is disputed, and for matrices older than 1.5. |
+| `version_date` | When the engine version came out, as `{kind, date}`, or `null` when unknown. |
 | `fixtures_digest_matches` | `true` for a verified run, `false` for a mismatch and `null` when unknown. |
 | `page_scope`, `url` | The destination is a model page when available. Older model rows may still link to a family page. |
 | `report_url` | A GitHub new-issue link for the [result mismatch form](../.github/ISSUE_TEMPLATE/result_mismatch.yml), prefilled with this row's family, model (if named), engine, version and commit, run date, status and scope. The page link is included only when it is on the published site, never for a local or other matrix location. Opening it sends nothing; the person reviews the draft and submits it, or not. |
@@ -312,6 +314,30 @@ In `lookup --json` and the MCP `lookup` tool, each cell has `unsupported_reasons
 
 The nightly workflow does not pass an attempt record yet, so the published matrix has `null` attempt fields and a failed night still publishes nothing ([publishing notes](../docs/PUBLISHING.md#troubleshoot-a-stopped-nightly)). Staleness works without it.
 
+### Disputed results (1.5)
+
+Some replay verdicts may not describe what a user of that engine gets. The harness may have taken another route than the server, or it is unverified that the model writes that input. We keep publishing those results, labelled, and base no headline on them.
+
+A cell or model row with such results has a `disputed` object. It is absent otherwise.
+
+| Field | Meaning |
+|---|---|
+| `counts` | Disputed cases by the status they got (`pass`, `soft_pass`, `fail`). They are **not** in the row's `counts`, `pass_rate`, `checks`, `stress_failures` or `evidence`. Adding them to `counts` gives what the run recorded. |
+| `headline_withheld` | `true` when the disputed cases would change `status`. There is then no verdict: `status` is `unsupported` and `pass_rate` is `null`. |
+| `reasons` | `[{id, count, reason, url}]`, most cases first. A case can have two reasons, so these counts can add up to more than `counts`. |
+
+**Why a headline can be withheld.** Leaving out only the contested failures would turn some rows into a pass. DeepSeek-V3-0324 on llama.cpp passes 4 cases, none of which expects a call, and its 16 disputed cases fail. "Pass" would be as wrong as "fail", so the row gives no verdict. The same holds for a pass that rests on disputed cases.
+
+**Why `status` has no `disputed` value.** Readers of schema 1.0 to 1.4 reject a matrix with an unknown status. For them a withheld row reads as "no verdict", which is true. The site, badges and the `lookup` table say "disputed" or "no verdict". In `lookup --json` and the MCP tool, read `disputed` next to `status`. It is `null` when nothing is disputed.
+
+The list is [`src/canitoolcall/disputed.json`](../src/canitoolcall/disputed.json). Each entry has a `reason`, a `url` with the evidence, and one of these scopes:
+
+- `engine`, `engine_versions` and `fixtures`: those cases on that engine, for every model that uses them.
+- `engine`, `engine_versions` and `models`: only those models' shared cases on that engine. The model that was replayed keeps its result.
+- `engine: "*"` and `fixtures`: those cases on every engine, when the fixture itself is in doubt.
+
+Harness errors and unsupported cases are never disputed, because they claim nothing about a parser. Remove an entry once the cause is fixed or a live test settles it. When an engine's pin moves, a test fails until someone checks whether each of its entries still holds. Results files are never changed, and `compare`, `run` and the pytest plugin ignore the list.
+
 ## `badges/`
 
 `canitoolcall matrix` also writes [shields.io endpoint](https://shields.io/badges/endpoint-badge) JSON next to the site. This layout is a stable public contract (READMEs embed these URLs); changing it needs a changelog entry. The directory is rebuilt on every build, so files for removed engines or families disappear.
@@ -330,6 +356,7 @@ Every JSON file has exactly the fields `schemaVersion` (`1`), `label`, `message`
 - Cell: `label` is `<family> on <engine>`; `message` is `<status> · <P>/<N> strict pass` (P strict passes over N supported cases; `<status>` is `pass`, `soft pass`, `fail` or `error`, the worst over supported cases), or just `unsupported` when N is 0.
 - Engine: `label` is the engine name; `message` is `<P>/<N> families pass` over supported families, or `unsupported`.
 - Model: `label` is `<repository name without org> on <engine>`; `message` is `<status> · <S>/<T> scored · <basis>`, where S counts the row's `pass`, `soft_pass` and `fail` cases, T all of its cases, and `<basis>` is the row's `evidence.basis` (`direct`, `shared` or `mixed`). With S = 0 the basis is omitted (`unsupported · 0/22 scored`). Without a row, `message` is `unverified` when `fixtures_digest_matches` is false and `no model result` otherwise.
+- Disputed cases are in none of these numbers. A badge that left some out ends with ` · <D> disputed` (D counts cases, or families without a verdict on an engine badge). When the headline is withheld, `message` is `no verdict · <D> disputed` and `color` is lightgrey.
 - `color` follows the status (the worst one for an engine): `pass` brightgreen, `soft pass` yellowgreen, `fail` red, `error` orange, `unsupported` lightgrey. A model badge with basis `shared` and status `pass` or `soft pass` is blue, and a model badge without a row is lightgrey.
 - Only the newest version of each engine (latest `run_at`, as in `cells`) has badges; the URL does not contain the version.
 

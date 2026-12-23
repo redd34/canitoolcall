@@ -414,7 +414,8 @@ def test_historical_snapshot_retains_only_family_results(tmp_path: Path) -> None
     render_site(snapshot, out)
     cells = json.loads((out / "matrix.json").read_text(encoding="utf-8"))["cells"]
     assert cells and all(not c["fixtures_digest_matches"] and "models" not in c for c in cells)
-    assert sum(sum(c["counts"].values()) for c in cells) == sum(len(run.cases) for run in load_results(snapshot))
+    shown = sum(sum(c["counts"].values()) + sum(c.get("disputed", {"counts": {}})["counts"].values()) for c in cells)
+    assert shown == sum(len(run.cases) for run in load_results(snapshot))
 
 
 def test_render_without_corpus_and_escapes(tmp_path: Path) -> None:
@@ -536,7 +537,7 @@ def test_matrix_json_validates_against_schema(tmp_path: Path, sample_fixtures_di
     jsonschema.Draft202012Validator.check_schema(schema)
     data = json.loads(_built_matrix_json(tmp_path, sample_fixtures_dir).read_text(encoding="utf-8"))
     jsonschema.validate(data, schema)
-    assert data["schema_version"] == "1.4"
+    assert data["schema_version"] == "1.5"
     assert "qwen3-hermes" in data["family_info"]
 
 

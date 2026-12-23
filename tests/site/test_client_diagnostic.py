@@ -59,12 +59,18 @@ def test_failing_direct_evidence_links_the_model_page(matrix: Path) -> None:
 
 
 def test_passing_shared_evidence_says_it_is_not_this_model(matrix: Path) -> None:
-    found = run(matrix, "deepseek-ai/DeepSeek-V3.1-Terminus", "ollama")
+    found = run(matrix, "mistralai/Devstral-Small-2-24B-Instruct-2512", "llamacpp")
     assert found.outcome == "pass" and found.data["cell"]["evidence"]["basis"] == "shared"
     assert "Shared-format evidence only" in found.text
-    assert "not deepseek-ai/DeepSeek-V3.1-Terminus" in found.text
+    assert "not mistralai/Devstral-Small-2-24B-Instruct-2512" in found.text
     assert "Your engine version is unknown" in found.text and found.data["version_matches"] is None
     link(found)
+
+
+def test_disputed_results_give_no_verdict(matrix: Path) -> None:
+    found = run(matrix, "deepseek-ai/DeepSeek-V3.1-Terminus", "ollama")
+    assert found.outcome == "disputed" and "no verdict" in found.text
+    assert "does not describe `ollama run`" in found.text and "parser passed" not in found.text
 
 
 def test_unsupported_says_no_scored_replay(matrix: Path) -> None:

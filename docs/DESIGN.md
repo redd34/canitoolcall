@@ -133,7 +133,7 @@ The checks, statuses and whitespace policy are defined in the spec: [Checks](../
 
 ## Known fidelity limits
 
-A replay verdict says what the engine's parser does with one known output. Read results with these limits in mind.
+A replay verdict says what the engine's parser does with one known output. Read results with these limits in mind. Results that a limit below puts in doubt are labelled [disputed](../spec/README.md#disputed-results-15) and left out of every headline.
 
 - **No systematic comparison with live engines.** Adapters mirror each server's code path from its pinned source, but no set of offline verdicts has been compared with a running engine and real weights. A replay failure is evidence about the parser, not a measured failure rate.
 - **llama.cpp: the server's grammar is not applied.** When a request has tools, `llama-server` can constrain sampling with a grammar built from the chat template. The harness feeds the fixture's tokens straight to the parser. Some fixtures are therefore outputs that a live server would not let the model produce, and users may see a different symptom, or none. On 2026-12-22 a modified copy of the harness (not in this repository) applied the grammar at the pin. Of the 35 failing cases that raise for DeepSeek-V3-0324 (16), Mistral-Small-3.2 (9) and Mistral-7B-v0.3 (10), 34 contained a token the grammar rejects. On the other, `mistral/vllm-v3-malformed-not-json`, the grammar check itself stopped with an error. Llama 3.3 has no such grammar, so its exceptions are reachable, and so are the failing Qwen3 cases. Other models were not checked.

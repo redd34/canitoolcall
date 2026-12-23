@@ -89,6 +89,7 @@ The [December 17 snapshot](results/2026-12-17/README.md) covers 588 fixtures acr
 - Compare engines only on fixtures both support.
 - The 514 failing cases are not 514 bugs. Some are policy differences, and several can share a root cause. Triage is pending.
 - A family result can hide a model’s result. On Ollama, all 17 DeepSeek-V3.2 cases are unsupported.
+- 114 of these results are [disputed](spec/README.md#disputed-results-15). The table counts them as replayed. The live matrix leaves them out.
 - Ollama and llama.cpp rows have [known limits](https://github.com/redd34/canitoolcall#coverage-limits).
 
 The latest root-cause analysis is the [November 15 triage](results/2026-11-15/triage.jsonl), for [five engines](results/2026-11-15/README.md), with older versions of vLLM, SGLang and transformers.
@@ -139,6 +140,7 @@ A case gets its worst status: `fail` > `error` > `soft pass` > `pass`.
 - **`soft pass`**: only whitespace differs, or streaming [recovers different text](docs/formats/recovery.md) from malformed output but the same calls.
 - **`error`**: our harness failed, not the engine.
 - **`unsupported`**: the case could not be replayed at that pin. The result records [why](spec/README.md#unsupported-reason-codes).
+- **`disputed`**: we doubt that the result describes a real server. It is shown with its reason and [left out of the counts](spec/README.md#disputed-results-15).
 
 The [spec](spec/README.md) has the exact rules.
 
@@ -148,6 +150,7 @@ The [spec](spec/README.md) has the exact rules.
 - **Scope.** A model row covers the fixtures that list that model. A family row, or a “partial match”, gives no verdict on your exact model.
 - **Evidence.** `direct` means this model was replayed. `shared` means another model with the same format was. `mixed` is both. `unscored` means no verdict.
 - **Counts.** One failing case makes the whole row `fail`. Open the result link to see what failed.
+- **Disputed.** `disputed` lists results left out of the counts, and why. If they would change the status, the row has no verdict.
 
 Lookup exits 0 even when the status is `fail`, so scripts must read the JSON. See the [lookup contract](spec/README.md#matrixjson).
 
@@ -199,6 +202,7 @@ Each failure’s page in the matrix has a diff, the parser configuration and a c
 - Offline replay has not been compared systematically with live engines.
 - Ollama results for Qwen3, DeepSeek-V3.1 and Devstral-Small-2 use built-in parsers that the Ollama library models do not select. Those models can behave differently.
 - llama.cpp replay does not apply the server’s tool grammar, so some failing inputs could not occur on a live server.
+- Results that these two limits put in doubt are labelled [disputed](spec/README.md#disputed-results-15).
 - The llama.cpp and Ollama pins date from September 2026.
 - There are no MiniMax M3 fixtures yet ([#4](https://github.com/redd34/canitoolcall/issues/4)).
 - Hosted providers are not in the matrix. You can [probe one](docs/probing-providers.md).

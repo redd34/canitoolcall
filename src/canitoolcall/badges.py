@@ -5,7 +5,8 @@ engine (``badges/<engine>/<family>.json``) and one summary per engine
 (``badges/<engine>.json``), in the format of
 https://shields.io/badges/endpoint-badge (``schemaVersion`` 1, ``label``,
 ``message``, ``color``). Everything comes from the same matrix that feeds
-``matrix.json``; no number is computed here that is not already there.
+``matrix.json``; no number is computed here that is not already there. Disputed
+cases are named as such and never counted.
 
 Each model of those cells also gets ``badges/<engine>/<family>/<model>.json``
 from its ``matrix.json`` row (status, scored cases of all cases, evidence basis)
@@ -47,6 +48,10 @@ def _word(status: Status) -> str:
     return status.value.replace("_", " ")
 
 
+def _message(parts: list[str], disputed: int) -> str:
+    return " · ".join([*parts, *([f"{disputed} disputed"] if disputed else [])])
+
+
 def _safe(part: str) -> str:
     from canitoolcall.matrix import _safe as safe
 
@@ -77,13 +82,16 @@ def cell_badge(cell: Cell) -> dict[str, Any]:
     The headline status is the worst over supported cases; the count is strict passes
     over supported cases, so it cannot be misread as a failure rate.
     """
-    message = _word(cell.status)
-    if cell.supported:
-        message += f" · {cell.counts[Status.PASS.value]}/{cell.supported} strict pass"
+    if cell.withheld:
+        parts = ["no verdict"]
+    else:
+        parts = [_word(cell.status)]
+        if cell.supported:
+            parts.append(f"{cell.counts[Status.PASS.value]}/{cell.supported} strict pass")
     return {
         "schemaVersion": 1,
         "label": f"{cell.family} on {cell.engine}",
-        "message": message,
+        "message": _message(parts, cell.disputed_cases),
         "color": STATUS_COLORS[cell.status.value],
     }
 
@@ -91,14 +99,16 @@ def cell_badge(cell: Cell) -> dict[str, Any]:
 def engine_badge(engine: str, cells: list[Cell]) -> dict[str, Any]:
     """Endpoint JSON summarising an engine's supported families, e.g. ``7/9 families pass``."""
     supported = [c for c in cells if c.status is not Status.UNSUPPORTED]
+    withheld = sum(c.withheld for c in cells)
     if not supported:
-        return {"schemaVersion": 1, "label": engine, "message": "unsupported", "color": STATUS_COLORS["unsupported"]}
+        message = _message(["no verdict"], withheld) if withheld else "unsupported"
+        return {"schemaVersion": 1, "label": engine, "message": message, "color": STATUS_COLORS["unsupported"]}
     passing = sum(1 for c in supported if c.status is Status.PASS)
     worst = worst_status([c.status for c in supported])
     return {
         "schemaVersion": 1,
         "label": engine,
-        "message": f"{passing}/{len(supported)} families pass",
+        "message": _message([f"{passing}/{len(supported)} families pass"], withheld),
         "color": STATUS_COLORS[worst.value],
     }
 
@@ -117,9 +127,13 @@ def model_badge(cell: Mapping[str, Any], model: str) -> dict[str, Any]:
         return {"schemaVersion": 1, "label": label, "message": message, "color": STATUS_COLORS["unsupported"]}
     counts, status, basis = row["counts"], Status(row["status"]), row["evidence"]["basis"]
     scored = sum(counts.get(s, 0) for s in SCORED)
-    message = f"{_word(status)} · {scored}/{sum(counts.values())} scored"
-    if scored:
-        message += f" · {basis}"
+    disputed = row.get("disputed")
+    left_out = sum(disputed["counts"].values()) if disputed else 0
+    if disputed and disputed["headline_withheld"]:
+        parts = ["no verdict"]
+    else:
+        parts = [_word(status), f"{scored}/{sum(counts.values())} scored", *([basis] if scored else [])]
+    message = _message(parts, left_out)
     color = STATUS_COLORS[status.value]
     if basis == "shared" and status in (Status.PASS, Status.SOFT_PASS):
         color = "blue"
