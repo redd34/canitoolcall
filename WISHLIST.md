@@ -74,7 +74,7 @@ Not planned. Open an issue if one of these would help you, and say how.
 
 ## Retired IDs
 
-IDs are never reused. Finished: A01–A05, C04, C05, D01–D05, E01–E09, I01, I06, I07, N01–N07, P01–P06, R01, R03, R04. Merged into other rows: A06 (docs cleanup), C07 and V02 (C03), C08 (C02), D06 (R02), V04 (C13). Dropped: V01, because vLLM deleted the file that PR changes, and I09, because promotion is on hold.
+IDs are never reused. Finished: A01–A05, C04, C05, D01–D05, E01–E09, I01, I06, I07, N01–N07, P01–P06, Q01, R01, R03, R04. Merged into other rows: A06 (docs cleanup), C07 and V02 (C03), C08 (C02), D06 (R02), V04 (C13). Dropped: V01, because vLLM deleted the file that PR changes, and I09, because promotion is on hold.
 
 ## Other ways to help
 

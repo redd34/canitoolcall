@@ -9,7 +9,8 @@ All notable changes to this project are documented here. The format follows
 ## [0.5.0] - 2026-12-23
 
 Two new commands: `canitoolcall replay` says whether the parser or the model broke a captured tool call, and
-`canitoolcall compare` shows what an engine upgrade changes. Also a seventh engine, vLLM's Rust frontend. Release notes:
+`canitoolcall compare` shows what an engine upgrade changes. Results we doubt are labelled `disputed` and no longer
+count. Also a seventh engine, vLLM's Rust frontend. Release notes:
 [`docs/release-notes/v0.5.0.md`](docs/release-notes/v0.5.0.md).
 
 ### Added
