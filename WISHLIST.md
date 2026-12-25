@@ -9,7 +9,7 @@ Updated 2026-12-22. The [roadmap](docs/ROADMAP.md) explains the order. This file
 3. Hand over what **Done when** asks for, with exact versions, supported and unsupported counts, what you did not check, and any AI assistance.
 4. Remove the row in the PR that finishes it. If you are blocked, write down the missing input. Never change an expected parse to get a pass.
 
-**P0** blocks the next release. **P1** is planned: rows under "Now" first, then "Next". **P2** is useful and unplanned. **S** is hours, **M** about a day, **L** several days.
+**P0** blocks the next release, except that Q02 blocks 0.6.0 and not 0.5.0. **P1** is planned: rows under "Now" first, then "Next". **P2** is useful and unplanned. **S** is hours, **M** about a day, **L** several days.
 
 Good places to start without an engine setup: **E11**, or **P08** apart from its two live runs. With one: **C15**.
 

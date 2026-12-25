@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.5.0] - 2026-12-23
+## [0.5.0] - 2026-12-25
 
 Two new commands: `canitoolcall replay` says whether the parser or the model broke a captured tool call, and
 `canitoolcall compare` shows what an engine upgrade changes. Results we doubt are labelled `disputed` and no longer
