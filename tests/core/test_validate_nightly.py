@@ -69,6 +69,16 @@ def test_cannot_waive_required_or_unknown_engine(reports: Path, engine: str) -> 
         validate_nightly.validate_nightly(reports, [engine])
 
 
+def test_committed_snapshot_may_predate_an_engine(reports: Path, tmp_path: Path) -> None:
+    (reports / "vllm_rust.json").unlink()
+    args = ["--results", str(reports), "--predates", "vllm_rust"]
+    assert validate_nightly.main(args) == 0
+    (reports / "ollama.json").unlink()
+    assert validate_nightly.main(args) == 1  # every other engine is still required
+    with pytest.raises(SystemExit):
+        validate_nightly.main([*args, "--attempt-out", str(tmp_path / "attempt.json")])
+
+
 def test_missing_required_engine(reports: Path) -> None:
     (reports / "ollama.json").unlink()
     with pytest.raises(ValueError, match=r"missing report.*ollama"):

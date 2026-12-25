@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25
+
+Two new commands: `canitoolcall replay` says whether the parser or the model broke a captured tool call, and
+`canitoolcall compare` shows what an engine upgrade changes. Results we doubt are labelled `disputed` and no longer
+count. Also a seventh engine, vLLM's Rust frontend. Release notes:
+[`docs/release-notes/v0.5.0.md`](docs/release-notes/v0.5.0.md).
+
 ### Added
 
 - Results we doubt are now labelled `disputed`, with a reason and a link, and no longer count. They stay visible on the site, but no status, count or rate includes them. The [list](src/canitoolcall/disputed.json) covers 44 llama.cpp failures that a live server's tool grammar may prevent (DeepSeek-V3-0324, DeepSeek-V3.1, Mistral-Small-3.2, Mistral-7B-v0.3), all 66 Ollama results for Qwen3 and DeepSeek-V3.1, the shared Devstral-Small-2 results on Ollama, and two Mistral `[CALL_ID]` fixtures on every engine. When disputed results would change a row's status, the row gives no verdict, so leaving out contested failures never creates a pass. `matrix.json` schema 1.5 adds `disputed` to cells and model rows. A row without a verdict has `disputed.headline_withheld: true`, `status: unsupported` and `pass_rate: null`, which older readers take as "no verdict". The site, `lookup`, the MCP tool and mismatch reports show the label. Badge messages end with ` · <D> disputed`, or read `no verdict · <D> disputed`. Files from `run` are unchanged. See [disputed results](spec/README.md#disputed-results-15).
