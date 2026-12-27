@@ -29,8 +29,8 @@ At most two changes that alter published verdicts are open at once, because each
 
 | Weeks | Outcome | Items |
 |---|---|---|
-| 1–2 | **Stop being wrong.** Disputed results are labelled everywhere. A status cannot change unnoticed. Open contributor and upstream work is answered, and finished issues are closed. | Q01 (done), Q02, V03, C12 |
-| 2–4 | **Be current.** SGLang 1.0.1 comes first, by week 3. Then an Ollama release tag, with models replayed on the route the library selects. Known gaps in the checks are closed. | C13, C01, C02, Q05 |
+| 1–2 | **Stop being wrong.** Disputed results are labelled everywhere. A status cannot change unnoticed. Open contributor and upstream work is answered, and finished issues are closed. | Q01 (done), Q02 (done), V03, C12 |
+| 2–4 | **Be current.** SGLang 1.0.1 comes first, by week 3. Then an Ollama release tag, with models replayed on the route the library selects. Known gaps in the checks are closed. | C13 (done), C01, C02, Q05 |
 | 1–6 | **Check against reality.** A first live test on the disputed Mistral cases, then a published comparison of the same tokens, live and offline. | Q03, Q04 |
 | 4–8 | **Get used.** About ten finding pages that can be linked from an upstream issue, one test file offered to one engine, and Qwen4. | E12, I02, C14 |
 
@@ -43,7 +43,7 @@ Q06, C15, I08 and I11 fit in between. Rows under "Next" in the backlog come afte
 - **Frozen:** new features for the probe, the MCP server, the GitHub Action, badges and the site layout. Wrong results in them still get fixed.
 - **Waiting for a reason:** hosted MCP, editor plugins, a provider matrix, engine main-branch columns, regression-only CI, and more model families after Qwen4.
 - **llama.cpp harness port:** its chat code was refactored again on 2026-12-21. The column is labelled until the port is worth doing. The live Mistral test (Q03) does not need it.
-- **Triage of the December snapshot:** vLLM has moved since, and SGLang and Ollama are about to. We triage a fresh snapshot, starting with the failures we publish or report.
+- **Triage of the December snapshot:** vLLM and SGLang have moved since, and Ollama is about to. We triage a fresh snapshot, starting with the failures we publish or report.
 - **Promotion:** nothing beyond answering people who already have the problem.
 
 ## How we will decide

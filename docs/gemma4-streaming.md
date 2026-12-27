@@ -2,7 +2,7 @@
 
 For [`gemma4/parallel-three-calls`](https://github.com/redd34/canitoolcall/blob/8ed1daf49eaec1e1c4510fda0f6f0e2a9b382a82/fixtures/gemma4/parallel.jsonl#L2), the non-streaming parser returned three weather calls in order. All eight streaming strategies reconstructed **one call** with an unknown function name and invalid JSON arguments.
 
-The committed [December 17, 2026 snapshot](../results/2026-12-17/README.md) records this case ([CI run 50025822345](https://github.com/redd34/canitoolcall/actions/runs/50025822345), Linux x86_64). A replay on macOS arm64 gave the same parser configuration, output and checks. Both used SGLang 1.0.0 with the `gemma4` tool and reasoning parsers, thinking disabled, `tool_choice=auto` and `skip_special_tokens=false`. SGLang 1.0.1 (PyPI, 2026-12-19) passes this case in a local macOS replay that needed a small adapter change. No official run covers it yet.
+The committed [December 17, 2026 snapshot](../results/2026-12-17/README.md) records this case ([CI run 50025822345](https://github.com/redd34/canitoolcall/actions/runs/50025822345), Linux x86_64). A replay on macOS arm64 gave the same parser configuration, output and checks. Both used SGLang 1.0.0 with the `gemma4` tool and reasoning parsers, thinking disabled, `tool_choice=auto` and `skip_special_tokens=false`. **SGLang 1.0.1 (PyPI, 2026-12-19) fixes this case** ([#51592](https://github.com/sgl-project/sglang/pull/51592)): its Gemma 4 detector sends the position of the call instead. All eight streaming strategies then return the three calls. If you see this symptom, upgrade.
 
 This is an offline replay of one fixed input. It does not show what a model would generate or what a live server would send. For other symptoms, start at [troubleshooting](troubleshooting.md).
 
@@ -57,7 +57,7 @@ uv run --offline --frozen canitoolcall run --engine sglang \
   --observed all --out results/gemma4-parallel
 ```
 
-Expect exit code `1` with one failed case and zero errors. Then print the calls from the saved report.
+That revision pins SGLang 1.0.0, so expect exit code `1` with one failed case and zero errors. The current checkout pins 1.0.1, where the case passes. Then print the calls from the saved report.
 
 ```sh
 uv run --offline --frozen python - <<'PYTHON'

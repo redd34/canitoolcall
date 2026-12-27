@@ -2,9 +2,9 @@
 
 The parser bugs this project reported to inference engines, and the findings we have not reported yet. Check this page before you file anything.
 
-**Last checked: 2026-12-22.** An issue marked "closed by the inactivity bot" was closed automatically. GitHub shows it as completed, but that says nothing about a fix.
+**Last checked: 2026-12-22, and the SGLang threads on 2026-12-27.** An issue marked "closed by the inactivity bot" was closed automatically. GitHub shows it as completed, but that says nothing about a fix.
 
-"Our result" is the listed fixture's status in our newest published run (2026-12-21): vLLM 0.35.0, SGLang 1.0.0 and Ollama `7af39318`. "Open" and "closed" are the state on GitHub. The two can disagree.
+"Our result" is the listed fixture's status on vLLM 0.35.0 and Ollama `7af39318` in the published run of 2026-12-21, and on SGLang 1.0.1 in a local replay on 2026-12-27. "Open" and "closed" are the state on GitHub. The two can disagree.
 
 ## Reported
 
@@ -25,16 +25,14 @@ On 2026-09-26 we opened 7 issues and added a repro or a fix check to 12 existing
 
 | Thread | Finding | Fixture | Our result | State | Checked |
 |---|---|---|---|---|---|
-| [sglang#41315](https://github.com/sgl-project/sglang/issues/41315) (ours) | gpt-oss: calls are missed when they come first, lack `<\|constrain\|>json`, or name the recipient in the role header | [`gpt-oss/harmony-test-channel-first-constrain-adjacent`](../fixtures/gpt-oss/imported.jsonl) | fail | Closed by the inactivity bot. Fix [#44780](https://github.com/sgl-project/sglang/pull/44780) is open | 2026-12-22 |
-| [sglang#41316](https://github.com/sgl-project/sglang/issues/41316) (ours) | Gemma 4: `null` and exponent numbers become strings | [`gemma4/numeric-arguments`](../fixtures/gemma4/edge.jsonl) | fail | Fixed in 1.0.1 by [#48034](https://github.com/sgl-project/sglang/pull/48034). The issue had been closed by the inactivity bot | 2026-12-22 |
-| [sglang#41317](https://github.com/sgl-project/sglang/issues/41317) (ours) | DeepSeek V3.2/V4: whitespace is stripped from string values | [`deepseek/v32-unescaped-string-value`](../fixtures/deepseek/v32.jsonl) | fail | Fixed in 1.0.1 by [#53065](https://github.com/sgl-project/sglang/pull/53065). The issue had been closed by the inactivity bot | 2026-12-22 |
-| [sglang#31915](https://github.com/sgl-project/sglang/issues/31915) | Several detectors lose data at chunk boundaries | [`deepseek/v3-text-before-call`](../fixtures/deepseek/v3.jsonl) | fail | Closed by the inactivity bot. 1.0.0 fixes most cases ([#50615](https://github.com/sgl-project/sglang/pull/50615)). The rest is [below](#sglang-1) | 2026-12-22 |
-| [sglang#35083](https://github.com/sgl-project/sglang/issues/35083) | GLM-4.5: non-streaming reasoning keeps a literal `<think>` | [`glm/glm45-single-call`](../fixtures/glm/glm45-render.jsonl) | fail | Closed by the inactivity bot, not fixed in 1.0.0. Fixes [#52110](https://github.com/sgl-project/sglang/pull/52110) and [#60116](https://github.com/sgl-project/sglang/pull/60116) are open | 2026-12-22 |
-| [sglang#35562](https://github.com/sgl-project/sglang/issues/35562) | Llama 3: a leading JSON object is deleted from the answer | [`llama/l3-bug-leading-json-object-in-content`](../fixtures/llama/imported.jsonl) | fail | Closed by the inactivity bot, not fixed in 1.0.0. Fix [#35608](https://github.com/sgl-project/sglang/pull/35608) (non-streaming only) is open | 2026-12-22 |
+| [sglang#41315](https://github.com/sgl-project/sglang/issues/41315) (ours) | gpt-oss: calls are missed when they come first, lack `<\|constrain\|>json`, or name the recipient in the role header | [`gpt-oss/harmony-test-channel-first-constrain-adjacent`](../fixtures/gpt-oss/imported.jsonl) | fail | Closed by the inactivity bot. Fix [#44780](https://github.com/sgl-project/sglang/pull/44780) is open | 2026-12-27 |
+| [sglang#41316](https://github.com/sgl-project/sglang/issues/41316) (ours) | Gemma 4: `null` and exponent numbers become strings | [`gemma4/numeric-arguments`](../fixtures/gemma4/edge.jsonl) | pass | Fixed in 1.0.1 by [#48034](https://github.com/sgl-project/sglang/pull/48034). The issue had been closed by the inactivity bot | 2026-12-27 |
+| [sglang#41317](https://github.com/sgl-project/sglang/issues/41317) (ours) | DeepSeek V3.2/V4: whitespace is stripped from string values | [`deepseek/v32-unescaped-string-value`](../fixtures/deepseek/v32.jsonl) | pass | Fixed in 1.0.1 by [#53065](https://github.com/sgl-project/sglang/pull/53065). The issue had been closed by the inactivity bot | 2026-12-27 |
+| [sglang#31915](https://github.com/sgl-project/sglang/issues/31915) | Several detectors lose data at chunk boundaries | [`deepseek/v3-text-before-call`](../fixtures/deepseek/v3.jsonl) | fail | Closed by the inactivity bot. 1.0.0 fixes most cases ([#50615](https://github.com/sgl-project/sglang/pull/50615)). The rest is [below](#sglang-1) | 2026-12-27 |
+| [sglang#35083](https://github.com/sgl-project/sglang/issues/35083) | GLM-4.5: non-streaming reasoning keeps a literal `<think>` | [`glm/glm45-single-call`](../fixtures/glm/glm45-render.jsonl) | fail | Closed by the inactivity bot, not fixed in 1.0.1. Fixes [#52110](https://github.com/sgl-project/sglang/pull/52110) and [#60116](https://github.com/sgl-project/sglang/pull/60116) are open | 2026-12-27 |
+| [sglang#35562](https://github.com/sgl-project/sglang/issues/35562) | Llama 3: a leading JSON object is deleted from the answer | [`llama/l3-bug-leading-json-object-in-content`](../fixtures/llama/imported.jsonl) | fail | Closed by the inactivity bot, not fixed in 1.0.1. Fix [#35608](https://github.com/sgl-project/sglang/pull/35608) (non-streaming only) was closed unmerged | 2026-12-27 |
 
-SGLang 1.0.1 is not in our published results yet, because the pin is still 1.0.0. On 2026-12-22 a local macOS replay on 1.0.1 passed the fixtures of the two fixed threads. The other four fixtures above still failed. The replay also passed [`gemma4/parallel-three-calls`](gemma4-streaming.md), which [someone else reported](#threads-we-have-not-posted-in).
-
-That replay used 1.0.1 pins and one added line in [the adapter](../src/canitoolcall/adapters/sglang.py), which sets `_uses_mistral_common_tokenizer` on the `OpenAIServingChat` object. Neither change is in this repository.
+SGLang 1.0.1 fixes both threads marked "Fixed" above. It also fixes [`gemma4/parallel-three-calls`](gemma4-streaming.md), which [someone else reported](#threads-we-have-not-posted-in). The other four fixtures above still fail.
 
 The pull requests that fixed our two issues name them, but neither mentions this project, so we claim no credit.
 
@@ -63,7 +61,7 @@ Other people reported these. We have a matching fixture and have added nothing t
 | [vllm#57353](https://github.com/vllm-project/vllm/issues/57353) | [`kimi/k3-bug-truncated-reasoning-recorded`](../fixtures/kimi/imported.jsonl) | pass | Open |
 | [vllm#57688](https://github.com/vllm-project/vllm/issues/57688) | [`kimi/k3-bug-response-only-completion`](../fixtures/kimi/imported.jsonl) | fail | Open |
 | [vllm#57699](https://github.com/vllm-project/vllm/issues/57699) | [`qwen3-xml/bug-missing-close-parameter-before-function`](../fixtures/qwen3-xml/imported.jsonl) | fail | Open |
-| [sglang#25073](https://github.com/sgl-project/sglang/issues/25073) | [`gemma4/parallel-three-calls`](../fixtures/gemma4/parallel.jsonl) | fail | Closed by the inactivity bot. Fixed in 1.0.1 by [#51592](https://github.com/sgl-project/sglang/pull/51592) |
+| [sglang#25073](https://github.com/sgl-project/sglang/issues/25073) | [`gemma4/parallel-three-calls`](../fixtures/gemma4/parallel.jsonl) | pass | Closed by the inactivity bot. Fixed in 1.0.1 by [#51592](https://github.com/sgl-project/sglang/pull/51592) |
 | [sglang#40739](https://github.com/sgl-project/sglang/issues/40739) | [`qwen3-xml/bug-coder-text-after-call`](../fixtures/qwen3-xml/imported.jsonl) | fail | Closed by the inactivity bot |
 | [ollama#18530](https://github.com/ollama/ollama/issues/18530) | [`qwen3-xml/bug-coder-missing-tool-call-opener`](../fixtures/qwen3-xml/imported.jsonl) | fail | Open |
 
@@ -93,7 +91,7 @@ Every fixture below still fails in our newest published run.
 
 | Finding | Fixture | Before filing | Draft |
 |---|---|---|---|
-| Text before a call is lost when both arrive in one delta (10 fixtures on 1.0.0) | [`deepseek/v3-text-before-call`](../fixtures/deepseek/v3.jsonl) | Belongs to [sglang#31915](https://github.com/sgl-project/sglang/issues/31915). Check whether open PR [#46389](https://github.com/sgl-project/sglang/pull/46389) covers it | S1, remainder |
+| Text before a call is lost when both arrive in one delta (10 fixtures on 1.0.0, all still failing on 1.0.1) | [`deepseek/v3-text-before-call`](../fixtures/deepseek/v3.jsonl) | Belongs to [sglang#31915](https://github.com/sgl-project/sglang/issues/31915). Check whether open PR [#46389](https://github.com/sgl-project/sglang/pull/46389) covers it | S1, remainder |
 | gpt-oss: commentary text without a recipient is dropped | [`gpt-oss/llamacpp-commentary-content-only`](../fixtures/gpt-oss/imported.jsonl) | [sglang#41315](https://github.com/sgl-project/sglang/issues/41315) does not mention it. Try open PR [#44780](https://github.com/sgl-project/sglang/pull/44780) first | S3, remainder |
 | Marker text inside an argument breaks streaming | [`qwen3-hermes/marker-in-arguments`](../fixtures/qwen3-hermes/edge.jsonl) | Affects several detectors. Split JSON formats, which are unambiguous, from XML-style ones. Open PR [#54175](https://github.com/sgl-project/sglang/pull/54175) changes only the Hermes detector | S6 |
 | Kimi K3: a call cut by `max_tokens` streams unfinished arguments (new in 1.0.0) | [`kimi/k3-truncated-inside-argument`](../fixtures/kimi/truncated.jsonl) | Looks intended upstream. First decide how our truncation policy treats streamed partial calls | S7 |

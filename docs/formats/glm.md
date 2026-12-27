@@ -106,7 +106,7 @@ The EOS list is `<|endoftext|>`, `<|user|>` and `<|observation|>`. After tool ca
 | Engine | Tool parser | Reasoning parser |
 |---|---|---|
 | vLLM v0.35.0 | `glm45` and `glm47` **both** map to `Glm47MoeModelToolParser` (grammar `vllm/parser/glm47_moe.py`). It allows `\s*` between `</arg_key>` and `<arg_value>` and strips keys, but keeps values verbatim (a regex up to v0.34.0; v0.35.0 finds arguments with a linear-time scan, vllm#69637; no `glm` fixture changed status or output in the 2026-12-21 replay). `supports_required_and_named = False`. | `glm45` / `glm47` (`Glm47MoeParserReasoningAdapter`) |
-| SGLang v1.0.0 | `glm` → `Glm4MoeDetector` (4.5/4.6; the tool-call parser name `glm45` was removed in v1.0.0, the reasoning parser keeps it); `glm47` → `Glm47MoeDetector` (4.7/5.x) | `glm45` |
+| SGLang v1.0.1 | `glm` → `Glm4MoeDetector` (4.5/4.6; the tool-call parser name `glm45` was removed in v1.0.0, the reasoning parser keeps it); `glm47` → `Glm47MoeDetector` (4.7/5.x) | `glm45` |
 | llama.cpp v0.5.0 | PEG, from template. Test templates: `GLM-4.6.jinja`, `GLM-4.7-Flash.jinja` | same |
 | Ollama v0.34.4 | `glm-4.7` (also `glm46.go`) | built in |
 

@@ -58,7 +58,7 @@
       "label": "SGLang",
       "version": "1.0.0",
       "commit": null,
-      "matches_pin": true,
+      "matches_pin": false,
       "python": "3.12.16",
       "platform": "linux-x86_64",
       "finished_at": "2026-12-17T09:59:02Z",
@@ -142,7 +142,7 @@
   "pins": {
     "vllm": "0.35.0",
     "vllm_rust": "0.35.0",
-    "sglang": "1.0.0",
+    "sglang": "1.0.1",
     "llamacpp": "a25c9865fe03c954c93fd755b5d79ae86ba99750",
     "ollama": "7af393188defd52d370464de0d2064649cab9b41",
     "transformers": "5.27.1",
