@@ -31,7 +31,7 @@ Use these while you work. Run the full command above before you open the PR. The
 | Area | Focused check | What to show beyond unit tests |
 |---|---|---|
 | Site, lookup, docs (E, D) | `uv run pytest -q tests/site tests/core/test_cli.py tests/core/test_doc_links.py` and `uv run python scripts/coverage_facts.py --check` | Build a site with `uv run canitoolcall matrix --results results/2026-12-17 --out site/_build` and follow its model and family links. Also try an older snapshot, whose fixtures no longer match. |
-| Checks, runner, nightly, PR verification (Q, N, V) | `uv run pytest -q tests/core/test_runner.py tests/core/test_replay_report.py tests/core/test_validate_nightly.py tests/test_verify_upstream_pr.py tests/core/test_compiled*.py` | Simulate missing or corrupt reports offline. For a verified PR, give [what the verifier page asks for](docs/compiled-verification.md#read-the-result). |
+| Checks, runner, nightly, PR verification (Q, N, V) | `uv run pytest -q tests/core/test_runner.py tests/core/test_replay_report.py tests/core/test_validate_nightly.py tests/test_verify_upstream_pr.py tests/core/test_compiled*.py` | Simulate missing or corrupt reports offline. If a check changes published results, [acknowledge them](#when-a-change-alters-published-results). For a verified PR, give [what the verifier page asks for](docs/compiled-verification.md#read-the-result). |
 | Probe, MCP, pytest plugin, Action (P, A, I) | `uv run pytest -q tests/probe` | Start the client cleanly and run a lookup against a local matrix. Use mock servers for protocol and redaction tests. |
 | Adapters, fixtures (C) | `uv run canitoolcall validate` and `uv run pytest -q tests/adapters tests/core/test_fixture_generators.py` | Build the engine env and replay offline. Count executed engine tests separately from skips. List changed fixture IDs with their causes. |
 | Release, snapshots (R) | `uv run pytest -q tests/core/test_results_snapshot.py` and `uv run python scripts/check_release.py` | Follow [publishing](docs/PUBLISHING.md). |
@@ -134,6 +134,10 @@ An adapter counts only if it runs **the engine's own parser code at a pinned ver
    - `@pytest.mark.engine("<engine>")` tests that replay at least one fixture per supported family through the real worker
 
    Run them offline with `HF_HUB_OFFLINE=1 uv run pytest -q --engine <engine>`. The nightly runs the same tests, and the step fails if none of them executed. For now only a transformers failure blocks publication.
+
+### When a change alters published results
+
+If you change an adapter, a check or a fixture and an engine's results change at the same pin, the nightly refuses to publish them until they are acknowledged. Add the acknowledgement in the same PR: [Unexplained status changes](docs/PUBLISHING.md#unexplained-status-changes) shows how to print the entries and where they go. A new engine pin needs none.
 
 ## Reporting a parser bug upstream
 

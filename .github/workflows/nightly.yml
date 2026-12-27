@@ -11,6 +11,11 @@ on:
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
+    inputs:
+      skip_comparison:
+        description: "Publish WITHOUT comparing with the live site. Only when it has no usable results (docs/PUBLISHING.md)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -154,6 +159,13 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      # Why status changes are not checked tonight; empty means they are. A fork has its
+      # own site or none, so comparing it with this project's site would be wrong. If the
+      # project moves, update this name and the site URLs below, or no night is compared.
+      NOT_COMPARED: >-
+        ${{ github.repository != 'redd34/canitoolcall' && 'this repository is not redd34/canitoolcall' ||
+            inputs.skip_comparison && 'a maintainer started this run with skip_comparison' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -166,21 +178,36 @@ jobs:
           pattern: results-*
           path: nightly-results
           merge-multiple: true
-      - name: Require complete reports and successful engine jobs
+      # Fails closed: without verified published results nothing is validated or
+      # published, and the previous site stays. docs/PUBLISHING.md says how to recover.
+      - name: Fetch the published results to compare with
+        id: baseline
+        if: env.NOT_COMPARED == ''
+        shell: bash
+        run: |
+          uv run python scripts/carry_forward.py --site https://redd34.github.io/canitoolcall/ --out published-results 2>&1 |
+            tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Require complete reports, explained status changes and successful engine jobs
         id: validate
         env:
           ENGINE_JOBS: ${{ needs.run.result }}
         shell: bash
         run: |
-          skip=()
+          args=(--results nightly-results)
           if [ -f nightly-results/mlx_lm.setup-exit ]; then
             if [ "$(cat nightly-results/mlx_lm.setup-exit)" != 3 ]; then
               echo "::error::invalid mlx_lm platform skip"
               exit 1
             fi
-            skip=(--skip mlx_lm)
+            args+=(--skip mlx_lm)
           fi
-          uv run python scripts/validate_nightly.py --results nightly-results "${skip[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ -z "$NOT_COMPARED" ]; then
+            args+=(--previous published-results)
+          else
+            echo "**Status changes are not checked: $NOT_COMPARED.**" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          # Problems go to stderr; pipefail (shell: bash) keeps the validator's exit code.
+          uv run python scripts/validate_nightly.py "${args[@]}" 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
           if [ "$ENGINE_JOBS" != success ]; then
             echo "::error::engine jobs did not succeed ($ENGINE_JOBS)"
             exit 1
@@ -200,13 +227,17 @@ jobs:
         env:
           STAGE: >-
             ${{ steps.download.outcome == 'failure' && 'artifact download' ||
+                steps.baseline.outcome == 'failure' && 'published results download (status changes could not be checked)' ||
                 needs.run.result != 'success' && 'engine jobs' ||
-                steps.validate.outcome == 'failure' && 'report validation' ||
+                steps.validate.outcome == 'failure' && 'report validation or the status change check' ||
                 steps.upload.outcome == 'failure' && 'Pages artifact upload' ||
                 steps.build.outcome != 'skipped' && 'site build' || 'site setup' }}
         run: |
-          echo "**Publication stopped during $STAGE.** Previous site, badges and timestamps are unchanged." >> "$GITHUB_STEP_SUMMARY"
-          echo "Inspect the job logs and available engine artifacts for this run." >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "**Publication stopped during $STAGE.** Previous site, badges and timestamps are unchanged."
+            echo "Inspect the job logs and available engine artifacts for this run."
+            echo "Next steps: 'Troubleshoot a stopped nightly' and 'Unexplained status changes' in docs/PUBLISHING.md."
+          } >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
     name: deploy to GitHub Pages
