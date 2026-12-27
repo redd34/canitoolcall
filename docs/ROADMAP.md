@@ -43,7 +43,7 @@ Q06, C15, I08 and I11 fit in between. Rows under "Next" in the backlog come afte
 - **Frozen:** new features for the probe, the MCP server, the GitHub Action, badges and the site layout. Wrong results in them still get fixed.
 - **Waiting for a reason:** hosted MCP, editor plugins, a provider matrix, engine main-branch columns, regression-only CI, and more model families after Qwen4.
 - **llama.cpp harness port:** its chat code was refactored again on 2026-12-21. The column is labelled until the port is worth doing. The live Mistral test (Q03) does not need it.
-- **Triage of the December snapshot:** vLLM has moved since, and SGLang and Ollama are about to. We triage a fresh snapshot, starting with the failures we publish or report.
+- **Triage of the December snapshot:** vLLM and SGLang have moved since, and Ollama is about to. We triage a fresh snapshot, starting with the failures we publish or report.
 - **Promotion:** nothing beyond answering people who already have the problem.
 
 ## How we will decide

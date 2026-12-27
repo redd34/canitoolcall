@@ -92,18 +92,18 @@ Exit code 2 means the capture could not be replayed. `--json` prints the full re
 
 ## How far to trust it
 
-There is no expected answer to compare with, so it can miss problems. We ran every fixture it can replay through it without showing it the expected parse. These are the well-formed ones that were not cut off (2026-12-22, macOS arm64). `scripts/replay_calibration.py` reproduces the counts:
+There is no expected answer to compare with, so it can miss problems. We ran every fixture it can replay through it without showing it the expected parse. These are the well-formed ones that were not cut off (vLLM on 2026-12-22, SGLang on 2026-12-27, macOS arm64). `scripts/replay_calibration.py` reproduces the counts:
 
-| | vLLM 0.35.0 | SGLang 1.0.0 |
+| | vLLM 0.35.0 | SGLang 1.0.1 |
 |---|---:|---:|
-| **Correct parses** | 409 | 351 |
-| no problem found | 399 | 342 |
+| **Correct parses** | 409 | 360 |
+| no problem found | 399 | 351 |
 | can't tell | 10 | 9 |
 | blamed on the parser or the model | 0 | 0 |
-| **Wrong parses** | 66 | 100 |
-| the parser | 45 | 83 |
-| can't tell | 9 | 14 |
-| no problem found | 12 | 3 |
+| **Wrong parses** | 66 | 91 |
+| the parser | 45 | 79 |
+| can't tell | 9 | 11 |
+| no problem found | 12 | 1 |
 
 - **"No problem found" does not prove the values are right.** Both modes can agree on the same wrong value. Read the call next to the raw text.
 - **Broken JSON is only checked in formats that write arguments as JSON:** Hermes-style Qwen3, Kimi K2, DeepSeek V3 and V3.1, Mistral, Llama 3 after `<|python_tag|>`, and gpt-oss.

@@ -95,7 +95,7 @@ Every adapter must follow these ten rules. Each one exists because an adapter ga
 3. **Serving-layer entry points:**
    - **vLLM:** `ParserManager.get_parser(...)` gives the parser class. Non-streaming: `p.parse(text, request, enable_auto_tools=True, model_output_token_ids=ids)`. Streaming: `p.parse_delta(delta_text, delta_ids, request, prompt_token_ids=prompt_ids, finished=…)`. **`prompt_token_ids` is required**; without it `reasoning_ended` is never set and calls come out as content.
    - **vLLM Rust:** `POST /v1/chat/completions` on a real `vllm-rs serve` process, with and without `stream`.
-   - **SGLang:** run `ReasoningParser` first, then `FunctionCallParser` on the normal text, and call `parse_stream_end` at finish.
+   - **SGLang:** run `ReasoningParser` first, then `FunctionCallParser` on the normal text. At finish, call `parse_stream_end` on the reasoning parser, and `parse_stream_segments` with `finished=True` and the finish reason on the tool parser.
    - **llama.cpp:** re-parse the accumulated text with `is_partial=true` after each chunk, then `compute_diffs`, exactly like `llama-server`.
    - **Ollama:** `ParserForName`, `Init` once, then `Add(chunk, done)`, as `server/routes.go` does.
    - **mlx-lm:** run the real `APIHandler.do_POST` for `/v1/chat/completions`, so `handle_completion` (its `TextStateMachine` and `ToolCallFormatter`) runs unmodified. Only the token source is replaced: a stand-in generator calls the real `ResponseGenerator._tokenize` (prompt and initial `reasoning`/`normal` state) and `_make_state_machine`, then yields one `Response` per id group. `stream: false` runs the same per-token loop. The parser is whatever `mlx_lm.utils.load_tokenizer` selects for the repo.
