@@ -26,7 +26,7 @@ SGLang 1.0.0 used `gpt-oss` for both tool and reasoning parsing, the `openai/gpt
 
 `expected_match` failed in both modes. Only the non-streaming result failed `no_leakage`. The `stream_equals_nonstream` failure points to the content difference, even though both modes lost the same call.
 
-The committed [December 17, 2026 snapshot](../results/2026-12-17/README.md) records this case ([CI run 50025822345](https://github.com/redd34/canitoolcall/actions/runs/50025822345), Linux x86_64). An offline replay on macOS arm64 gave the same parser configuration, output and checks. This covers one rendered input with the 20B configuration. It does not show the 120B model's behavior, or how often a live server receives this header.
+The committed [December 17, 2026 snapshot](../results/2026-12-17/README.md) records this case ([CI run 50025822345](https://github.com/redd34/canitoolcall/actions/runs/50025822345), Linux x86_64). An offline replay on macOS arm64 gave the same parser configuration, output and checks. SGLang 1.0.1 gave the same output on 2026-12-27. This covers one rendered input with the 20B configuration. It does not show the 120B model's behavior, or how often a live server receives this header.
 
 ## Reproduce the case
 

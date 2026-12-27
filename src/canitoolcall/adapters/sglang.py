@@ -1,11 +1,11 @@
 """SGLang adapter: replays fixtures through SGLang's real serving-layer code.
 
 Runs inside ``.venvs/sglang`` (built by ``scripts/engines/sglang.sh``: the
-SGLang 1.0.0 cp312 manylinux wheel unzipped under ``.engines/sglang/`` and
+SGLang 1.0.1 cp312 manylinux wheel unzipped under ``.engines/sglang/`` and
 added through a ``.pth`` file). This module imports only the standard library
 at module level; every SGLang import happens inside methods.
 
-What runs is SGLang's own code, pinned to 1.0.0, in the order the OpenAI
+What runs is SGLang's own code, pinned to 1.0.1, in the order the OpenAI
 server runs it for ``/v1/chat/completions``:
 
 1. **Detokenization.** Token-id groups become text with
@@ -27,10 +27,13 @@ server runs it for ``/v1/chat/completions``:
 3. **Then tool calls** on the normal text. Non-streaming:
    ``OpenAIServingChat._process_tool_calls`` (``has_tool_call`` +
    ``parse_non_stream``). Streaming: ``_process_reasoning_stream`` and
-   ``_process_tool_call_stream`` per step (``parse_stream_segments``, with
-   ``parse_stream_end`` on the finishing step), then
+   ``_process_tool_call_stream`` per step (``parse_stream_segments``, which
+   also flushes on the finishing step), then
    ``_check_for_unstreamed_tool_args``. The SSE chunks the server would send
-   are decoded and accumulated OpenAI-client style. Tool parsing is skipped
+   are decoded and accumulated OpenAI-client style. Both paths get the finish
+   reason, because a detector can record a call it dropped and the server then
+   answers with an error (``ToolCallParseError``; in 1.0.1 only the Qwen4
+   detector, which is not mapped here). Tool parsing is skipped
    once ``_answer_started`` (only response-template reasoning parsers set it).
    Both calls get the response's wire (``chat_wire.new_response``): OpenAI's
    shape, except for Kimi-K3, whose encoding adapter (``serving_kimi_k3.py``,
@@ -38,7 +41,7 @@ server runs it for ``/v1/chat/completions``:
    arguments and the arguments follow in a chunk of their own.
 
 **Chat encoding output adapters.** When ``_build_chat_encoding_adapter`` gives
-the serving layer an output adapter (1.0.0: the ``deepseekv4``/``deepseekv41``
+the serving layer an output adapter (1.0.1: the ``deepseekv4``/``deepseekv41``
 parsers, via ``serving_deepseek_recipe.py``), the server skips steps 2 and 3:
 the output token ids go to ``parse_chat_response`` (non-streaming) or
 ``stream_chat_chunks`` per step (streaming). Those models have no text-delta
@@ -115,7 +118,7 @@ class ParserRule:
 PARSERS: dict[str, tuple[ParserRule, ...]] = {
     # First matching rule wins. Every name is checked against
     # FunctionCallParser.ToolCallParserEnum / ReasoningParser.DetectorMap of
-    # SGLang 1.0.0 by tests/adapters/test_sglang.py.
+    # SGLang 1.0.1 by tests/adapters/test_sglang.py.
     "qwen3-hermes": (
         # "qwen" (Qwen25Detector) is what SGLang's template auto-detection picks. 1.0.0 removed its
         # alias "qwen25" (arg_groups/choices.py REMOVED_CHOICES).
@@ -297,7 +300,7 @@ class _Replay:
 
 class SglangAdapter(Adapter):
     name: ClassVar[str] = "sglang"
-    pinned_version: ClassVar[str] = "1.0.0"
+    pinned_version: ClassVar[str] = "1.0.1"
     supports_text_deltas: ClassVar[bool] = True
 
     def __init__(self) -> None:
@@ -327,7 +330,7 @@ class SglangAdapter(Adapter):
         root = Path(sglang.__file__).resolve().parent.parent
         dist_info = sorted(p.name for p in root.glob("sglang-*.dist-info"))
         deps: dict[str, str | None] = {}
-        # deepseek-recipe parses DeepSeek-V4/V4.1 output (serving_deepseek_recipe.py).
+        # sgl-deepseek-recipe parses DeepSeek-V4/V4.1 output (serving_deepseek_recipe.py).
         for dist in (
             "transformers",
             "tokenizers",
@@ -335,8 +338,8 @@ class SglangAdapter(Adapter):
             "xgrammar",
             "pydantic",
             "partial-json-parser",
-            "orjson",
-            "deepseek-recipe",
+            "meteorjson",
+            "sgl-deepseek-recipe",
         ):
             try:
                 deps[dist] = metadata.version(dist)
@@ -595,8 +598,11 @@ class SglangAdapter(Adapter):
             except ValueError:
                 srv._reasoning_detector = None
         srv.is_gpt_oss = hf_config.model_type == "gpt_oss"
-        srv.is_gemma4 = hf_config.model_type in ("gemma4", "gemma4_unified")
+        srv.is_gemma4 = hf_config.model_type in ("gemma4", "gemma4_text", "gemma4_unified")
         srv.is_minimax_m3 = hf_config.model_type == "minimax_m3_vl"
+        srv.is_qwen4_tokenizer = srv.uses_qwen4_thinking_kwargs = False  # no Qwen4 family here
+        mistral_utils = _mod("sglang.srt.hf_transformers.mistral_utils")
+        srv._uses_mistral_common_tokenizer = mistral_utils.is_mistral_common_tokenizer(ctx.tokenizer)
         srv.chat_encoding_spec = srv._resolve_chat_encoding_spec()
         key = (ctx.model, ctx.tokenizer_repo, ctx.tokenizer_revision, rule)
         if key not in self._encoding_adapters:
@@ -636,7 +642,9 @@ class SglangAdapter(Adapter):
                 srv.apply_reasoning_enabled(req, raw.thinking)
             except ValueError as e:
                 notes.append(f"thinking={raw.thinking} not applied: {e}")
-        # OpenAIServingChat._process_messages: which special tokens survive detokenization.
+        # OpenAIServingChat._process_messages: the request defaults (for Mistral, the template's or
+        # tokenizer's default reasoning effort), then which special tokens survive detokenization.
+        srv._apply_request_defaults(req)
         if srv.is_gpt_oss or srv.is_gemma4:
             req.skip_special_tokens = False
         srv._patch_reasoning_skip_special_tokens(req)
@@ -826,6 +834,7 @@ class SglangAdapter(Adapter):
                 rp.stop.finish_reason(),
                 req.tool_choice,
                 srv._get_history_tool_calls_cnt(req),
+                stop_token_ids=req.stop_token_ids,
             )
             calls = tuple(ParsedToolCall(tc.function.name, tc.function.arguments) for tc in tool_calls or ())
         return ParseResult(content=text or None, reasoning_content=reasoning_text or None, tool_calls=calls)
@@ -882,6 +891,8 @@ class SglangAdapter(Adapter):
                     continuous_usage_stats=False,
                     flush=finish_type is not None,
                     wire=wire,
+                    finish_reason=rp.stop.finish_reason() if finish_type else None,
+                    stop_token_ids=req.stop_token_ids,
                 ):
                     if chunk:
                         acc.add_sse(chunk)

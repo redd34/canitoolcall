@@ -14,7 +14,11 @@ VERSION_DATES: dict[str, dict[str, tuple[str, str]]] = {
         "0.35.0": ("release", "2026-12-08"),
     },
     "vllm_rust": {"0.35.0": ("release", "2026-12-08")},
-    "sglang": {"0.5.20": ("release", "2026-09-18"), "1.0.0": ("release", "2026-12-01")},
+    "sglang": {
+        "0.5.20": ("release", "2026-09-18"),
+        "1.0.0": ("release", "2026-12-01"),
+        "1.0.1": ("release", "2026-12-19"),
+    },
     "llamacpp": {"a25c9865": ("commit", "2026-09-25")},
     "ollama": {"7af39318": ("commit", "2026-09-24")},
     "transformers": {"5.17.0": ("release", "2026-09-09"), "5.27.1": ("release", "2026-12-11")},
