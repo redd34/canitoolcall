@@ -69,7 +69,8 @@ def test_lookup_cli_and_mcp_evidence(version: str, tmp_path: Path, capsys: pytes
     args = ["lookup", MODEL, "--engine", "engine", "--matrix", str(path)]
     assert main([*args, "--json"]) == EXIT_OK
     result = json.loads(capsys.readouterr().out)
-    assert result == tool_lookup(str(path), MODEL, "engine")
+    # The two lookups can fall on either side of a second.
+    assert tool_lookup(str(path), MODEL, "engine") | {"freshness_checked_at": result["freshness_checked_at"]} == result
     (row,) = result["cells"]
     assert row["scope"] == "model" and row["status"] == "pass" and row["counts"] == model["counts"]
     assert row["engine_version"] == "1.0" and row["run_at"] == cell["run_at"]

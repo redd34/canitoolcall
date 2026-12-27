@@ -86,3 +86,17 @@ def test_links_resolve(doc: str) -> None:
 @pytest.mark.parametrize("target", PUBLISHED.split())
 def test_published_targets_still_exist(target: str) -> None:
     assert problem(ROOT / "README.md", target) is None
+
+
+def test_retired_result_pages_redirect_to_a_doc() -> None:
+    """The 0.4.0 README on PyPI links to this page, and the site drops a version's pages with its pin."""
+    root = ROOT / "site" / "redirects"
+    pages = [p.relative_to(root).as_posix() for p in root.rglob("*.html")]
+    assert pages == ["cells/sglang/1.0.0/gemma4.html"]
+    html = (root / pages[0]).read_text(encoding="utf-8")
+    refresh = re.search(r'http-equiv="refresh" content="0; url=([^"]+)"', html)
+    assert refresh and BLOB.match(refresh[1])
+    assert problem(ROOT / "README.md", refresh[1]) is None
+    # A page the build did make for that version wins over the redirect.
+    nightly = (ROOT / ".github" / "workflows" / "nightly.yml").read_text(encoding="utf-8")
+    assert "cp -R --update=none site/redirects/. site/_build/" in nightly

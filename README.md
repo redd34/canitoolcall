@@ -66,7 +66,7 @@ flowchart LR
 
 Benchmarks such as BFCL measure how well a *model* chooses tools. CanIToolCall checks whether the *engine* parses what the model wrote.
 
-For example, SGLang 1.0.0 parsed [three Gemma 4 weather calls](docs/gemma4-streaming.md) correctly without streaming, but its stream merged them into one broken call. SGLang 1.0.1 (PyPI, 2026-12-19) passes this case in a local macOS replay, not yet in an official run.
+For example, SGLang 1.0.0 parsed [three Gemma 4 weather calls](docs/gemma4-streaming.md) correctly without streaming, but its stream merged them into one broken call. SGLang 1.0.1 (PyPI, 2026-12-19) fixed it.
 
 <a id="what-we-found"></a>
 
@@ -167,7 +167,7 @@ Lookup exits 0 even when the status is `fail`, so scripts must read the JSON. Se
   |---|---|
   | vLLM | 0.35.0 |
   | vLLM Rust | 0.35.0 (Linux only; not in the committed snapshot yet) |
-  | SGLang | 1.0.0 |
+  | SGLang | 1.0.1 |
   | llama.cpp | `a25c9865` |
   | HF transformers | 5.27.1 |
   | Ollama | `7af39318` (built-in parsers) |
