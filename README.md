@@ -150,7 +150,7 @@ The [spec](spec/README.md) has the exact rules.
 - **Scope.** A model row covers the fixtures that list that model. A family row, or a “partial match”, gives no verdict on your exact model.
 - **Evidence.** `direct` means this model was replayed. `shared` means another model with the same format was. `mixed` is both. `unscored` means no verdict.
 - **Counts.** One failing case makes the whole row `fail`. Open the result link to see what failed.
-- **Disputed.** `disputed` lists results left out of the counts, and why. If they would change the status, the row has no verdict.
+- **Disputed.** `disputed` lists results left out of the counts, and why. If they would change the status, the row has no verdict. Release 0.4.0 does not print this field and shows such a row as `unsupported`.
 
 Lookup exits 0 even when the status is `fail`, so scripts must read the JSON. See the [lookup contract](spec/README.md#matrixjson).
 
@@ -200,7 +200,7 @@ Each failure’s page in the matrix has a diff, the parser configuration and a c
 ## Coverage limits
 
 - Offline replay has not been compared systematically with live engines.
-- Ollama results for Qwen3, DeepSeek-V3.1 and Devstral-Small-2 use built-in parsers that the Ollama library models do not select. Those models can behave differently.
+- Ollama results for Qwen3, DeepSeek-V3.1, Devstral-Small-2 and Magistral-Small-2509 use built-in parsers that the Ollama library models do not select. Those models can behave differently.
 - llama.cpp replay does not apply the server’s tool grammar, so some failing inputs could not occur on a live server.
 - Results that these two limits put in doubt are labelled [disputed](spec/README.md#disputed-results-15).
 - The llama.cpp and Ollama pins date from September 2026.
@@ -209,7 +209,7 @@ Each failure’s page in the matrix has a diff, the parser configuration and a c
 
 ## FAQ
 
-**Which names does lookup accept?** A Hugging Face repository ID or a family slug such as `qwen3-hermes`. For an Ollama tag (`qwen3:8b`) or a quantized build, use the original model’s repository ID. For Qwen3, DeepSeek-V3.1 and Devstral-Small-2 on Ollama, read the [coverage limits](https://github.com/redd34/canitoolcall#coverage-limits) first.
+**Which names does lookup accept?** A Hugging Face repository ID or a family slug such as `qwen3-hermes`. For an Ollama tag (`qwen3:8b`) or a quantized build, use the original model’s repository ID. For Qwen3, DeepSeek-V3.1, Devstral-Small-2 and Magistral-Small-2509 on Ollama, read the [coverage limits](https://github.com/redd34/canitoolcall#coverage-limits) first.
 
 **Can I show a badge?** Yes. Copy the [badge](spec/README.md#badges) snippet from a cell or model page. On a model card, use the model badge. A family badge can overstate what was tested.
 
