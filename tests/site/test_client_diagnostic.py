@@ -73,6 +73,16 @@ def test_disputed_results_give_no_verdict(matrix: Path) -> None:
     assert "does not describe `ollama run`" in found.text and "parser passed" not in found.text
 
 
+def test_disputed_results_beside_a_verdict_are_mentioned(matrix: Path) -> None:
+    found = run(matrix, "mistralai/Mistral-Small-3.2-24B-Instruct-2506", "vllm")
+    assert found.outcome == "fail" and "2 more results are disputed and not counted" in found.text
+
+
+@pytest.mark.parametrize("model", ["Devstral-Small-2-24B-Instruct-2512", "Magistral-Small-2509"])
+def test_ollama_models_without_a_built_in_parser_get_no_shared_pass(matrix: Path, model: str) -> None:
+    assert run(matrix, f"mistralai/{model}", "ollama").outcome == "disputed"
+
+
 def test_unsupported_says_no_scored_replay(matrix: Path) -> None:
     found = run(matrix, "deepseek-ai/DeepSeek-V3.2", "mlx_lm", "0.31.0")
     assert found.outcome == "unsupported" and "no scored replay" in found.text

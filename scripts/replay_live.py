@@ -8,8 +8,8 @@ replays each one through the pinned engine. The replies come from the server's
 own tokens, so on the same version a clean replay has to match what it returned.
 
 Prints one line per capture, then the ones to look at: a reply the replay does
-not reproduce, a forced text with the wrong conclusion, or a capture that could
-not be replayed although it should be.
+not reproduce, a reply from another engine version, a forced text with the wrong
+conclusion, or a capture that could not be replayed although it should be.
 Exits 1 if there is one. ``--replay-only`` replays the saved captures again.
 
 Only talks to a server on this machine. Needs the engine environment.
@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import socket
 import urllib.error
 import urllib.request
 from collections import Counter
@@ -30,6 +31,7 @@ from urllib.parse import urlsplit
 from canitoolcall.adapters import engine_python
 from canitoolcall.fixtures import repo_root
 from canitoolcall.lookup import clean
+from canitoolcall.probe import guarded_opener
 from canitoolcall.replay import REPLAY_ENGINES, ReplayError, read_reply, read_request, replay_capture, resolve_model
 from canitoolcall.runner import WorkerClient
 
@@ -155,11 +157,16 @@ def capture(base_url: str, model: str, name: str, stream: bool, out: Path) -> No
         {"Content-Type": "application/json"},
     )
     try:
-        with urllib.request.urlopen(request, timeout=600) as r:
+        # Ignores proxies and refuses redirects, so the request stays on this machine.
+        with guarded_opener(socket.create_connection).open(request, timeout=600) as r:
             reply = r.read()
     except urllib.error.HTTPError as e:
         reply = e.read()
     (folder / "response").write_bytes(reply)
+
+
+def other_version(notes: tuple[str, ...]) -> bool:
+    return any(note.startswith("your server runs ") for note in notes)
 
 
 def main() -> int:
@@ -174,7 +181,12 @@ def main() -> int:
     if urlsplit(args.base_url).hostname not in ("127.0.0.1", "localhost", "::1"):
         ap.error("--base-url must be a server on this machine")
 
-    if not args.replay_only:
+    if args.replay_only:
+        if not any(args.out.glob("*/request.json")):
+            ap.error(f"no captures in {args.out}")
+    else:
+        if args.out.exists() and any(args.out.iterdir()):
+            ap.error("--out is not empty: use a new folder, so that old captures are not counted")
         modes = (False, True) if args.engine == "vllm" else (False,)  # SGLang rejects return_token_ids on a stream
         names = [*REQUESTS, *FORCED] if args.engine == "vllm" else [*REQUESTS]
         with ThreadPoolExecutor(args.parallel) as pool:
@@ -192,7 +204,8 @@ def main() -> int:
     with WorkerClient(args.engine, engine_python(args.engine, repo_root()), {"HF_HUB_OFFLINE": "1"}) as client:
         for folder in sorted(p.parent for p in args.out.glob("*/request.json")):
             name = folder.name.removesuffix(".stream")
-            refused_ok = name in NO_IDS[args.engine]
+            no_ids = name in NO_IDS[args.engine]
+            reply = None
             try:
                 request = read_request(json.loads((folder / "request.json").read_text(encoding="utf-8")))
                 reply = read_reply((folder / "response").read_text(encoding="utf-8"))
@@ -200,7 +213,7 @@ def main() -> int:
             except ReplayError as e:
                 counts["refused"] += 1
                 print(f"{folder.name:30} refused            {clean(e)}")
-                if not refused_ok:
+                if not (no_ids and reply is not None and reply.token_ids is None):
                     look_at.append(folder.name)
                 continue
             counts[report.conclusion] += 1
@@ -209,11 +222,13 @@ def main() -> int:
             print(f"{folder.name:30} {report.conclusion:17} {matches}  {len(reply.token_ids or ()):4} ids  {calls}")
             for finding in report.findings:
                 print(f"{'':30}   {finding.code}: {clean(finding.detail)}")
+            for note in report.notes:
+                print(f"{'':30}   note: {clean(note)}")
             right = FORCED.get(name)
             if right and (report.raw_output != right[0] or report.conclusion not in right[1]):
                 print(f"{'':30}   expected {' or '.join(right[1])} for {clean(right[0])!r}")
                 look_at.append(folder.name)
-            elif refused_ok or not report.server_matches:
+            elif no_ids or not report.server_matches or other_version(report.notes):
                 look_at.append(folder.name)
     print(f"\n{client.hello()['engine']} {client.hello()['version']}: {dict(sorted(counts.items()))}")
     print(f"look at: {', '.join(look_at) or 'none'}")
