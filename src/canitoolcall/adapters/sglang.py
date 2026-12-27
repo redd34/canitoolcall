@@ -637,7 +637,10 @@ class SglangAdapter(Adapter):
         )
         if tools is None:
             notes.append("parser_config computed before this fixture was replayed: request built without tools")
-        if raw.thinking is not None:
+        if raw.thinking and rule.reasoning_parser == "mistral" and not srv.supports_mistral_common_thinking:
+            # Magistral and Ministral-3-Reasoning: the server refuses any effort, and the model thinks anyway.
+            notes.append("no reasoning_effort sent: this model's tokenizer accepts none")
+        elif raw.thinking is not None:
             try:  # the engine's own mapping of "reasoning on/off" to template kwargs / effort
                 srv.apply_reasoning_enabled(req, raw.thinking)
             except ValueError as e:

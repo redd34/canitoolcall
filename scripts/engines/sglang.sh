@@ -96,7 +96,8 @@ else:
     rm -f "$wheel"
     exit 1
   fi
-  rm -rf "$SRC_DIR"
+  # The venv goes too: deepseek-recipe (1.0.0) and sgl-deepseek-recipe (1.0.1) install the same files.
+  rm -rf "$SRC_DIR" "$VENV"
   unzip -q -o "$wheel" -d "$SRC_DIR"
   echo "unpacked $wheel_name ($wheel_sha)"
 fi

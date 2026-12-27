@@ -734,7 +734,7 @@ def test_engine_ministral3_reasoning_separates_think_block(worker: Worker) -> No
     r = worker.replay(fx, fam)
     cfg = r["parser_config"]
     assert (cfg["reasoning_parser"], cfg["reasoning_detector"]) == ("mistral", "MistralDetector")
-    assert cfg["reasoning_effort"] == "high"  # mistral-common tokenizers accept only none and high (1.0.1)
+    assert cfg["reasoning_effort"] is None  # the server refuses any effort for this tokenizer
     expected = _expected_calls(fx)
     for parse in (r["nonstream"], *r["streams"].values()):
         assert parse["reasoning_content"] == fx["expected"]["reasoning_content"]
@@ -744,7 +744,7 @@ def test_engine_ministral3_reasoning_separates_think_block(worker: Worker) -> No
 
 @pytest.mark.engine("sglang")
 def test_engine_ministral3_call_without_think_block_is_a_call(worker: Worker) -> None:
-    """1.0.0 returned a call with no [/THINK] before it as reasoning; 1.0.1 hands it to the tool parser."""
+    """A call with no [THINK] block before it goes to the tool parser, not to reasoning."""
     fx, fam = _corpus_fixture("mistral/llamacpp-ministral3-parallel")
     r = worker.replay(fx, fam)
     for parse in (r["nonstream"], *r["streams"].values()):
