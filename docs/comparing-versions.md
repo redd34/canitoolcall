@@ -54,7 +54,7 @@ A fixture that already failed when streaming counts as `regressed` if it now fai
 - `--model REPO` keeps the fixtures that list one model. `direct` evidence was replayed as that model; `shared` evidence comes from another model with the same format.
 - `--family SLUG` and `--engine ENGINE` narrow the comparison. All three can be repeated.
 - `--json` prints the same facts for scripts.
-- `BASE` and `HEAD` can be directories holding several engines. Runs are then paired by engine, and an engine missing on either side is an error unless `--engine` leaves it out.
+- `BASE` and `HEAD` can be directories holding several engines. Runs are then paired by engine, and an engine missing from HEAD is an error unless `--engine` leaves it out. An engine that is only in HEAD has no baseline and is not compared.
 
 ## What it refuses, and what it cannot tell you
 
