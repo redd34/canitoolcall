@@ -241,7 +241,7 @@ def check_nightly(
             if engine in seen:
                 raise ValueError(f"{path.name}: duplicate report for {engine}")
             seen.add(engine)
-            _check_report(engine, run, data, inventory, digest)
+            _check_report(engine, run, data, inventory, digest, snapshot=bool(predates))
             ok[engine] = run
             failures += data["summary"]["totals"]["fail"]
         except ValueError as exc:
@@ -271,10 +271,14 @@ def check_nightly(
     return outcomes, problems, summary, changes
 
 
-def _check_report(engine: str, run: RunResults, data: dict[str, Any], inventory: dict[str, str], digest: str) -> None:
+def _check_report(
+    engine: str, run: RunResults, data: dict[str, Any], inventory: dict[str, str], digest: str, snapshot: bool = False
+) -> None:
     # Otherwise an engine that drifted from its pin looks like a deliberate pin change, which blocks nothing.
-    if run.run.track != "release":
-        pin = run.engine.details.get("pinned_version")
+    pin = run.engine.details.get("pinned_version")
+    # A committed snapshot can be older than the track field. Its engine must match the pin it recorded.
+    at_old_pin = snapshot and run.run.track is None and str(pin).startswith(run.engine.version)
+    if run.run.track != "release" and not at_old_pin:
         raise ValueError(f"{engine}: ran version {run.engine.version}, which is not the pinned release ({pin})")
     ids = Counter(case.fixture_id for case in run.cases)
     for fid, count in ids.items():

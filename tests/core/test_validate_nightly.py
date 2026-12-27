@@ -102,6 +102,22 @@ def test_committed_snapshot_may_predate_an_engine(reports: Path, tmp_path: Path)
         validate_nightly.main([*args, "--attempt-out", str(tmp_path / "attempt.json")])
 
 
+def test_only_a_committed_snapshot_may_lack_the_track(reports: Path) -> None:
+    (reports / "vllm_rust.json").unlink()
+    path = reports / "ollama.json"
+    data = json.loads(path.read_text())
+    data["run"]["track"] = None
+    snapshot = ["--results", str(reports), "--predates", "vllm_rust"]
+    for pin, code in (("test", 0), ("other", 1)):
+        data["engine"]["details"]["pinned_version"] = pin
+        path.write_text(json.dumps(data))
+        assert validate_nightly.main(snapshot) == code
+    data["engine"]["details"]["pinned_version"] = "test"
+    path.write_text(json.dumps(data))
+    problems = validate_nightly.check_nightly(reports, [])[1]
+    assert any("ollama: ran version test, which is not the pinned release" in p for p in problems)
+
+
 def test_missing_required_engine(reports: Path) -> None:
     (reports / "ollama.json").unlink()
     with pytest.raises(ValueError, match=r"missing report.*ollama"):
