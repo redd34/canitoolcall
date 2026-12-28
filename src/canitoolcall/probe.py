@@ -118,6 +118,18 @@ TOOL_CALL_MARKERS: tuple[str, ...] = (
     "<|tool_call>",
     "<tool_call|>",
     '<|"|>',
+    # minimax
+    "<minimax:tool_call>",
+    "</minimax:tool_call>",
+    "<invoke name=",
+    "<parameter name=",
+    "</invoke>",
+    # seed-oss (its calls also use <function= and <parameter=)
+    "<seed:tool_call>",
+    "</seed:tool_call>",
+    # directly after a value or a call in qwen3-xml, minimax and seed-oss
+    "</parameter>",
+    "</function>",
 )
 """Markers that spell a tool call: a warning in ``reasoning_content``, a failure elsewhere."""
 
@@ -127,6 +139,9 @@ REASONING_DELIMITERS: tuple[str, ...] = (
     "</think>",
     "[THINK]",
     "[/THINK]",
+    # seed-oss; not <seed:cot_budget_reflect>, which belongs to the reasoning text
+    "<seed:think>",
+    "</seed:think>",
     # gpt-oss (Harmony) channel and message markup
     "<|start|>",
     "<|channel|>",
@@ -140,10 +155,15 @@ REASONING_DELIMITERS: tuple[str, ...] = (
     # gemma 4 thought channel
     "<|channel>",
     "<channel|>",
-    # turn control tokens (qwen chatml, llama)
+    # turn control tokens (qwen chatml, llama, minimax, seed-oss)
     "<|im_end|>",
     "<|eom_id|>",
     "<|eot_id|>",
+    "]~!b[",
+    "]~b]",
+    "[e~[",
+    "<seed:bos>",
+    "<seed:eos>",
 )
 """Reasoning delimiters and channel/turn control markup: a failure everywhere,
 including ``reasoning_content`` (the reasoning parser must strip them)."""
@@ -171,7 +191,8 @@ class ProbeExpectation:
     """Tools that must be called, in order (as a subsequence); empty means no call expected."""
     min_calls: int = 0
     required_argument_keys: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
-    """Per tool name: argument keys every call to that tool must carry."""
+    """Per tool name: argument keys every call to that tool must carry, with no blank string, empty list or empty
+    object as the value or anywhere inside it."""
     expect_reasoning: bool | None = None
     """True: ``reasoning_content`` must be present; False: absent; None: not judged."""
     expect_content: bool | None = None
@@ -688,6 +709,8 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 _OPENER = urllib.request.build_opener(_NoRedirect)
+_LOOPBACK_OPENER = urllib.request.build_opener(_NoRedirect, urllib.request.ProxyHandler({}))
+"""Ignores ``http_proxy``: a request to this machine, and its key, must not leave through a proxy."""
 
 ConnectFn = Callable[..., socket.socket]
 """``socket.create_connection``-compatible: ``(address, timeout, source_address) -> socket``."""
@@ -1105,6 +1128,7 @@ class _ResponsesAccumulator(_Accumulator):
         elif kind in ("response.completed", "response.incomplete"):
             self.final = chunk.get("response") or {}
             if kind == "response.incomplete":
+                self.final = {**self.final, "status": "incomplete"}
                 self._note(self.warnings, f"response.incomplete: {self.final.get('incomplete_details')}")
 
     def finish(self, latency_s: float) -> ChatResponse:
@@ -1256,7 +1280,8 @@ def _chat_response(
     budget = _Budget(limits)
     try:
         req = urllib.request.Request(_endpoint(base_url, api), data=body, headers=headers, method="POST")
-        with (opener or _OPENER).open(req, timeout=timeout_s) as resp:
+        default = _LOOPBACK_OPENER if is_loopback(base_url) else _OPENER
+        with (opener or default).open(req, timeout=timeout_s) as resp:
             ctype = resp.headers.get("Content-Type", "")
             if stream and "text/event-stream" in ctype:
                 acc = acc_type()
@@ -1264,6 +1289,9 @@ def _chat_response(
                     if data.strip() == "[DONE]":
                         break
                     acc.add_chunk(json.loads(data))
+                else:
+                    if api == "chat" and acc.finish_reason is None:
+                        acc.problems.append("stream ended without a finish_reason or [DONE]: the reply was cut off")
                 return acc.finish(time.monotonic() - t0)
             payload = json.loads(budget.read_all(resp).decode("utf-8"))
             out = parse(payload, time.monotonic() - t0)
@@ -1323,6 +1351,15 @@ def _found_markers(texts: Iterable[str], markers: Sequence[str]) -> list[str]:
 
 def _find_leaks(field_name: str, texts: Iterable[str], markers: Sequence[str]) -> list[str]:
     return [f"marker {m!r} leaked into {field_name}" for m in _found_markers(texts, markers)]
+
+
+def _has_blank(value: Any) -> bool:
+    """True for a blank string, an empty list or object, or anything that contains one."""
+    if isinstance(value, str):
+        return not value.strip()
+    if isinstance(value, (list, dict)):
+        return not value or any(map(_has_blank, value.values() if isinstance(value, dict) else value))
+    return False
 
 
 def _is_subsequence(needle: Sequence[str], hay: Sequence[str]) -> bool:
@@ -1432,8 +1469,12 @@ def evaluate_with_warnings(
         problems.append(f"expected no tool call, got {names}")
     for tool, keys in exp.required_argument_keys.items():
         for name, args in decoded:
-            if name == tool and (missing := [k for k in keys if k not in args]):
+            if name != tool:
+                continue
+            if missing := [k for k in keys if k not in args]:
                 problems.append(f"{tool} call is missing argument(s) {missing}")
+            if blank := [k for k in keys if k in args and _has_blank(args[k])]:
+                problems.append(f"{tool} call has empty argument(s) {blank}")
     # Avoid diagnosing missing or malformed calls a second time as wrong values.
     if not problems:
         for tool, fields in exp.argument_values.items():
@@ -1624,10 +1665,13 @@ def _run_one(
 def _judge(
     scenario: Scenario, resp: ChatResponse, api_key: str | None
 ) -> tuple[ProbeStatus, str | None, tuple[str, ...]]:
-    """``evaluate_with_warnings`` plus the response's protocol problems (which fail) and warnings."""
+    """``evaluate_with_warnings`` plus the response's protocol problems and a cut-off (which fail) and warnings."""
     status, detail, judged = evaluate_with_warnings(scenario, resp.result, show_argument_values=not api_key)
-    if resp.problems:
-        protocol = "; ".join(resp.problems)
+    problems = list(resp.problems)
+    if resp.finish_reason in ("length", "incomplete"):  # chat finish_reason, Responses status
+        problems.append(f"the reply was cut off ({resp.finish_reason!r}): check the server's output and context limits")
+    if problems:
+        protocol = "; ".join(problems)
         detail = f"{protocol}; {detail}" if status == "fail" else protocol
         status = "fail"
     return status, detail, (*resp.warnings, *judged)

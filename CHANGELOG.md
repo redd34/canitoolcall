@@ -24,6 +24,12 @@ count. Also a seventh engine, vLLM's Rust frontend, and a new pin for SGLang (1.
 
 ### Changed
 
+- `canitoolcall probe` is stricter, so **a GitHub Action or CI check that passed with 0.4.0 can now fail**. It also applies to the MCP `probe` tool. Three kinds of broken reply used to pass:
+  - MiniMax and Seed-OSS markers left in the reply, such as `<minimax:tool_call>` or `<seed:think>`, and the closing tags `</parameter>`, `</function>` and `</invoke>`.
+  - Empty values in arguments the scenario needs, such as `"title": ""`. In custom scenarios this applies to every key in `required_argument_keys`.
+  - Replies that were cut off: `finish_reason: length`, a Responses status of `incomplete`, or a chat stream that ends without a `finish_reason` or `[DONE]`.
+- The pytest plugin stops with a usage error (exit code 4) on an unknown `--canitoolcall-family` or `--canitoolcall-tag`. It used to skip the tests and exit 0.
+- `lookup` says above the table when a name matched only partly, because the rows then cover a whole family and give no verdict on one model. The JSON is unchanged: it already has `matched_by` and `scope`.
 - SGLang pin bumped from 1.0.0 to 1.0.1 (PyPI 2026-12-19, tag `v1.0.1` → `48602b70`; `scripts/engines/sglang.sh`, adapter, docs). No parser name the adapter uses changed. The adapter sets the new server state (`_uses_mistral_common_tokenizer`), applies the server's request defaults and passes the finish reason to the tool parser, because 1.0.1 can answer a dropped call with an error (only its Qwen4 parser does so, which we do not replay yet). SGLang replaced `deepseek-recipe` with `sgl-deepseek-recipe` and `orjson` with `meteorjson`, and results record the new packages. Full replay on 2026-12-27 against 1.0.0 (588 fixtures): 11 statuses changed, all for the better, and fails went from 150 to 142 (two of them disputed, so the site counts 140).
   - Fixed in SGLang: Gemma 4 `null` and exponent numbers (sglang#41316, reported by us), streamed parallel Gemma 4 calls (sglang#25073), Gemma 4 text after a call without streaming, and whitespace in DeepSeek V3.2 string arguments (sglang#41317, reported by us). Without streaming, a cut-off or malformed Gemma 4 call no longer comes back as raw markup in `content` (sglang#52648).
   - Our mistake, not SGLang's: we replayed Magistral and Ministral-3-Reasoning with a `reasoning_effort` that a real server refuses for them. They are now replayed without one. On 1.0.0 this wrongly failed `mistral/llamacpp-ministral3-parallel`, and the counts above leave that failure out. No 1.0.1 result depends on it.
@@ -32,6 +38,7 @@ count. Also a seventh engine, vLLM's Rust frontend, and a new pin for SGLang (1.
 
 ### Fixed
 
+- `canitoolcall probe` no longer sends requests for a loopback server, and the API key in them, through `http_proxy`. The MCP `probe` tool never used a proxy.
 - The 2026-11-15 triage named the BOS token as the reason llama.cpp rejects Mistral-Small-3.2 calls. It is the EOS token.
 - The SGLang adapter now selects `--reasoning-parser mistral` for `Ministral-3-{3B,8B,14B}-Reasoning` models, as it already did for Magistral, Medium-3.5 and Small-4 (finding `sglang-ministral3-reasoning-parser-not-selected`). The 2026-11-15 (SGLang 0.5.20) and 2026-12-17 (SGLang 1.0.0) SGLang results for the three Ministral-3-Reasoning fixtures reflect a harness configuration gap, not SGLang behaviour: no reasoning parser was selected, so `[THINK]…[/THINK]` stayed in `content`. SGLang's documentation does not name these models. The basis is that `MistralDetector` is SGLang's only `[THINK]` reasoning parser and SGLang's cookbooks use it for the other `[THINK]` Mistral models (see `docs/formats/mistral.md`). `mistral/llamacpp-ministral3-reasoning-call` and `mistral/llamacpp-ministral3-marker-in-reasoning` go from `fail` to `pass`. After that change the site also showed `mistral/llamacpp-ministral3-parallel` failing on SGLang 1.0.0. That was a second mistake of ours, a `reasoning_effort` the server refuses (see the SGLang entry above). The committed snapshots are not regenerated.
 

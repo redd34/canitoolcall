@@ -593,6 +593,13 @@ def lookup(
 def format_table(result: Mapping[str, Any]) -> str:
     """A short human table for :func:`lookup` output."""
     lines = [clean(f"{result['family']} (matched {result['query']!r} by {result['matched_by']})")]
+    if result["matched_by"] == "partial match":
+        lines.append(
+            clean(
+                f"{result['query']!r} only partly matches a name, so these rows cover the whole {result['family']} "
+                "family. They give no verdict on one model; pass its full Hugging Face repo ID for that."
+            )
+        )
     model = result.get("model")
     if model is not None:
         resolved = f" (resolved from {result['query']!r})" if model != result["query"] else ""

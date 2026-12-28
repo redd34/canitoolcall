@@ -86,7 +86,8 @@ uv run canitoolcall probe --base-url http://127.0.0.1:8011/v1 --model mock-model
 Every reply is checked for these points:
 
 - **Calls:** the exact number of calls, to tools that were offered.
-- **Arguments:** a JSON object that is valid against the tool's schema.
+- **Arguments:** a JSON object that is valid against the tool's schema. Arguments the scenario needs, such as the event's title, must not be empty.
+- **Complete reply:** not cut off, which means no `finish_reason: length`, no Responses status `incomplete` and no stream that just stops. The probe sets no token limit itself, so check the server's output and context limits.
 - **Weather cities:** the requested cities. Case and surrounding spaces do not matter. `París`, `東京` and `Lisboa` are accepted, and so is the matching country, as in `Paris, FR` or `Tokyo (Japan)`.
 - **Markers:** no format markers, such as `<tool_call>` or `[TOOL_CALLS]`, in content, tool names or arguments.
 - **Text decoding:** no U+FFFD replacement character, which means broken UTF-8.
@@ -116,7 +117,7 @@ The checks are the same, plus stream consistency: the stream must end properly, 
 
 - **No key is sent unless you set one.** The probe reads `$CANITOOLCALL_API_KEY`, or the variable you name with `--api-key-env`. It never reads `OPENAI_API_KEY` unless you name it.
 - **The key goes only in the `Authorization` header of requests to `--base-url`.** Redirects are not followed.
-- **Proxies see the traffic.** The CLI follows `http_proxy` and `https_proxy`, even for a local server. With a plain `http://` URL, the proxy receives the key too. Set `NO_PROXY=localhost,127.0.0.1` when you probe a local server from a shell that has a proxy set. The first reachability check always connects directly, so the server must also be reachable without the proxy.
+- **Proxies see traffic to other machines.** The CLI follows `http_proxy` and `https_proxy`, except for a server on `localhost` or a loopback address. With a plain `http://` URL, the proxy receives the key too. Before 0.5.0, requests to a local server also went through the proxy: there, set `NO_PROXY=localhost,127.0.0.1`. The first reachability check always connects directly, so the server must also be reachable without the proxy.
 - **Plain `http://` with a key is refused** for hosts other than localhost, unless you pass `--allow-insecure`.
 - **Reports filter the configured key,** but a changed or partial echo can get through. Keep detailed output private.
 
@@ -156,7 +157,6 @@ The repository is also a GitHub Action. It runs the probe, writes a results tabl
 ## Known limits
 
 - This repository has no recorded probe run against a real engine yet. The tests use the mock.
-- The marker list does not cover every model format. Leaked MiniMax or Seed-OSS markup can pass.
-- `nested-args` checks required keys and types, not every value.
+- The marker list does not cover every model format.
+- `nested-args` checks that the required values are there, have the right type and are not empty. It does not compare them with the request.
 - `forced-tool-choice` fails on servers that do not support `tool_choice`. You cannot skip a scenario.
-- If a reply hits a token limit before it makes a call, the probe reports a missing call and does not mention the limit.

@@ -70,9 +70,22 @@ def test_family_and_tag_filters(pytester: pytest.Pytester, sample_fixtures_dir: 
     pytester.makepyfile("def test_x(canitoolcall_fixture):\n    pass\n")
     args = _corpus_args(sample_fixtures_dir)
     pytester.runpytest(*args, "--canitoolcall-family", "qwen3-hermes").assert_outcomes(passed=1)
-    pytester.runpytest(*args, "--canitoolcall-family", "glm").assert_outcomes(skipped=1)
     pytester.runpytest(*args, "--canitoolcall-tag", "unicode").assert_outcomes(passed=1)
-    pytester.runpytest(*args, "--canitoolcall-tag", "truncated").assert_outcomes(skipped=1)
+
+
+@pytest.mark.parametrize(
+    ("option", "value", "known"),
+    [("family", "qwen3-herms", "qwen3-hermes"), ("tag", "unicod", "unicode")],
+)
+def test_unknown_family_or_tag_is_a_usage_error(
+    pytester: pytest.Pytester, sample_fixtures_dir: Path, option: str, value: str, known: str
+) -> None:
+    pytester.makepyfile("def test_x(canitoolcall_fixture):\n    pass\n")
+    # A typo beside a valid value must not go unnoticed either.
+    flag = f"--canitoolcall-{option}"
+    result = pytester.runpytest(*_corpus_args(sample_fixtures_dir), flag, known, flag, value)
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    result.stderr.fnmatch_lines([f"*{flag}: unknown {option} '{value}'*{known}*"])
 
 
 def test_strategy_parametrization(pytester: pytest.Pytester, sample_fixtures_dir: Path) -> None:
@@ -113,6 +126,9 @@ def test_usage_errors(pytester: pytest.Pytester, tmp_path: Path) -> None:
     bad = pytester.runpytest(f"--canitoolcall-fixtures={tmp_path}", "--canitoolcall-strategy", "bogus")
     assert bad.ret == pytest.ExitCode.USAGE_ERROR
     bad.stderr.fnmatch_lines(["*unknown chunking strategy*"])
+    empty = pytester.runpytest(f"--canitoolcall-fixtures={tmp_path}", "--canitoolcall-family", "glm")
+    assert empty.ret == pytest.ExitCode.USAGE_ERROR  # the path is wrong, not the family
+    empty.stderr.fnmatch_lines([f"*no fixtures found in {tmp_path}*"])
 
 
 def test_engine_style_suite_end_to_end(pytester: pytest.Pytester, sample_fixtures_dir: Path, tmp_path: Path) -> None:
