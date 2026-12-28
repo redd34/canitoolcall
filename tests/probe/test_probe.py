@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -23,7 +26,9 @@ from canitoolcall.probe import (
     ProbeOutcome,
     ProbeReport,
     Scenario,
+    _judge,
     _redact,
+    _ResponsesAccumulator,
     chat,
     check_base_url,
     compare_modes,
@@ -621,6 +626,90 @@ def test_evaluate_expectations() -> None:
     assert evaluate(_scenario(), ParseResult(exception="ValueError: x"))[0] == "fail"
 
 
+@pytest.mark.parametrize(
+    ("marker", "fails_in_reasoning"),
+    [
+        ("<minimax:tool_call>", False),
+        ("</minimax:tool_call>", False),
+        ('<invoke name="get_weather">', False),
+        ('<parameter name="city">', False),
+        ("</parameter>", False),
+        ("</invoke>", False),
+        ("</function>", False),
+        ("<seed:tool_call>", False),
+        ("</seed:tool_call>", False),
+        ("]~b]", True),
+        ("[e~[", True),
+        ("<seed:think>", True),
+        ("</seed:think>", True),
+        ("<seed:eos>", True),
+    ],
+)
+def test_minimax_and_seed_oss_markers_are_leaks(marker: str, fails_in_reasoning: bool) -> None:
+    sc = _scenario(expect_content=True)
+    status, detail = evaluate(sc, ParseResult(content=f"It is sunny. {marker}"))
+    assert status == "fail" and "leaked into content" in (detail or "")
+    status, _, warnings = evaluate_with_warnings(sc, ParseResult(content="42", reasoning_content=f"Hm {marker}"))
+    assert (status, bool(warnings)) == (("fail", False) if fails_in_reasoning else ("pass", True))
+
+
+def test_seed_oss_budget_note_belongs_to_the_reasoning() -> None:
+    # The model writes it while thinking, and the corpus expects it there (seed-oss/budget-reflect-in-reasoning).
+    note = "<seed:cot_budget_reflect>I have used 21 tokens.</seed:cot_budget_reflect>"
+    assert evaluate(_scenario(expect_content=True), ParseResult(content="42", reasoning_content=note))[0] == "pass"
+
+
+@pytest.mark.parametrize(
+    ("sid", "changes", "named"),
+    [
+        ("nested-args", {"title": ""}, "title"),
+        ("nested-args", {"attendees": []}, "attendees"),
+        ("nested-args", {"attendees": [{"name": "Ana", "email": ""}]}, "attendees"),
+        ("nested-args", {"location": {"city": " "}}, "location"),
+        ("unicode-args", {"title": ""}, "title"),
+        ("reasoning-then-call", {"answer": ""}, "answer"),
+    ],
+)
+def test_emptied_required_arguments_fail(mock_openai: Any, sid: str, changes: dict[str, Any], named: str) -> None:
+    ((name, args),) = mock_openai.responder(sid, False, {}).tool_calls
+    mock_openai.override(sid, tool_calls=((name, json.dumps({**json.loads(args), **changes})),))
+    report = probe(mock_openai.base_url, "m", scenarios=[s for s in BUILTIN_SCENARIOS if s.id == sid])
+    for stream in (False, True):
+        o = outcome(report, sid, stream=stream)
+        assert o.status == "fail" and f"empty argument(s) ['{named}']" in (o.detail or "")
+
+
+@pytest.mark.parametrize("sid", ["no-call", "single-call", "call-id-roundtrip/followup"])
+@pytest.mark.parametrize(("api", "reason"), [("chat", "length"), ("responses", "incomplete")])
+def test_cut_off_replies_fail(mock_openai: Any, sid: str, api: Any, reason: str) -> None:
+    mock_openai.override(sid, finish_reason=reason)
+    scenario = sid.partition("/")[0]
+    chosen = [s for s in BUILTIN_SCENARIOS if s.id == scenario]
+    report = probe(mock_openai.base_url, "m", scenarios=chosen, apis=(api,))
+    for stream in (False, True):
+        o = outcome(report, scenario, stream=stream)
+        assert o.status == "fail" and "cut off" in (o.detail or "") and repr(reason) in (o.detail or "")
+
+
+@pytest.mark.parametrize("sid", ["no-call", "single-call"])
+def test_a_chat_stream_that_just_stops_fails(mock_openai: Any, sid: str) -> None:
+    mock_openai.override(sid, stream=True, drop_stream=True)
+    report = probe(mock_openai.base_url, "m", scenarios=[s for s in BUILTIN_SCENARIOS if s.id == sid])
+    assert outcome(report, sid, stream=False).status == "pass"
+    o = outcome(report, sid, stream=True)
+    assert o.status == "fail" and "stream ended without a finish_reason or [DONE]" in (o.detail or "")
+
+
+@pytest.mark.parametrize("status", [{}, {"status": "in_progress"}])
+def test_response_incomplete_event_is_a_cut_off_whatever_the_status_says(status: dict[str, str]) -> None:
+    acc = _ResponsesAccumulator()
+    acc.add_chunk({"type": "response.output_text.delta", "delta": "The ans"})
+    acc.add_chunk({"type": "response.incomplete", "response": status})
+    sc = _scenario(expect_content=True)
+    status_, detail, _ = _judge(sc, acc.finish(0.0), None)
+    assert status_ == "fail" and "cut off" in (detail or "")
+
+
 def test_compare_modes_is_structural() -> None:
     a = ParseResult(content="It is sunny", tool_calls=(_call("get_weather", '{"city": "Paris"}'),))
     b = ParseResult(content="Sunny!", tool_calls=(_call("get_weather", '{"city": "paris"}'),))
@@ -685,6 +774,35 @@ def test_redirects_are_not_followed_so_the_key_stays_put() -> None:
     finally:
         first.shutdown()
         other.shutdown()
+
+
+@pytest.mark.parametrize(
+    ("host", "through_proxy"),
+    [("127.0.0.1", False), ("localhost", False), ("probe-target.invalid", True)],
+)
+def test_a_loopback_server_is_never_probed_through_a_proxy(host: str, through_proxy: bool) -> None:
+    class Target(_Recorder):
+        seen: ClassVar[list[str | None]] = []
+
+    class Proxy(_Recorder):
+        seen: ClassVar[list[str | None]] = []
+
+    target, target_url = _serve(Target)
+    proxy, proxy_url = _serve(Proxy)
+    code = (
+        "import sys; from canitoolcall.probe import BUILTIN_SCENARIOS, probe; "
+        "probe(sys.argv[1], 'm', api_key=sys.argv[2], scenarios=BUILTIN_SCENARIOS[:1])"
+    )
+    # A new process, because urllib reads the proxy variables when the opener is built.
+    env = {k: v for k, v in os.environ.items() if k.lower() not in ("no_proxy", "http_proxy", "all_proxy")}
+    url = f"{target_url.replace('127.0.0.1', host)}/v1"
+    try:
+        subprocess.run([sys.executable, "-c", code, url, SECRET], env={**env, "http_proxy": proxy_url}, check=True)
+        used, unused = (Proxy, Target) if through_proxy else (Target, Proxy)
+        assert used.seen == [f"Bearer {SECRET}"] * 2 and unused.seen == []
+    finally:
+        target.shutdown()
+        proxy.shutdown()
 
 
 def test_redact_skips_tiny_keys_and_catches_url_encoding() -> None:
