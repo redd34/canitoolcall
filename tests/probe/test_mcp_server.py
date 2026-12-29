@@ -148,7 +148,9 @@ def test_lookup_matches_the_cli_answer(matrix_path: Path, capsys: pytest.Capture
     assert data["family"] == "alpha" and data["matched_by"] == "model name"
     assert [c["engine"] for c in data["cells"]] == ["vllm"]
     assert main(["lookup", "acme/alpha-7b", "--engine", "VLLM", "--matrix", str(matrix_path), "--json"]) == 0
-    assert data == json.loads(capsys.readouterr().out)
+    # The two lookups can fall on either side of a second.
+    result = json.loads(capsys.readouterr().out)
+    assert data | {"freshness_checked_at": result["freshness_checked_at"]} == result
 
     err, data, _ = call("lookup", {"name": "alpha"}, matrix=matrix_path)
     assert not err and [c["status"] for c in data["cells"]] == ["fail", "pass"]  # sglang, vllm
@@ -184,7 +186,9 @@ def test_lookup_resolves_aliases_and_refuses_tags(tmp_path: Path, capsys: pytest
     assert not err and data["model"] == "acme/Alpha-7B"
     assert data["engine_alias"] == {"query": "mlx-lm", "engine": "mlx_lm"}
     assert main(["lookup", "alpha-7b", "--engine", "mlx-lm", "--matrix", str(p), "--json"]) == 0
-    assert data == json.loads(capsys.readouterr().out)
+    # The two lookups can fall on either side of a second.
+    result = json.loads(capsys.readouterr().out)
+    assert data | {"freshness_checked_at": result["freshness_checked_at"]} == result
 
     for name in ("alpha:7b", "someone/Alpha-7B-GGUF"):
         err, _, text = call("lookup", {"name": name}, matrix=p)
