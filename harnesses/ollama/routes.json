@@ -207,6 +207,18 @@
    "route": "renderer_parser"
   },
   {
+   "model": "Qwen/Qwen4-35B-A3B",
+   "tag": "qwen4:latest",
+   "manifest": "sha256:2590105c1e3ff8b0af8a47323af2ad954b1d4d547ff93b56ec765f9967d397cd",
+   "format": "gguf",
+   "gguf_name": "Qwen4 35B A3B",
+   "parser": "qwen4",
+   "renderer": "qwen4",
+   "go_template": null,
+   "gguf_chat_template_sha256": "50383841da44f207c2963a785171af043576cd160e905140878537cf72dd4e78",
+   "route": "renderer_parser"
+  },
+  {
    "model": "deepseek-ai/DeepSeek-V3.1",
    "tag": "deepseek-v3.1:671b-q8_0",
    "manifest": "sha256:259bac2eba806b818c993e97c32bba3cdf5b26d706852ecdaf7375eb7e119de8",
