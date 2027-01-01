@@ -318,6 +318,7 @@ _CALL_NAME: dict[str, re.Pattern[str]] = {
     "mistral": re.compile(r"\[TOOL_CALLS\]\s*([^\s\[]+)(?=\[(?:ARGS|CALL_ID)\])"),
     "gpt-oss": re.compile(r"to=functions\.([^\s<]+)"),
     "qwen3-xml": re.compile(r"<tool_call>\s*<function=([^>\s]+)>"),
+    "qwen4": re.compile(r"<tool_call>\s*<function=([^>\s]+)>"),
     "nemotron": re.compile(r"<tool_call>\s*<function=([^>\s]+)>"),
     "seed-oss": re.compile(r"<seed:tool_call>\s*<function=([^>\s]+)>"),
     "minimax": re.compile(r'<minimax:tool_call>\s*<invoke name="([^"]+)"'),
@@ -377,7 +378,7 @@ class CallScan:
     """Calls with sound JSON of another shape than the format's. Some parsers accept them."""
 
 
-_PROSE_MARKERS = ("qwen3-hermes", "qwen3-xml", "nemotron", "glm", "minimax", "seed-oss")
+_PROSE_MARKERS = ("qwen3-hermes", "qwen3-xml", "qwen4", "nemotron", "glm", "minimax", "seed-oss")
 """Formats whose call markers a model can also write in prose, as plain-looking tags."""
 
 

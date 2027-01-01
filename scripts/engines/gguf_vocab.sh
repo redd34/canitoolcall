@@ -62,6 +62,7 @@ ALLOW = [
     "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json", "added_tokens.json",
     "tokenizer.model", "*.tiktoken", "tiktoken.model", "vocab.json", "merges.txt", "vocab.txt",
     "tekken.json", "chat_template.jinja", "chat_template.json", "*.jinja",
+    "tokenizer-compat/*.json",  # Qwen4 keeps its tokenizer.json there
 ]
 # The converter loads tokenizers with trust_remote_code=True. Repo code (the auto_map
 # modules plus the sibling modules they import relatively) is only downloaded for the
@@ -86,9 +87,18 @@ def _set_add_bos_token(model_dir: Path) -> None:
     cfg.write_text(json.dumps(data, indent=2, ensure_ascii=False))
 
 
-# Failures the converter itself tells you how to fix for a vocab-only export:
-# (text in stderr, remedy recorded in the sidecar, how to apply it). Each remedy
-# leaves the vocab and chat template untouched and is recorded, never hidden.
+def _qwen4_vocab(model_dir: Path) -> None:
+    for f in (model_dir / "tokenizer-compat").iterdir():
+        shutil.copy(f, model_dir / f.name)
+    cfg = model_dir / "config.json"
+    data = json.loads(cfg.read_text())
+    data["architectures"] = ["Qwen3_5MoeForConditionalGeneration"]
+    cfg.write_text(json.dumps(data, indent=2))
+
+
+# Failures with a known fix for a vocab-only export, mostly the one the converter
+# names: (text in stderr, remedy recorded in the sidecar, how to apply it). Each
+# remedy leaves the vocab untouched and is recorded, never hidden.
 REMEDIES: list[tuple[str, str, Callable[[Path], None]]] = [
     # Qwen3-Next-style converters count MTP layers from the weight index, which a
     # vocab-only export lacks; --no-mtp only drops the MTP draft tensors.
@@ -101,6 +111,14 @@ REMEDIES: list[tuple[str, str, Callable[[Path], None]]] = [
     ("config.json'", "--mistral-format", lambda _d: None),
     ("MistralCommonBackend has no attribute vocab", "--mistral-format", lambda _d: None),
     ("pre-tokenizer 'tekken' is not supported", "--mistral-format", lambda _d: None),
+    # The pinned converter does not know this architecture (llama.cpp's own class for it,
+    # qwen4exp, reads weights). Export the vendor's tokenizer.json as Qwen3.5 MoE instead.
+    # Tokens, token types and merges equal those in Ollama's published qwen4:latest GGUF
+    # (checked 2027-01-01). tokenizer.ggml.pre does not (qwen35, not qwen4), so use this
+    # file to turn ids into text, not to encode text.
+    ("Model Qwen4MoeForConditionalGeneration is not supported",
+     "tokenizer-compat/* as the tokenizer; config.json: architectures=Qwen3_5MoeForConditionalGeneration",
+     _qwen4_vocab),
 ]
 
 

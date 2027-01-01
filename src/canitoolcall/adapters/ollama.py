@@ -96,6 +96,7 @@ _LIB = "Ollama library model config (registry.ollama.ai, fetched 2027-01-01)"
 PARSER_RULES: tuple[ParserRule, ...] = (
     ParserRule("qwen3-xml", r"Qwen3-Coder", "qwen3-coder", f"{_LIB}: qwen3-coder, qwen3-coder-next"),
     ParserRule("qwen3-xml", r"Qwen3\.[5-9]", "qwen3.5", f"{_LIB}: qwen3.5, qwen3.6; create/metadata.go qwen3_5"),
+    ParserRule("qwen4", r"Qwen4-", "qwen4", f"{_LIB}: qwen4"),
     ParserRule("gpt-oss", r"gpt-oss", "harmony", "server/routes.go shouldUseHarmony: gptoss family -> harmony"),
     ParserRule("glm", r"GLM-4\.7", "glm-4.7", f"{_LIB}: glm-4.7-flash; create/metadata.go glm4 -> glm-4.7"),
     ParserRule("gemma4", r"gemma-4", "gemma4", f"{_LIB}: gemma4"),

@@ -105,7 +105,7 @@ flowchart TB
     T["Official chat-template<br/>renders"] --> F
     E["Engine test-suite<br/>cases"] --> F
     B["Public bug<br/>reports"] --> F
-    F["Fixture (623 total, each with provenance)<br/>raw output · token ids · tools · expected parse"]
+    F["Fixture (662 total, each with provenance)<br/>raw output · token ids · tools · expected parse"]
     F --> N["Parse once,<br/>non-streaming"]
     F --> K["Stream it, split 8 ways<br/>one · special · token · 5 seeded random"]
     N --> P["Each engine's own parser code<br/>vLLM · vLLM Rust · SGLang · llama.cpp · Ollama · transformers · mlx-lm<br/>pinned versions · offline · no GPU · no weights"]
@@ -161,7 +161,7 @@ Lookup exits 0 even when the status is `fail`, so scripts must read the JSON. Se
 
 ## Families and engines
 
-- **Model families:** `qwen3-hermes`, `qwen3-xml`, `gpt-oss`, `deepseek`, `kimi`, `glm`, `minimax`, `llama`, `mistral`, `gemma4`, `nemotron` and `seed-oss`. Each has format notes with their sources in [`docs/formats/`](docs/formats/README.md).
+- **Model families:** `qwen3-hermes`, `qwen3-xml`, `gpt-oss`, `deepseek`, `kimi`, `glm`, `minimax`, `llama`, `mistral`, `gemma4`, `nemotron`, `seed-oss` and `qwen4`. Each has format notes with their sources in [`docs/formats/`](docs/formats/README.md).
 - **Engine pins in this checkout**
 
   | Engine | Version |

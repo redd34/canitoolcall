@@ -14,7 +14,7 @@ binary in the wheel) has its own parsers; the ``vllm_rust`` adapter runs it.
 
 1. **Tokenizer:** ``vllm.tokenizers.get_tokenizer(repo, revision=...,
    trust_remote_code=True, tokenizer_mode=...)``. The mode is ``mistral`` for
-   Mistral fixtures, the DeepSeek V3.2+/Kimi K3 mode that ``ModelConfig``
+   Mistral fixtures, the DeepSeek V3.2+/Kimi K3/Qwen4 mode that ``ModelConfig``
    derives from ``config.json`` architectures, else ``auto``.
 2. **Parser class:** ``ParserManager.get_parser(tool_parser_name,
    reasoning_parser_name, enable_auto_tools=True, model_name=repo,
@@ -144,6 +144,9 @@ PARSERS: dict[str, tuple[ModelRule, ...]] = {
             "Qwen3.5+ model cards: --tool-call-parser qwen3_coder --reasoning-parser qwen3",
         ),
     ),
+    "qwen4": (
+        _rule(r"Qwen4-", "qwen4", "qwen4", "vllm/parser/qwen4.py, written for this model; docs/formats/qwen4.md"),
+    ),
     "gpt-oss": (_rule(r"gpt-oss", "openai", "openai_gptoss", "vLLM gpt-oss recipe; HarmonyParser (is_harmony)"),),
     "deepseek": (
         _rule(r"DeepSeek-V4\.1", "deepseek_v41", "deepseek_v41", "docs/formats/deepseek.md (vLLM v0.36.0 row)"),
@@ -234,6 +237,7 @@ ARCH_TOKENIZER_MODES: dict[str, str] = {
     "DeepseekV4ForCausalLM": "deepseek_v4",
     "DeepseekV4ForConditionalGeneration": "deepseek_v4",
     "DeepseekV41ForCausalLM": "deepseek_v41",
+    "Qwen4MoeForConditionalGeneration": "qwen4",
 }
 
 # vllm/renderers/registry.py (_VLLM_RENDERERS): tokenizer mode -> (module, renderer class).
@@ -579,7 +583,7 @@ class VllmAdapter(Adapter):
                 "mistral_common": _dist_version("mistral-common"),
                 "tokenizer_version": str(getattr(version, "value", version)) if version is not None else None,
             }
-        elif mode in ("deepseek_v32", "deepseek_v4", "deepseek_v41", "kimi_k3"):
+        elif mode in ("deepseek_v32", "deepseek_v4", "deepseek_v41", "kimi_k3", "qwen4"):
             module = {
                 "deepseek_v32": "vllm.tokenizers.deepseek_v32_encoding",
                 "deepseek_v4": "vllm.tokenizers.deepseek_v4_encoding",
@@ -744,6 +748,12 @@ class VllmAdapter(Adapter):
             k3._prepare_k3_conversation(messages, k3_conversation, tool_attrs)
             raw_prompt = k3.KimiK3Renderer._apply_chat_template(
                 SimpleNamespace(get_tokenizer=lambda: tok, _thinking_efforts=efforts), k3_conversation, params
+            )
+        elif mode == "qwen4":
+            # Qwen4Renderer.render_messages: parse_chat_messages(content_format="openai") gives text parts.
+            qwen4_conversation = [{**m, "content": [{"type": "text", "text": m["content"]}]} for m in messages]
+            raw_prompt = _imp("vllm.renderers.qwen4").Qwen4Renderer._apply_chat_template(
+                SimpleNamespace(get_tokenizer=lambda: tok), qwen4_conversation, params
             )
         else:
             hf = _imp("vllm.renderers.hf")

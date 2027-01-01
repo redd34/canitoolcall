@@ -1,0 +1,34 @@
+{
+  "slug": "qwen4",
+  "name": "Qwen4",
+  "spec_version": "0.2",
+  "has_reasoning": true,
+  "markers": [
+    "<tool_call>",
+    "</tool_call>",
+    "<function=",
+    "</function>",
+    "<parameter=",
+    "</parameter>",
+    "<think>",
+    "</think>",
+    "<|im_start|>",
+    "<|im_end|>",
+    "<|endoftext|>"
+  ],
+  "reference_models": [
+    {
+      "repo": "Qwen/Qwen4-35B-A3B",
+      "revision": "c93e56b88723044caa5fb44d752795e41f7a0cc8",
+      "variant": "qwen4",
+      "default_generation_prompt": "<|im_start|>assistant\n<think>",
+      "stop_tokens": [
+        "<|im_end|>",
+        "<|endoftext|>"
+      ],
+      "tokenizer_mode": "hf"
+    }
+  ],
+  "format_notes": "docs/formats/qwen4.md",
+  "notes": "The Qwen3-Coder call markup with no newline around the think block, the content or the calls. There is no Jinja template at the repo root: encoding_qwen4.py is the official renderer. It encodes quoted tags as ordinary tokens, so only output_token_ids tell a quoted tag from a real one. The tokenizer is tiktoken-based and needs trust_remote_code. Generator: scripts/fixtures/qwen4/build.py."
+}

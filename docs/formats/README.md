@@ -20,12 +20,13 @@ These notes are the reference for writing fixtures. Every rendered example in th
 | [`gemma4`](gemma4.md) | Gemma 4 (and a note on Gemma 3) | gemma-4-31B-it, 26B-A4B-it, 12B-it, E4B/E2B-it | `<\|tool_call>call:NAME{key:<\|"\|>str<\|"\|>,n:3}<tool_call\|>`: **not JSON** |
 | [`nemotron`](nemotron.md) | NVIDIA Nemotron 3 and 3.5 (added 2026-11-19) | Nemotron-3-Nano-4B, 3-Nano-30B-A3B, 3-Super-120B-A12B, 3.5-Lightning-30B-A3B, 3-Ultra-550B-A55B | the `qwen3-xml` call block (`<tool_call>\n<function=NAME>\n<parameter=K>\nV\n</parameter>…`) + `<think>` pre-filled; before a call it closes with `\n</think>\n` (3) or `</think>\n` (3.5), before an answer with `\n</think>\n` (3) or a bare `</think>` (3.5) |
 | [`seed-oss`](seed-oss.md) | ByteDance Seed-OSS (added 2026-11) | Seed-OSS-36B-Instruct | `<seed:tool_call>\n<function=NAME>\n<parameter=K>V</parameter>…` + `<seed:think>`; non-string values are Python `str()` |
+| [`qwen4`](qwen4.md) | Qwen4 (added 2027-01-01) | Qwen4-35B-A3B | the `qwen3-xml` call block with no newline before or between calls + `<think>` pre-filled; a tag counts only as its control token |
 
 Cross-family rules for malformed and truncated output are in [`recovery.md`](recovery.md) (accepted, [#36](https://github.com/redd34/canitoolcall/issues/36)).
 
 ### How currency was checked
 The HF API was queried by author on 2027-01-01, sorted by creation date. "New" means released after the models in the table above, and not covered unless it says so.
-- **Qwen:** Qwen4 (2026-12) is new. Qwen3.8 (2026-08) is the newest covered.
+- **Qwen:** Qwen4 (2026-12) is the newest and is covered.
 - **DeepSeek:** V4.1-Flash-1017 and V4.1-Flash-1214 are new. V4.1-Flash (2026-09) is covered.
 - **Moonshot:** Kimi-K3.1-Pro (2026-11) is new. Its `encoding_k3.py` differs from Kimi-K3's current one only in formatting and comments, and `tiktoken.model` is the same file. Its `tokenizer_config.json` differs only in key order and in leaving out an empty `extra_special_tokens`. We have rendered nothing with it.
 - **Z.ai:** GLM-5.4 (2026-12) is new. Its chat template and `tokenizer.json` are the same files as GLM-5.3-Flash's.
@@ -41,7 +42,7 @@ Ranked by how much they are used and how many of our engines parse them, as judg
 
 | Model | License | Format | Parser names |
 |---|---|---|---|
-| Qwen4-35B-A3B | Apache-2.0 | like `qwen3-xml`, rendered by the vendor's `encoding_qwen4.py` | `qwen4` in vLLM 0.36.0, SGLang 1.0.1 and Ollama v0.40.26 |
+
 | Muse-Glimmer-1.5-30B | Apache-2.0 | one message per call, with `<atem:invoke name="…">` inside | vLLM `muse` and `muse_glimmer`, SGLang `muse`, Ollama `glimmer` |
 | Inkling-2-Mini, Inkling-2-Small | Apache-2.0 | `<\|message_model\|>NAME<\|content_invoke_tool_json\|>{…}<\|end_message\|>`. Inkling 1 uses another template | vLLM `inkling`, SGLang and Ollama `inkling2` |
 | MiniCPM5-2B, MiniCPM5-15B-A2.5B | Apache-2.0 | `<function name="N"><param name="K">V</param></function>`. The 2B model writes Python literals (`True`, `None`) | `minicpm5` in vLLM and SGLang, none in Ollama |
@@ -92,6 +93,7 @@ This covers unicode, embedded quotes, nested objects, arrays, integers and paral
 - `mistral-common==1.12.0` for tekken-tokenizer Mistral models
 - DeepSeek's own `encoding/*.py` files for V3.2, V4 and V4.1
 - Moonshot's `encoding_k3.py` for Kimi K3
+- Qwen's `encoding_qwen4.py` for Qwen4
 
 Each HF file was downloaded at the pinned revision (`/resolve/<sha>/…`).
 

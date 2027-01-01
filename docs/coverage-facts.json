@@ -2,7 +2,7 @@
   "generated_by": "uv run python scripts/coverage_facts.py",
   "spec_version": "0.2",
   "corpus": {
-    "fixtures": 623,
+    "fixtures": 662,
     "families": [
       "deepseek",
       "gemma4",
@@ -15,9 +15,10 @@
       "nemotron",
       "qwen3-hermes",
       "qwen3-xml",
+      "qwen4",
       "seed-oss"
     ],
-    "fixtures_digest": "3c5fb66cb99230d598a2cadd2d4dd2ba4d63114cd31f9112fc6f2dccea5071de"
+    "fixtures_digest": "9ab6f1cef82b582c2e8222079f3085e4f984724dbf369b7d8cb1a853824c7a8e"
   },
   "snapshot": {
     "date": "2026-12-17",

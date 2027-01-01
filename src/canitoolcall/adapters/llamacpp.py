@@ -343,6 +343,14 @@ class LlamaCppAdapter(Adapter):
     # -- support / configuration -------------------------------------------------------
 
     def supports(self, family: str, model: str) -> Support:
+        if family == "qwen4":  # recheck at the next pin
+            return Support(
+                False,
+                "llama.cpp a25c9865 cannot load Qwen4: its converter does not support "
+                "Qwen4MoeForConditionalGeneration, and it does not know the pre-tokenizer 'qwen4' "
+                "that Ollama's published Qwen4 GGUF names",
+                "unavailable_assets",
+            )
         if family not in FAMILIES:
             # llama.cpp derives a parser from any chat template; the adapter has no entry for this family.
             return Support(False, f"no llama.cpp configuration for family {family!r}", "unmapped_route")

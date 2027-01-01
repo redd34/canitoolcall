@@ -52,6 +52,7 @@ ALLOW = [
     "chat_template.json",
     "*.jinja",
     "encoding/*.py",
+    "tokenizer-compat/*",  # Qwen4's conventional tokenizer and response template
 ]
 ADAPTER_TEST_PINS = [
     # tests/adapters/test_sglang.py and test_vllm.py render a tool-call turn through these templates

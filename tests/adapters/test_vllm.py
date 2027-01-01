@@ -59,6 +59,7 @@ FAMILY_SLUGS = (
     "gemma4",
     "nemotron",
     "seed-oss",
+    "qwen4",
 )
 
 # --------------------------------------------------------------------------- fast (no engine)
@@ -107,6 +108,7 @@ FAMILY_SLUGS = (
         ("nemotron", "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16", "qwen3_coder", "nemotron_v3"),
         ("nemotron", "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16", "qwen3_coder", "nemotron_v3"),
         ("seed-oss", "ByteDance-Seed/Seed-OSS-36B-Instruct", "seed_oss", "seed_oss"),
+        ("qwen4", "Qwen/Qwen4-35B-A3B", "qwen4", "qwen4"),
     ],
 )
 def test_parser_map(family: str, model: str, tool: str, reasoning: str | None) -> None:

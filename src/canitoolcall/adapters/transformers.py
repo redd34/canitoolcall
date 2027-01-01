@@ -41,7 +41,9 @@ byte-identical and ``tokenizer_config.json`` identical apart from
 ``chat_template``/``response_template``, or the replay is a harness error. The
 chat templates themselves are not compared: such a replay combines the prompt
 and tokenizer of the fixture pin with the ``response_template`` of the newer
-revision (for Qwen3.8-27B the two ``chat_template.jinja`` files do differ). At
+revision (for Qwen3.8-27B the two ``chat_template.jinja`` files do differ).
+For Qwen4 all of it comes from the repo's ``tokenizer-compat/`` folder
+(:data:`SUBFOLDERS`), not from the remote-code tokenizer at the root. At
 load time the adapter re-checks that the downloaded ``tokenizer_config.json``
 contains ``response_template``. Response templates
 copied from transformers' tests, and the ``transformers serve`` fallbacks
@@ -95,13 +97,22 @@ QWEN3_XML_REPOS: dict[str, str] = {
 }
 """Verified 2026-11-19."""
 
-PINNED_REPOS: dict[str, str] = {**GEMMA4_REPOS, **QWEN3_XML_REPOS}
+QWEN4_REPOS: dict[str, str] = {"Qwen/Qwen4-35B-A3B": "c93e56b88723044caa5fb44d752795e41f7a0cc8"}
+"""Verified 2027-01-01. The template is in the :data:`SUBFOLDERS` folder, not at the repo root."""
+
+PINNED_REPOS: dict[str, str] = {**GEMMA4_REPOS, **QWEN3_XML_REPOS, **QWEN4_REPOS}
 """Hub repos verified to ship ``response_template`` in ``tokenizer_config.json``,
 with the revision the check was made at; the template is read from it."""
+
+SUBFOLDERS: dict[str, str] = {"Qwen/Qwen4-35B-A3B": "tokenizer-compat"}
+"""Repos whose transformers tokenizer is in a subfolder. Qwen4's tokenizer README gives this folder, and
+``parse_response`` with its template, for conventional transformers use. A default load of the repo gets the
+remote-code tokenizer at the root, which has no ``response_template``."""
 
 FAMILY_REPOS: dict[str, frozenset[str]] = {
     "gemma4": frozenset(GEMMA4_REPOS),
     "qwen3-xml": frozenset(QWEN3_XML_REPOS),
+    "qwen4": frozenset(QWEN4_REPOS),
 }
 """Family slug -> repos whose Hub-shipped ``response_template`` is the parser.
 
@@ -178,6 +189,7 @@ class _Loaded:
     repo: str
     revision: str
     template_revision: str
+    template_file: str
     tok: Any
     template: dict[str, Any]
     template_sha256: str
@@ -259,16 +271,26 @@ class TransformersAdapter(Adapter):
             with open(hf_hub_download(repo, name, revision=rev), "rb") as f:
                 return f.read()
 
+        folder = SUBFOLDERS.get(repo)
+        template_file = f"{folder}/{TEMPLATE_FILE}" if folder else TEMPLATE_FILE
         template_revision = PINNED_REPOS.get(repo, revision)
-        template_config = json.loads(read(template_revision, TEMPLATE_FILE))
+        template_config = json.loads(read(template_revision, template_file))
         shipped = template_config.get("response_template")
         if not isinstance(shipped, dict):
             # Harness problem: the static coverage table is stale for this revision.
-            raise RuntimeError(f"{repo}@{template_revision} does not ship a response_template in {TEMPLATE_FILE}")
-        tok = AutoTokenizer.from_pretrained(repo, revision=revision)
+            raise RuntimeError(f"{repo}@{template_revision} does not ship a response_template in {template_file}")
+        if folder:
+            # Loaded from disk: with subfolder=, transformers asks the Hub for a config.json the folder
+            # does not have, which fails offline.
+            snapshot = _engine("huggingface_hub").snapshot_download(
+                repo, revision=revision, allow_patterns=f"{folder}/*"
+            )
+            tok = AutoTokenizer.from_pretrained(f"{snapshot}/{folder}")
+        else:
+            tok = AutoTokenizer.from_pretrained(repo, revision=revision)
         if template_revision == revision:
             if getattr(tok, "response_template", None) != shipped:
-                raise RuntimeError(f"{repo}@{revision}: tokenizer.response_template differs from {TEMPLATE_FILE}")
+                raise RuntimeError(f"{repo}@{revision}: tokenizer.response_template differs from {template_file}")
         elif read(revision, "tokenizer.json") != read(template_revision, "tokenizer.json") or not same_tokenizer(
             json.loads(read(revision, TEMPLATE_FILE)), template_config
         ):
@@ -278,6 +300,7 @@ class TransformersAdapter(Adapter):
             repo=repo,
             revision=revision,
             template_revision=template_revision,
+            template_file=template_file,
             tok=tok,
             template=shipped,
             template_sha256=response_template_sha256(shipped),
@@ -318,7 +341,7 @@ class TransformersAdapter(Adapter):
         return {
             "tool_parser": PARSER_NAME,
             "reasoning_parser": PARSER_NAME,
-            "response_template_source": f"{st.repo}@{st.template_revision}:{TEMPLATE_FILE}",
+            "response_template_source": f"{st.repo}@{st.template_revision}:{st.template_file}",
             "response_template_sha256": st.template_sha256,
             "chat_template_sha256": st.chat_template_sha256,
             "tokenizer": f"{st.repo}@{st.revision}",

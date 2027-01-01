@@ -88,6 +88,7 @@ def test_registered_and_pinned() -> None:
         ("nemotron", "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16", "nemotron-3-nano"),
         ("nemotron", "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-BF16", "nemotron-3-nano"),
         ("nemotron", "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16", "nemotron-3-nano"),
+        ("qwen4", "Qwen/Qwen4-35B-A3B", "qwen4"),
     ],
 )
 def test_parser_selection(family: str, model: str, parser: str) -> None:
