@@ -6,10 +6,12 @@ They are test inputs for the site builder, not published results.
 
 from __future__ import annotations
 
+import gzip
 import json
 from dataclasses import replace
 from html.parser import HTMLParser
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -169,6 +171,33 @@ def test_latest_run_wins_and_versions_sort_naturally() -> None:
     assert m.run_for("vllm", "0.10.0") is new
 
 
+def _one_case(finished: str, **kw: Any) -> RunResults:
+    """A later run of only one passing fixture, as a case page's replay command makes it."""
+    return _run(finished=finished, cases=(CaseResult("qwen3-hermes/other", "qwen3-hermes", Status.PASS),), **kw)
+
+
+def test_a_narrower_later_run_never_replaces_a_wider_one() -> None:
+    full = _sample_runs()[0]
+    matrix = build_matrix([full, one := _one_case("2026-09-26T00:00:00Z")])
+    cell = matrix.cell("qwen3-hermes", "vllm", "0.30.0")
+    assert cell is not None and cell.status is Status.FAIL
+    assert matrix.run_for("vllm", "0.30.0") is full and matrix.ignored == (one,)
+    # The same fixtures with fewer strategies is narrower too.
+    fewer = _run(finished="2026-09-26T00:00:00Z", cases=full.cases, strategies=("one",))
+    assert build_matrix([full, fewer]).run_for("vllm", "0.30.0") is full
+    # A wider later run replaces an earlier one without a word, as does one of equal coverage.
+    early = _one_case("2026-09-24T00:00:00Z")
+    assert build_matrix([full, early]).runs == (full,) and build_matrix([full, early]).ignored == ()
+    again = _run(finished="2026-09-26T00:00:00Z", cases=full.cases)
+    assert build_matrix([again, full]).run_for("vllm", "0.30.0") is again
+
+
+def test_runs_that_each_cover_something_else_are_refused() -> None:
+    other = _run(finished="2026-09-26T00:00:00Z", cases=(CaseResult("gemma4/x", "gemma4", Status.PASS),))
+    with pytest.raises(ValueError, match=r"vllm 0\.30\.0 .*2026-09-25T10:00:00Z \(4 cases\).*2026-09-26T00:00:00Z \(1"):
+        build_matrix([*_sample_runs(), other])
+
+
 def test_release_and_development_runs_of_one_version_are_not_merged() -> None:
     import dataclasses
 
@@ -209,10 +238,10 @@ def test_repro_command_targets_failing_strategies() -> None:
     cmd = repro_command(_failing_case(), "vllm", "fixtures/qwen3-hermes/sample.jsonl")
     assert cmd == (
         "uv run canitoolcall run --engine vllm --fixtures fixtures/qwen3-hermes/sample.jsonl "
-        f"--id {_failing_case().fixture_id} --strategy token --observed all"
+        f"--id {_failing_case().fixture_id} --strategy token --observed all --out results/repro"
     )
     only_nonstream = CaseResult("f/x", "f", Status.FAIL, (_check("expected_match", "nonstream", Status.FAIL),))
-    assert repro_command(only_nonstream, "sglang", None).endswith("--family f --id f/x --strategy one --observed all")
+    assert " --family f --id f/x --strategy one --observed all" in repro_command(only_nonstream, "sglang", None)
     split = CaseResult("f/x", "f", Status.FAIL, (_check("split_invariance", "*", Status.FAIL),))
     assert "--strategy *" not in repro_command(split, "vllm", None)
 
@@ -237,6 +266,45 @@ def test_load_results_roundtrip_and_errors(tmp_path: Path) -> None:
 
 
 # --------------------------------------------------------------------------- rendering
+
+
+def test_site_names_the_ignored_results_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    results = _write(tmp_path, _sample_runs())
+    _one_case("2026-09-26T00:00:00Z").write(results / "vllm-0.30.0-later.json")
+    render_site(results, tmp_path / "site", fixtures_dir=tmp_path / "none")
+    data = json.loads((tmp_path / "site" / "matrix.json").read_text(encoding="utf-8"))
+    assert {e["name"]: e["data"] for e in data["engines"]}["vllm"] == "data/vllm-0.30.0.json"
+    err = capsys.readouterr().err
+    assert "ignored vllm-0.30.0-later.json" in err and "vllm-0.30.0.json covers more" in err
+    page = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
+    assert "the latest run that covers every fixture and strategy of the others is shown" in page
+
+
+def test_site_refuses_two_files_with_one_published_name(tmp_path: Path) -> None:
+    results = _write(tmp_path, _sample_runs())
+    with gzip.open(results / "vllm-0.30.0.json.gz", "wb") as f:
+        f.write((results / "vllm-0.30.0.json").read_bytes())
+    with pytest.raises(ValueError, match=r"vllm-0\.30\.0\.json and .*\.json\.gz"):
+        render_site(results, tmp_path / "site", fixtures_dir=tmp_path / "none")
+
+
+def test_site_shows_a_lone_surrogate_as_an_escape(tmp_path: Path) -> None:
+    odd = ParseResult(content="\ud83d", tool_calls=(ParsedToolCall("f", '{"q": "\\ud83d"}'),))
+    case = _failing_case()
+    case = replace(
+        case,
+        checks=(*case.checks, _check("no_leakage", "one", Status.FAIL, "left over: \ud83d")),
+        observed=Observation(nonstream=odd, streams={"one": odd}),
+    )
+    skipped = CaseResult("gemma4/x", "gemma4", Status.UNSUPPORTED, reason="no parser for \ud83d")
+    run = _run(cases=(case, skipped))
+    results = _write(tmp_path, [run])
+    assert load_results(results) == [run]
+    render_site(results, tmp_path / "site", fixtures_dir=tmp_path / "none")
+    page = (tmp_path / "site" / "cells/vllm/0.30.0/qwen3-hermes.html").read_text(encoding="utf-8")
+    assert "left over: \\ud83d" in page
+    cells = json.loads((tmp_path / "site" / "matrix.json").read_bytes())["cells"]
+    assert [r["reason"] for c in cells for r in c["unsupported_reasons"]] == ["no parser for \ud83d"]
 
 
 class _Html(HTMLParser):
@@ -462,6 +530,7 @@ def test_cli_matrix_empty_results_dir_hints_at_snapshots(tmp_path: Path, capsys:
     results = tmp_path / "results"
     _write(results / "x", _sample_runs()).rename(results / "2026-01-01")
     (results / "x").rmdir()
+    _sample_runs()[0].write(results / "repro" / "vllm-0.30.0.json")  # a case page's replay, not a snapshot
     assert main(["matrix", "--results", str(results), "--out", str(tmp_path / "o")]) == EXIT_ERROR
     err = capsys.readouterr().err
     assert "no results files" in err and "2026-01-01" in err

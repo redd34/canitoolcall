@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -326,8 +327,16 @@ def _env_arg(value: str) -> tuple[str, str]:
     return key, val
 
 
+def _check_out_dir(out: Path) -> None:
+    """Fail before a long replay, not after it, when ``out`` cannot hold the results. Creates nothing."""
+    existing = next(p for p in (out, *out.absolute().parents) if p.exists() or p.is_symlink())
+    if not existing.is_dir() or not os.access(existing, os.W_OK | os.X_OK):
+        raise ValueError(f"cannot write to --out {out}: {existing} is not a writable directory")
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     from canitoolcall.chunking import parse_strategies
+    from canitoolcall.matrix import unsupported_reasons
     from canitoolcall.runner import FixtureValidationError, RunConfig, WorkerError, run
 
     try:
@@ -347,19 +356,31 @@ def cmd_run(args: argparse.Namespace) -> int:
             validate=not args.no_validate,
             track=args.track,
         )
+        _check_out_dir(cfg.out_dir)
         results = run(cfg)
     except WorkerError as e:
         return _worker_failed("run", args.engine, e)
-    except (FixtureValidationError, ValueError, FileNotFoundError) as e:
+    except (FixtureValidationError, ValueError, OSError) as e:
         print(f"canitoolcall run: {e}", file=sys.stderr)
         return EXIT_ERROR
-    path = results.write(results.output_path(cfg.out_dir))
+    try:
+        path = results.write(results.output_path(cfg.out_dir))
+    except OSError as e:
+        print(f"canitoolcall run: cannot write the results: {e}", file=sys.stderr)
+        return EXIT_ERROR
     summary = results.summary()
     totals = summary["totals"]
     print(f"{results.engine.name} {results.engine.version}: {len(results.cases)} case(s) -> {path}")
     for fam, counts in summary["by_family"].items():
         print(f"  {fam:14} " + "  ".join(f"{k}={v}" for k, v in counts.items() if v))
     print("  total          " + "  ".join(f"{k}={v}" for k, v in totals.items()))
+    if totals["unsupported"] == len(results.cases):
+        main = unsupported_reasons(results.cases)[0]
+        print(
+            f"canitoolcall run: no parser verdict: all {len(results.cases)} case(s) are unsupported, "
+            f"{main['count']} of them because: {main['reason'] or main['code']}",
+            file=sys.stderr,
+        )
     return EXIT_FAILURES if totals["fail"] or totals["error"] else EXIT_OK
 
 
@@ -458,8 +479,6 @@ def cmd_compare(args: argparse.Namespace) -> int:
 
 
 def cmd_probe(args: argparse.Namespace) -> int:
-    import os
-
     from canitoolcall.probe import (
         API_MODES,
         ProbeRequestError,

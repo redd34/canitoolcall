@@ -332,7 +332,7 @@ class WorkerClient:
         if proc is None or proc.stdin is None or proc.poll() is not None:
             raise self._crashed("worker is not running")
         try:
-            proc.stdin.write(json.dumps(msg, ensure_ascii=False) + "\n")
+            proc.stdin.write(json.dumps(msg) + "\n")  # ASCII, so lone surrogates survive
             proc.stdin.flush()
         except (BrokenPipeError, OSError, ValueError) as e:
             raise self._crashed(f"cannot write to worker ({e})") from e
