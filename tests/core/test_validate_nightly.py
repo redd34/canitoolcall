@@ -405,8 +405,22 @@ def test_changed_pin_lists_changes_and_passes(
     _tonight(nights, "vllm", Status.FAIL, commit)
     assert _compare(nights) == 0
     out = capsys.readouterr().out
-    assert "pin changed from 1.0 (commit aaaaaaaaaaaa), so changes do not block: 1 status change(s)" in out
+    assert "pin changed from 1.0 (commit aaaaaaaaaaaa), so only lost support blocks: 1 status change(s)" in out
     assert "  - pass -> fail: 1: " in out and "acknowledge" not in out
+
+
+def test_lost_support_at_a_changed_pin_blocks_until_acknowledged(
+    nights: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _tonight(nights, "vllm", Status.UNSUPPORTED, "b" * 40)
+    assert _compare(nights) == 1
+    out, err = capsys.readouterr()
+    assert "vllm: 1 passing fixture(s) became unsupported at the new pin 1.0 (commit bbbbbbbbbbbb)" in err
+    (entry,) = [json.loads(ln) for ln in out.splitlines() if ln.startswith("{")]
+    assert (entry["commit"], entry["from"], entry["to"]) == ("b" * 40, "pass", "unsupported")
+    _acknowledge(nights, commit="b" * 40, to="unsupported")
+    assert _compare(nights) == 0
+    assert "pass -> unsupported (acknowledged, line 1): 1: " in capsys.readouterr().out
 
 
 def test_same_pin_is_preferred_over_a_newer_published_version(nights: Path) -> None:
@@ -509,7 +523,7 @@ def _step(step_id: str) -> str:
     return step
 
 
-def _run_step(step_id: str, cwd: Path, not_compared: str = "") -> tuple[int, str]:
+def _run_step(step_id: str, cwd: Path, not_compared: str = "", engine_jobs: str = "success") -> tuple[int, str]:
     """Run a step as the runner does, with a stand-in for ``uv run python``; return its exit code and job summary."""
     body = textwrap.dedent(_step(step_id).split("        run: |\n", 1)[1])
     (cwd / "bin").mkdir(exist_ok=True)
@@ -521,7 +535,7 @@ def _run_step(step_id: str, cwd: Path, not_compared: str = "") -> tuple[int, str
         **os.environ,
         "PATH": f"{cwd / 'bin'}{os.pathsep}{os.environ['PATH']}",
         "GITHUB_STEP_SUMMARY": str(cwd / "summary.md"),
-        "ENGINE_JOBS": "success",
+        "ENGINE_JOBS": engine_jobs,
         "NOT_COMPARED": not_compared,
     }
     cmd = ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", body]
@@ -543,6 +557,10 @@ def test_workflow_blocks_and_explains_in_the_job_summary(tmp_path: Path) -> None
     code, summary = _run_step("validate", tmp_path, not_compared="this repository is not redd34/canitoolcall")
     assert code == 0 and "**Status changes are not checked: this repository is not redd34/canitoolcall.**" in summary
 
+    # Good reports are not enough: an engine job fails when one of its engine tests does.
+    code, _ = _run_step("validate", tmp_path, not_compared="not compared", engine_jobs="failure")
+    assert code == 1
+
     shutil.rmtree(tmp_path / "published-results")
     code, summary = _run_step("validate", tmp_path)
     assert code == 1 and "cannot check status changes" in summary
@@ -556,3 +574,8 @@ def test_workflow_fetches_the_published_results_before_validating() -> None:
     assert "--site https://redd34.github.io/canitoolcall/ --out published-results" in fetch
     assert "github.repository != 'redd34/canitoolcall'" in NIGHTLY
     assert "steps.baseline.outcome == 'failure'" in NIGHTLY
+
+
+def test_an_engine_job_failure_is_never_ignored() -> None:
+    assert "continue-on-error" not in NIGHTLY
+    assert "ENGINE_JOBS: ${{ needs.run.result }}" in _step("validate")

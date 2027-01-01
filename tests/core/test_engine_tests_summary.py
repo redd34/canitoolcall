@@ -44,11 +44,19 @@ def test_counts_passed_failed_errored_and_skipped(tmp_path: Path) -> None:
     assert "FAILED" in summary and "`tests.adapters.test_vllm::test_bad`" in summary
 
 
+NO_FAILURES = JUNIT.replace('<failure message="boom" />', "").replace('<error message="fixture" />', "")
+
+
 def test_all_passed_is_ok(tmp_path: Path) -> None:
-    junit = JUNIT.replace('<failure message="boom" />', "").replace('<error message="fixture" />', "")
-    rc, report, summary = _run(tmp_path, junit, 0)
+    rc, report, summary = _run(tmp_path, NO_FAILURES.replace('<skipped message="not cached" />', ""), 0)
     assert rc == 0 and report["ok"] and report["problems"] == []
-    assert summary.startswith("**vllm engine tests: ok.** 4 executed (4 passed, 0 failed), 2 skipped")
+    assert summary.startswith("**vllm engine tests: ok.** 6 executed (6 passed, 0 failed), 0 skipped")
+
+
+def test_a_skipped_test_is_a_problem(tmp_path: Path) -> None:
+    rc, report, summary = _run(tmp_path, NO_FAILURES, 0)
+    assert rc == 1 and report["problems"] == ["2 engine test(s) skipped although the engine set up"]
+    assert "- skipped 2: not cached" in summary
 
 
 def test_everything_skipped_is_an_unexpected_zero(tmp_path: Path) -> None:

@@ -5,10 +5,11 @@
         --pytest-exit "$code" --json nightly-results/engine-tests/vllm.json --summary "$GITHUB_STEP_SUMMARY"
 
 Prints a Markdown line (appended to --summary too) and writes executed, passed,
-failed and skipped counts to --json. Exits 1 when a test failed, pytest itself
-failed, or no test executed: an engine that set up successfully must run its
-marked tests, so zero means the selection or the skip logic is broken. Keep the
-JSON out of the results directory's top level, which holds only results files.
+failed and skipped counts to --json. Exits 1 when a test failed or was skipped,
+pytest itself failed, or no test executed: an engine that set up successfully must
+run all its marked tests, so a skip means a file is missing, and zero means the
+selection or the skip logic is broken. Keep the JSON out of the results directory's
+top level, which holds only results files.
 """
 
 from __future__ import annotations
@@ -52,6 +53,8 @@ def summarize(engine: str, junit: Path, pytest_exit: int) -> dict[str, Any]:
         problems.append("unexpected zero: no engine test executed although the engine set up")
     if failed:
         problems.append(f"{len(failed)} engine test(s) failed")
+    if skips and executed:
+        problems.append(f"{sum(skips.values())} engine test(s) skipped although the engine set up")
     if pytest_exit != 0 and executed and not failed:
         problems.append(f"pytest exited {pytest_exit}")
     return {

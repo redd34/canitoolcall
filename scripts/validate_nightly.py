@@ -9,7 +9,9 @@
 scripts/carry_forward.py). Reports are compared with them by fixture ID, on the
 status the matrix publishes. At an unchanged engine pin (name, version and commit)
 every status change is a problem unless scripts/acknowledged_changes.jsonl explains
-it, even if the fixture corpus changed. At a changed pin the changes are only listed.
+it, even if the fixture corpus changed. At a changed pin the changes are only listed,
+except that a passing fixture that became unsupported needs an entry too: that is the
+usual sign of an adapter that no longer fits the engine.
 A report in which no fixture passes is refused at any pin, with or without --previous.
 See "Unexplained status changes" in docs/PUBLISHING.md.
 
@@ -50,6 +52,7 @@ OPTIONAL = {"mlx_lm"}
 MAX_IDS = 20
 """Fixture IDs listed per group of changes. Entries to paste are never cut."""
 
+PASSING = {Status.PASS.value, Status.SOFT_PASS.value}
 _PUBLISHABLE = [s.value for s in Status if s is not Status.ERROR]
 _ACK_PROPERTIES: dict[str, Any] = {
     "engine": {"enum": sorted(ENGINES)},
@@ -146,10 +149,10 @@ def compare_published(
         for fid in sorted(before.keys() & now.keys()):
             if before[fid] != now[fid]:
                 change = (engine, *_pin(run), before[fid], now[fid], fid)
-                number = explained.get(change) if same_pin else None
+                number = explained.get(change)
                 groups.setdefault((before[fid], now[fid], number), []).append(fid)
         total = sum(map(len, groups.values()))
-        pin = "same pin" if same_pin else f"pin changed from {_pin_label(old)}, so changes do not block"
+        pin = "same pin" if same_pin else f"pin changed from {_pin_label(old)}, so only lost support blocks"
         corpus = "" if old.run.fixtures_digest == run.run.fixtures_digest else "; fixture corpus changed"
         lines.append(
             f"- **{engine}** {_pin_label(run)}, {pin}{corpus}: "
@@ -161,7 +164,7 @@ def compare_published(
             if number is not None:
                 used.add(number)
                 note = f" (acknowledged, line {number})"
-            elif same_pin:
+            elif same_pin or (was in PASSING and is_now == Status.UNSUPPORTED.value):
                 unexplained += len(ids)
                 note = " (**not acknowledged**)"
                 version, commit = _pin(run)
@@ -174,6 +177,8 @@ def compare_published(
         if unexplained:
             problems.append(
                 f"{engine}: {unexplained} unacknowledged status change(s) at the unchanged pin {_pin_label(run)}"
+                if same_pin
+                else f"{engine}: {unexplained} passing fixture(s) became unsupported at the new pin {_pin_label(run)}"
             )
     lines += [
         f"- Note: {ACKNOWLEDGED.name} line {number} ({a['engine']} {a['version']}, {a['from']} -> {a['to']}) "
@@ -303,7 +308,7 @@ def _check_report(
     if run.summary() != data["summary"]:
         raise ValueError(f"{engine}: summary differs from cases")
     # Checked at any pin: a new pin or a new engine has no comparison to catch a report where nothing works.
-    if not {Status.PASS.value, Status.SOFT_PASS.value} & set(_statuses(run).values()):
+    if not PASSING & set(_statuses(run).values()):
         raise ValueError(f"{engine}: no fixture passes, so the adapter or its environment is probably broken")
 
 
