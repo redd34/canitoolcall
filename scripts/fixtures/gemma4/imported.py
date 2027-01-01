@@ -73,7 +73,24 @@ GET_STATUS = _tool("get_status", {})
 WEATHER_NESTED = _tool(
     "get_weather", {"location": {"type": "string"}, "nested": {"type": "array"}, "details": {"type": "object"}}
 )
+TODO_WRITE = _tool("todo_write", {"todos": {"type": "array", "items": {"type": "object"}}})
+TERMINAL = _tool("terminal", {"command": {"type": "string"}})
 CREATE_WORKFLOW = _tool("create_workflow", {"name": {"type": "string"}, "connections": {"type": "object"}})
+
+
+OLLAMA_20898: dict[str, Any] = {
+    "kind": "bug_report",
+    "source_url": "https://github.com/ollama/ollama/issues/20898",
+    "revision": "issue body (2026-12-25)",
+    "license": "NOASSERTION",
+}
+NO_BRACE: dict[str, Any] = {
+    "expected_error": {
+        "reason": "The model wrote a shell command where the tool name and '{' belong. 'terminal' is never named, so "
+        "a parser would have to guess the call. It must not return one.",
+        "accept": ["no_tool_calls", "content_passthrough", "exception"],
+    }
+}
 
 
 @dataclass(frozen=True)
@@ -289,5 +306,61 @@ FIXTURES: list[Imported] = [
         ),
         ["single-call", "nested-json", "regression", "x-key-with-space"],
         "The 'bare key with spaces' input of the issue's parser-level Go test. Ollama dropped the whole call.",
+    ),
+    Imported(
+        "bug-ollama-20578-doubled-string-delimiter",
+        "bug-reports",
+        {
+            "kind": "bug_report",
+            "source_url": "https://github.com/ollama/ollama/issues/20578",
+            "revision": "issue body (2026-12-16)",
+            "license": "NOASSERTION",
+        },
+        [TODO_WRITE],
+        '<|tool_call>call:todo_write{todos:[{content:<|"|>Implement gen_data.py<|"|>,status:<|"|>in_progress<|"|>},'
+        '{content:<|"|>Generate final files and commit to git<|"|>,status:<|"|>pending<|"|><|"|>}]}<tool_call|>',
+        ok(
+            [
+                (
+                    "todo_write",
+                    {
+                        "todos": [
+                            {"content": "Implement gen_data.py", "status": "in_progress"},
+                            {"content": "Generate final files and commit to git", "status": "pending"},
+                        ]
+                    },
+                )
+            ]
+        ),
+        ["single-call", "nested-json", "malformed", "regression", "x-derived"],
+        "Derived, not quoted: the issue's log replaces the middle list items with '...' and omits the call markers. "
+        "This is the quoted first and last item, joined, inside <|tool_call>...<tool_call|>. 'pending' is closed by "
+        'its own <|"|>. The second <|"|> has no content before the closing brackets, and dropping it is the only '
+        "reading in which the brackets close the call, so the call must be recovered. The tool schema is not in the "
+        "issue.",
+    ),
+    Imported(
+        "bug-ollama-20898-command-as-name",
+        "bug-reports",
+        OLLAMA_20898,
+        [TERMINAL],
+        '<|tool_call>call:python3:~/tools/calc.py calc "17 * 23"<tool_call|>',
+        NO_BRACE,
+        ["malformed", "regression", "x-derived"],
+        "Derived: the call text is quoted from the issue, where the reporter shortened the path, and the "
+        "<|tool_call>...<tool_call|> markers that Ollama's log omits are added. The issue names the 'terminal' tool "
+        "and its 'command' argument, not the full schema. 'exception' is accepted because the issue calls a failed "
+        "request better than a silent empty reply; what it asks for is an error that carries the text.",
+    ),
+    Imported(
+        "bug-ollama-20898-command-with-call-ending",
+        "bug-reports",
+        OLLAMA_20898,
+        [TERMINAL],
+        '<|tool_call>call:python3 ~/tools/notes.py search milk<|"|>}<tool_call|>',
+        NO_BRACE,
+        ["malformed", "regression", "x-derived"],
+        "Derived in the same way as gemma4/bug-ollama-20898-command-as-name. Here the end of a normal "
+        'terminal{command:<|"|>...<|"|>} call is present and its beginning is missing.',
     ),
 ]

@@ -97,6 +97,8 @@ Because the tool and think markers are non-special added tokens, they are single
 | Parallel multi-call streaming fails with `tool_choice="auto"` on Qwen3-Thinking | https://github.com/sgl-project/sglang/issues/9654 |
 | `array<object>` parameter values fail `p.json()`; a partial tool_call leaks to the client and poisons history | https://github.com/ggml-org/llama.cpp/issues/21771 |
 | qwen3 parser returns HTTP 500 when output is truncated | https://github.com/ollama/ollama/issues/14570 |
+| `<tool_call>` mentioned in the reasoning loses the real call (vLLM) | https://github.com/redd34/canitoolcall/issues/119 |
+| A call missing its outer `}` parses differently per token grouping (SGLang, vLLM) | https://github.com/redd34/canitoolcall/issues/117 |
 
 **Fixture tags to cover:**
 - `parallel`
@@ -108,7 +110,7 @@ Because the tool and think markers are non-special added tokens, they are single
 - `think-no-open-tag` (Thinking-2507)
 - `marker-in-string` (an argument containing the literal text `</tool_call>`)
 
-## Fixture corpus (`fixtures/qwen3-hermes/`, 50 fixtures)
+## Fixture corpus (`fixtures/qwen3-hermes/`, 52 fixtures)
 
 Regenerate with `.venvs/transformers/bin/python scripts/fixtures/qwen3-hermes/build.py`. Add `--check` to confirm that the committed files are up to date. The script downloads only tokenizer and template files, at these pinned revisions:
 - Qwen3-0.6B `c1899de` (hybrid)
@@ -121,7 +123,7 @@ Their templates are byte-identical to the 8B/32B/30B-A3B/235B siblings, which ea
 |---|---|---|
 | `template_render` | 36 | Official template, `apply_chat_template(tokenize=True)`. Output ids are cut at the first `generation_config` stop id. Covers thinking on and off (`enable_thinking=false` pre-fills an empty think block), Thinking-2507 (the prompt pre-fills `<think>\n`), and Instruct-2507. Truncated fixtures are a token prefix of a render. |
 | `engine_test` | 12 | vLLM `test_hermes_tool_parser.py` and `test_qwen3_reasoning_parser.py`, and SGLang `test_hermes_detector.py` and `TestQwen25Detector` (Apache-2.0, line-anchored). This includes the no-newline `<tool_call>{…}</tool_call>` form and two malformed outputs. |
-| `bug_report` | 2 | sglang#30480: truncation mid-arguments, and truncation at the `<tool_call>` opener. |
+| `bug_report` | 4 | sglang#30480: truncation mid-arguments, and truncation at the `<tool_call>` opener. Our [#119](https://github.com/redd34/canitoolcall/issues/119): `<tool_call>` mentioned in the reasoning. Our [#117](https://github.com/redd34/canitoolcall/issues/117): a call without its outer `}`. |
 
 **Conventions:**
 - **`expected`** holds the fields the template was *given*. The `\n` the template adds inside `<think>` and before `<tool_call>` is not part of them, so engines that keep it get `soft_pass`.

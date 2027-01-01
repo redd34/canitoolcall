@@ -95,8 +95,10 @@
         "7af39318"
       ],
       "fixtures": [
+        "qwen3-hermes/bug-missing-outer-brace",
         "qwen3-hermes/bug-sglang-30480-truncated-at-opener",
         "qwen3-hermes/bug-sglang-30480-truncated-mid-arguments",
+        "qwen3-hermes/bug-tool-call-mention-in-reasoning",
         "qwen3-hermes/empty-arguments-no-thinking",
         "qwen3-hermes/empty-arguments-thinking",
         "qwen3-hermes/instruct2507-empty-arguments",

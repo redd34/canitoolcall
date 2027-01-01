@@ -141,6 +141,7 @@ The older templates use Jinja `| string` on Python values, which yields `True`/`
 | Qwen3-Coder-Next produces invalid JSON tool calls | https://github.com/ggml-org/llama.cpp/issues/19382 |
 | Tool call lost when the model omits the `<tool_call>` wrapper (bare `<function=…>`) | https://github.com/ollama/ollama/issues/17353 |
 | Tool call lost when reasoning precedes it and the opener is missing | https://github.com/ollama/ollama/issues/18530 |
+| Qwen3.6 omits the `<tool_call>` opener, and the call comes back as content (9 of the 24 calls in the report) | https://github.com/ggml-org/llama.cpp/issues/30118 |
 | Number arguments outside the int64 range changed | https://github.com/ollama/ollama/issues/18421 |
 | Qwen3.6 violates its own template; the qwen3.5 parser returns 500 instead of tolerating it | https://github.com/ollama/ollama/issues/16383 |
 
@@ -162,7 +163,7 @@ The older templates use Jinja `| string` on Python values, which yields `True`/`
 | File | Source | Generator |
 |---|---|---|
 | `rendered.jsonl` | HF chat templates of Qwen3.8-27B (reference; Qwen3.6-35B-A3B listed when byte-identical), Qwen3.5-9B, Qwen3-Coder-30B-A3B (+480B when identical) and Qwen3-Coder-Next | `scripts/fixtures/qwen3-xml/render_qwen3_xml.py` |
-| `imported.jsonl` | llama.cpp v0.5.0 `tests/test-chat.cpp` (Qwen3.5-4B and Qwen3-Coder templates), vLLM v0.30.0 `tests/tool_parsers/test_qwen3coder_tool_parser.py`, bug reports (vLLM #57699, Ollama #18530, #18421, SGLang #40739) | `scripts/fixtures/qwen3-xml/import_qwen3_xml.py` |
+| `imported.jsonl` | llama.cpp v0.5.0 `tests/test-chat.cpp` (Qwen3.5-4B and Qwen3-Coder templates), vLLM v0.30.0 `tests/tool_parsers/test_qwen3coder_tool_parser.py`, bug reports (vLLM #57699, Ollama #18530, #18421, SGLang #40739, llama.cpp #30118) | `scripts/fixtures/qwen3-xml/import_qwen3_xml.py` |
 
 Conventions:
 - Qwen3.5+ fixtures set `generation_prompt`: `<|im_start|>assistant\n<think>\n` by default, or the pre-filled empty think block when `thinking` is false. `raw_output` therefore starts inside the reasoning.

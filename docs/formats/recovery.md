@@ -169,6 +169,18 @@ first call, under the section 2 rule on complete calls. It was the only `expecte
 complete call. Every other malformed fixture with `expected` is a section 1 case with an unambiguous extent, and every
 other `expected_error` fixture's `accept` list already follows sections 2 and 4.
 
+## How later bug reports were judged
+
+Six fixtures added on 2027-01-01 from public reports, with the reasoning for each expected value.
+
+| Fixture | Expected | Why |
+|---|---|---|
+| `qwen3-xml/bug-q36-missing-tool-call-opener` | the call | Only the opener is missing. `<function=NAME>` names an offered tool, and the parameter, the function and the call are all closed, so nothing has to be guessed. The same reading as `qwen3-xml/bug-coder-missing-tool-call-opener`. |
+| `gemma4/bug-ollama-20578-doubled-string-delimiter` | the call | The value is closed by its own `<\|"\|>`. Read as the start of a new string, the second `<\|"\|>` would swallow the closing brackets and leave the call open at `<tool_call\|>`. Dropping it is the only reading in which the call closes. |
+| `gemma4/bug-ollama-20898-command-as-name`, `gemma4/bug-ollama-20898-command-with-call-ending` | no call (`expected_error`) | The tool the model meant is never named, so any call would be a guess. Passing the text on, dropping it and raising are all accepted: the report calls an error better than a silent empty reply, and asks for an error that carries the text. |
+| `qwen3-hermes/bug-tool-call-mention-in-reasoning` | the reasoning up to `</think>`, then the call | `</think>` is present, and the official template splits a turn there. The `<tool_call>` before it is followed by prose, not by a JSON object. This differs from `qwen3-xml/llamacpp-q35-call-inside-think`, where a whole call follows and `</think>` never comes. |
+| `qwen3-hermes/bug-missing-outer-brace` | no call (`expected_error`) | The format says the body is a JSON object, and this body is not JSON. Judged like `deepseek/vllm-v3-malformed-missing-brace`. Read literally, section 1 could ask for recovery here, because `</tool_call>` ends the unclosed object and the arguments are complete. If the contract is widened to broken JSON, change both fixtures together. |
+
 ## Follow-up work
 
 1. **Checks (done: `compare_modes`):** in `check_stream_equals_nonstream` and `check_split_invariance`, give `soft_pass` for
