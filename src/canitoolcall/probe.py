@@ -218,7 +218,8 @@ REASONING_DELIMITERS: tuple[str, ...] = (
 including ``reasoning_content`` (the reasoning parser must strip them)."""
 
 LEAK_MARKERS: tuple[str, ...] = TOOL_CALL_MARKERS + REASONING_DELIMITERS
-"""Every format marker; none may appear in content, tool names or argument values.
+"""Every marker above; none may appear in content, tool names or argument values. They cover the ``markers`` in
+each ``family.json``, not every special token in ``docs/formats``.
 
 Left out on purpose: generic tags that are also ordinary text (``</s>``, ``<response>``, ``<tool_response>``)."""
 

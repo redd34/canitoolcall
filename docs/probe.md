@@ -166,6 +166,6 @@ The repository is also a GitHub Action. It runs the probe, writes a results tabl
 ## Known limits
 
 - This repository has no recorded probe run against a real engine yet. The tests use the mock.
-- The marker list covers the [formats in this repository](formats/README.md), except tags that are also ordinary text: `</s>`, `<response>` and `<tool_response>`, and Seed-OSS's `<seed:cot_budget_reflect>` note. A call written into the content as plain JSON, without markers, is not recognised as a leak.
+- The marker list covers the `markers` in each family's `family.json` under [`fixtures/`](../fixtures), except tags that are also ordinary text (`</s>`, `<response>` and `<tool_response>`) and Seed-OSS's `<seed:cot_budget_reflect>` note. It does not cover every special token in the [format notes](formats/README.md), such as `<|im_user|>` or `[SYSTEM_PROMPT]`, or other model formats. A call written into the content as plain JSON, without markers, is not recognised as a leak.
 - `nested-args` checks that the required values are there, have the right type and are not empty. It does not compare them with the request.
 - `forced-tool-choice` fails on servers that do not support `tool_choice`. You cannot skip a scenario.

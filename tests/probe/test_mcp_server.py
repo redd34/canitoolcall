@@ -668,6 +668,16 @@ def test_short_keys_are_never_sent(
     assert not mock_openai.requests
 
 
+def test_a_key_that_cannot_be_sent_is_named_as_the_problem(
+    matrix_path: Path, mock_openai: MockOpenAI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MCP_TEST_KEY", "secret-key\n")
+    args = {"base_url": mock_openai.base_url, "model": "m", "api_key_env": "MCP_TEST_KEY"}
+    err, _, text = call("probe", args, matrix=matrix_path, policy=_bind(mock_openai))
+    assert err and "the API key contains a line break" in text and "secret-key" not in text
+    assert not mock_openai.requests
+
+
 @pytest.mark.parametrize(
     "path",
     [

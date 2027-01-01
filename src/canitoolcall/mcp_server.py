@@ -298,6 +298,7 @@ def tool_probe(
         API_MODES,
         ProbeRequestError,
         ResponseLimits,
+        check_api_key,
         check_base_url,
         guarded_opener,
         insecure_key_transport,
@@ -325,6 +326,7 @@ def tool_probe(
         api_key = os.environ.get(api_key_env) or None
         if api_key is not None and len(api_key) < MIN_KEY_LEN:
             raise ValueError(DENIED)  # too short to redact reliably, so never sent
+        check_api_key(api_key)  # its message does not quote the key
     if api_key and insecure_key_transport(base_url):
         raise ValueError("refusing to send an API key over plain http to a non-loopback host; use https")
     connect = policy.connector(base_url)
