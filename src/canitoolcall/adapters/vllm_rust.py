@@ -46,10 +46,7 @@ from canitoolcall.adapters.sglang import harmony_stop_token
 from canitoolcall.adapters.vllm import chat_template_kwargs_for, resolve_parsers
 from canitoolcall.results import ParsedToolCall, ParseResult, StreamAccumulator
 
-RUST_PARSER_NAMES: dict[str | None, str] = {"openai": "auto", "openai_gptoss": "auto"}
-"""``vllm-rs`` 0.35.0 has no parser named ``openai``; ``auto`` selects its Harmony parser for gpt-oss."""
-
-VLLM_COMMIT = "4cc0dd4cb95e7cbe783e2532778520cfda95b914"  # tag v0.35.0
+VLLM_COMMIT = "770a0d5eab903ce8c34f7fd24334cb190dabae94"  # tag v0.36.0
 
 STARTUP_TIMEOUT_SECS = 180
 
@@ -74,7 +71,7 @@ def special_ids(repo: str, revision: str) -> frozenset[int]:
 
 def template_info(log: str, repo: str, revision: str) -> dict[str, Any]:
     """The renderer ``vllm-rs`` picked and the chat template it read, from its startup log."""
-    renderer = re.search(r"loaded chat backend .* renderer=(\S+)", log)
+    renderer = re.search(r'loaded chat backend .* renderer="(\w+)"', log)
     if renderer is None:
         raise RuntimeError(f"vllm-rs did not log its renderer: {log[-800:]}")
     if renderer[1] != "hf":
@@ -200,7 +197,7 @@ class Frontend:
 
 class VllmRustAdapter(Adapter):
     name: ClassVar[str] = "vllm_rust"
-    pinned_version: ClassVar[str] = "0.35.0"
+    pinned_version: ClassVar[str] = "0.36.0"
 
     def __init__(self) -> None:
         self._engine: ReplayEngine | None = None
@@ -227,7 +224,7 @@ class VllmRustAdapter(Adapter):
         if rule.choice is None:
             return Support(False, rule.reason, "missing_parser")
         if "Llama-4" in model:
-            return Support(False, "vllm-rs 0.35.0 has no llama4_pythonic parser", "missing_parser")
+            return Support(False, "vllm-rs 0.36.0 has no llama4_pythonic parser", "missing_parser")
         if model in NO_TEMPLATE:
             return Support(False, "vllm-rs needs a chat template, and this repo has none", "unavailable_assets")
         return Support(True)
@@ -247,8 +244,8 @@ class VllmRustAdapter(Adapter):
         repo, revision = self._pin(raw)
         argv = [
             repo, "--revision", revision, "--max-model-len", "1048576", "--language-model-only", "true",
-            "--tool-call-parser", RUST_PARSER_NAMES.get(tool, tool) or "none",
-            "--reasoning-parser", RUST_PARSER_NAMES.get(reasoning, reasoning) or "none",
+            "--tool-call-parser", tool,
+            "--reasoning-parser", reasoning or "none",
             # The remote endpoint takes no output grammar, which the glm47
             # parser requests by default. It does not change parsing.
             "--tool-strict-level", "auto",

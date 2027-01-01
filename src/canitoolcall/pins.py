@@ -14,7 +14,10 @@ VERSION_DATES: dict[str, dict[str, tuple[str, str]]] = {
         "0.35.0": ("release", "2026-12-08"),
         "0.36.0": ("release", "2026-12-25"),
     },
-    "vllm_rust": {"0.35.0": ("release", "2026-12-08")},
+    "vllm_rust": {
+        "0.35.0": ("release", "2026-12-08"),
+        "0.36.0": ("release", "2026-12-25"),
+    },
     "sglang": {
         "0.5.20": ("release", "2026-09-18"),
         "1.0.0": ("release", "2026-12-01"),
