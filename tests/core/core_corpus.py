@@ -47,7 +47,10 @@ def truncated_record() -> dict[str, Any]:
     rec = sample_record()
     raw = rec["raw_output"]
     out = _derived(rec, TRUNCATED_ID, raw[: raw.index('"unit"')], "cut inside the first call's arguments")
-    out["expected_error"] = {"reason": "generation truncated inside the first call", "accept": ["no_tool_calls"]}
+    out["expected_error"] = {
+        "reason": "generation truncated inside the first call",
+        "accept": ["no_tool_calls", "content_passthrough"],
+    }
     out["tags"] = ["truncated", "reasoning"]
     return out
 

@@ -464,9 +464,10 @@ def check_no_leakage(fixture: Fixture, family: Family | None, obs: Observation) 
     unless the corresponding expected field contains it verbatim. Skipped (no
     rows) when ``family`` is None or has no markers.
 
-    For ``expected_error`` fixtures content may contain markers (passing the
-    raw text through is a graceful outcome), so only reasoning and tool calls
-    are checked.
+    For an ``expected_error`` fixture that accepts ``content_passthrough``,
+    content may contain markers (passing the raw text through is a graceful
+    outcome), so only reasoning and tool calls are checked. If it does not
+    accept that outcome, a marker in content is a leak.
     """
     if family is None or not family.markers:
         return []
@@ -478,7 +479,9 @@ def check_no_leakage(fixture: Fixture, family: Family | None, obs: Observation) 
         exp_strings = [s for tc in exp.tool_calls for s in _iter_strings(tc.arguments)]
         allowed_args = {m for m in markers if any(m in s for s in exp_strings)}
     else:
-        allowed_content, allowed_reasoning, allowed_args = set(markers), set(), set()
+        passthrough = fixture.expected_error is not None and "content_passthrough" in fixture.expected_error.accept
+        allowed_content = set(markers) if passthrough else set()
+        allowed_reasoning, allowed_args = set(), set()
 
     rows: list[CheckResult] = []
     for label, got in _parses(obs):

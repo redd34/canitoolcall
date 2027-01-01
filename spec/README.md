@@ -140,7 +140,7 @@ For each fixture and engine, the runner produces one non-streaming parse and one
 | `expected_error` | the outcome is in `expected_error.accept` |
 | `stream_equals_nonstream` | every streaming result equals the non-streaming result (for `expected_error` fixtures, a recovered-text-only difference is `soft_pass`) |
 | `split_invariance` | all streaming results are equal to one another (with the same `expected_error` exception as the row above) |
-| `no_leakage` | no family marker appears in content, reasoning or argument strings unless `expected` contains it verbatim |
+| `no_leakage` | no family marker appears in content, reasoning or argument strings unless `expected` contains it verbatim (for `expected_error` fixtures, see below) |
 | `arguments_json` | every `arguments_raw` parses as a JSON object |
 | `arguments_schema` | every call's arguments validate against the tool's `parameters` schema, and the name is one of the offered tools |
 | `parallel_order` | the number of calls and their order of names match `expected` |
@@ -154,7 +154,7 @@ Check details (policy of `canitoolcall.checks`):
 - **Exceptions.** Two parses that raised are equal when the exception *type* matches; messages may differ.
 - **Cross-mode comparison of `expected_error` fixtures.** Text recovered from malformed or truncated output has no reference value. So when `stream_equals_nonstream` or `split_invariance` compares two parses of an `expected_error` fixture that return the same tool calls and the same exception type, and differ only in `content` or `reasoning_content`, the row is `soft_pass` with a detail starting `recovered text only`. A differing call or a differing raise is still `fail`, and `expected` fixtures are unaffected. See the [recovery contract](../docs/formats/recovery.md), section 3.
 - **`expected_error`.** A result is `content_passthrough` when its content equals `raw_output`. Equality after stripping surrounding whitespace also counts, but that alone gives `soft_pass`.
-- **`no_leakage`** also scans tool names and JSON object keys. For `expected_error` fixtures, markers in `content` are allowed, since passing the raw text through is a graceful outcome.
+- **`no_leakage`** also scans tool names and JSON object keys. For an `expected_error` fixture, markers in `content` are allowed only when `accept` lists `content_passthrough`. A fixture that leaves it out says that markup must not reach the client.
 - **`arguments_schema`.** A call whose arguments equal the expected arguments passes even if they violate the schema: the model emitted them, and the engine returned them faithfully. An invalid tool schema is a fixture problem and gives `error`.
 - **Synthetic streams** get rows like any other stream, but those rows never count toward the case status, and `split_invariance` leaves them out. `char:<seed>` is always synthetic. Multi-token strategies (`one`, `special`, `rand:<seed>:<max>` with `max` > 1) are synthetic for engines whose server emits one event per generated token (llama-server, Ollama, transformers `serve`, `mlx_lm.server`; the adapter's `tokens_per_step = "one"`), because those servers normally send one token per event. The results file lists them in `run.synthetic_strategies`.
 - **Skipped strategies.** When the worker cannot run a requested strategy for a case, the case lists it in `skipped_strategies` with the reason. Examples: `special` when the adapter doesn't expose special token ids, and `char:*` when the adapter has no text-delta path.

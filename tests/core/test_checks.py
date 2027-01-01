@@ -460,13 +460,27 @@ def test_no_leakage_allows_markers_the_expected_parse_contains(fx: Fixture, fam:
     assert by_strategy(check_no_leakage(f, fam, obs(leaked))) == {NONSTREAM: Status.FAIL}
 
 
-def test_no_leakage_expected_error_allows_passthrough(trunc: Fixture, fam: Family) -> None:
+@pytest.mark.parametrize(
+    ("accept", "want"),
+    [
+        (("no_tool_calls", "content_passthrough"), Status.PASS),
+        (("no_tool_calls",), Status.FAIL),
+        (("no_tool_calls", "exception"), Status.FAIL),
+    ],
+)
+def test_no_leakage_expected_error_allows_markers_only_with_passthrough(
+    trunc: Fixture, fam: Family, accept: tuple[str, ...], want: Status
+) -> None:
     rows = check_no_leakage(
-        trunc,
+        with_accept(trunc, *accept),
         fam,
-        obs(ParseResult(content=trunc.raw_output), one=ParseResult(reasoning_content="x</think>")),
+        obs(
+            ParseResult(content=trunc.raw_output),
+            one=ParseResult(reasoning_content="x</think>"),
+            token=ParseResult(content="I will check."),
+        ),
     )
-    assert by_strategy(rows) == {NONSTREAM: Status.PASS, "one": Status.FAIL}
+    assert by_strategy(rows) == {NONSTREAM: want, "one": Status.FAIL, "token": Status.PASS}
 
 
 def test_no_leakage_skipped_without_family(fx: Fixture, good: ParseResult) -> None:
