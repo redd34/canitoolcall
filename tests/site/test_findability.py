@@ -114,7 +114,10 @@ def test_finder_offers_originals_for_tags_and_builds_as_candidates_only(site: Pa
     for query, (text, names) in zip(expected, _find(site, tmp_path, *expected), strict=True):
         assert names == expected[query], query
         assert "Candidates only, not a result for that build" in text, query
-    for text, names in _find(site, tmp_path, "no-such-model", "no-such-model:7b", ":", "!"):
+    # A name with another size cannot be the original, but one that states no size can.
+    ((_, names),) = _find(site, tmp_path, "deepseek-v3:671b")
+    assert "deepseek-ai/DeepSeek-V3-0324" in names and not any(name.endswith("B") for name in names)
+    for text, names in _find(site, tmp_path, "no-such-model", "no-such-model:7b", "gemma4:e4b", "gemma-4-e4b", ":"):
         assert names == [] and text.startswith("No verified model matches.")
 
 
@@ -198,14 +201,39 @@ def test_result_pages_are_titled_in_plain_words(site: Path) -> None:
     assert "Gemma 4 (&lt;|tool_call&gt;call:NAME{...} object notation)</p>" in page
     model = (site / cell["models"]["google/gemma-4-31B-it"]["page"]).read_text(encoding="utf-8")
     assert "<title>gemma-4-31B-it tool calling on llama.cpp · CanIToolCall</title>" in model
-    assert re.search(
-        r'name="description" content="Tool calls from google/gemma-4-31B-it, .* llama\.cpp a25c9865 on', model
-    )
     titles = [
         re.search(r"<title>(.*?)</title>", p.read_text(encoding="utf-8"))[1]  # type: ignore[index]
         for p in [*site.glob("cells/**/*.html"), *site.glob("models/**/*.html")]
     ]
     assert len(titles) == len(set(titles))
+
+
+def test_model_page_descriptions_do_not_claim_the_model_was_run(site: Path) -> None:
+    """Most cases are template renders or engine tests, and a shared row replays none of this model's own."""
+    evidence = {
+        "direct": "Direct evidence.",
+        "mixed": "Mixed evidence: some scored cases use another model with the same format.",
+        "shared": "Shared evidence: every scored case uses another model with the same format.",
+        "unscored": "Unscored: no case has a counted result.",
+    }
+    seen = set()
+    for c in json.loads((site / "matrix.json").read_bytes())["cells"]:
+        for model, row in c.get("models", {}).items():
+            text = (site / row["page"]).read_text(encoding="utf-8")
+            found = re.search(r'name="description" content="([^"]*)"', text)
+            assert found
+            described = html.unescape(found[1])
+            start = (
+                f"How {ENGINE_TITLES[c['engine']]} {c['engine_version']}'s own parsers handle the format of {model}, "
+            )
+            basis = row["evidence"]["basis"]
+            assert described.startswith(start) and described.endswith(evidence[basis]), row["page"]
+            assert ("match" in described) == (
+                basis != "unscored" and not row.get("disputed", {}).get("headline_withheld")
+            ), row["page"]
+            assert "; Cut-off" not in described
+            seen.add(basis)
+    assert {"direct", "shared", "unscored"} <= seen
 
 
 def test_failure_details_keep_repeated_spaces(site: Path) -> None:

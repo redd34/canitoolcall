@@ -7,7 +7,14 @@
 {% set family_url = root ~ family_page %}
 {% set engine = cell.engine|engine %}
 {% set scored = row.counts["pass"] + row.counts["soft_pass"] + row.counts["fail"] %}
-{% set page_description = "Tool calls from " ~ model ~ ", replayed offline through the parsers of " ~ engine ~ " " ~ cell.engine_version ~ " on " ~ cell.run_at|date ~ ": " ~ ("disputed, no verdict" if withheld else row.status|label) ~ "." ~ (" " ~ case_phrase(split, row.counts, contested) ~ "; " ~ ev.basis ~ " evidence." if scored and not withheld) %}
+{# Most fixtures are template renders or engine tests, so never say that the model produced the output. #}
+{% set basis_note = {
+  "direct": "Direct evidence.",
+  "mixed": "Mixed evidence: some scored cases use another model with the same format.",
+  "shared": "Shared evidence: every scored case uses another model with the same format.",
+  "unscored": "Unscored: no case has a counted result.",
+}[ev.basis] %}
+{% set page_description = "How " ~ engine ~ " " ~ cell.engine_version ~ "'s own parsers handle the format of " ~ model ~ ", from offline replays on " ~ cell.run_at|date ~ ": " ~ ("disputed, no verdict" if withheld else row.status|label) ~ "." ~ (" " ~ case_phrase(split, row.counts, contested) ~ "." if scored and not withheld) ~ " " ~ basis_note %}
 {% block title %}{{ model.split("/")[-1] }} tool calling on {{ engine }} · CanIToolCall{% endblock %}
 {% block main %}
 <nav aria-label="Breadcrumb" class="crumbs">

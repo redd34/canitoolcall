@@ -51,7 +51,9 @@ _QUANT = re.compile(
     r"(?<![a-z0-9])(?:gguf|ggml|awq|gptq|exl[23]|mlx|bnb|nf4|nvfp4|mxfp4|fp[48]|int[48]|w\d+a\d+|\d+bit"
     r"|i?q\d+(?:_[a-z0-9]+)*|b?f16|latest)(?![a-z0-9])"
 )
-"""Quantization, conversion and runtime-tag words that a Hugging Face repo ID of the original model lacks."""
+"""Quantization, conversion and runtime-tag words that a Hugging Face repo ID of the original model lacks.
+
+The site's model finder uses the same pattern, so it must also be valid in JavaScript."""
 _REFUSAL = (
     "The matrix is keyed by Hugging Face repo ID, and lookup does not guess which repo a runtime tag or "
     "quantized build came from; pass the original model's repo ID."

@@ -43,7 +43,10 @@
   function candidates(query) {
     const build = query.split('/').pop().replace(new RegExp(el('finder').dataset.quant, 'g'), ' ');
     const found = named(build);
-    return found.length ? found : named(build.split(':')[0]);
+    if (found.length) return found;
+    // A name with another size is not the original. A name without a size may be.
+    const size = /\db /;
+    return named(build.split(':')[0]).filter(name => !size.test(words(build)) || !size.test(words(name)));
   }
 
   function selectScenario(options, selected) {
@@ -72,7 +75,7 @@
         answer.textContent = 'No verified model matches. Check the repository ID or browse the family grid.';
         return;
       }
-      answer.textContent = guess ? 'This is not a repository in this matrix. Candidates only, not a result for that build:'
+      answer.textContent = guess ? 'This is not a repository in this matrix. Candidates only, not a result for that build. The original may not be listed:'
         : matches.length > 5 ? 'Keep typing or choose a repository.' : 'Choose a repository.';
       for (const name of matches.slice(0, 5)) {
         const button = document.createElement('button');

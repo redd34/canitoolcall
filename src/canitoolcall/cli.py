@@ -274,7 +274,8 @@ def build_parser() -> argparse.ArgumentParser:
     m.add_argument(
         "--site-url",
         default=None,
-        help="absolute URL the site will be published at; adds canonical and preview links and a sitemap.xml",
+        help="absolute URL the site will be published at; adds canonical and preview links, a sitemap.xml "
+        "and a 404.html that links pages of retired versions to the listed one",
     )
     m.add_argument(
         "--attempts",

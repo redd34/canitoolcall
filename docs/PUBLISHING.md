@@ -186,6 +186,8 @@ curl -fsS https://redd34.github.io/canitoolcall/matrix.json | python3 -c 'import
 uvx "canitoolcall@$VERSION" lookup google/gemma-4-31B-it --engine sglang   # reads the published matrix
 ```
 
+After an engine version changed, also open a page of the old version, such as `cells/vllm/0.34.0/gemma4.html`. `404.html` should link to the listed version.
+
 If a nightly stops, see [Troubleshoot a stopped nightly](#troubleshoot-a-stopped-nightly).
 
 ## 8. Submit to the MCP Registry

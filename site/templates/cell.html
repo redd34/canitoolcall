@@ -4,7 +4,7 @@
 {% set short = fam_name|plain %}
 {% set engine = cell.engine|engine %}
 {% set scored = cell.counts["pass"] + cell.counts["soft_pass"] + cell.counts["fail"] %}
-{% set page_description = "How " ~ engine ~ " " ~ cell.engine_version ~ "'s own parsers handle " ~ short ~ " tool calls on recorded outputs replayed offline: " ~ ("disputed" if cell.withheld else cell.status|label) ~ (" (" ~ case_phrase(split, cell.counts, cell.disputed) ~ ")" if scored and not cell.withheld) ~ ", with each failing fixture, its expected parse and a repro command." %}
+{% set page_description = "How " ~ engine ~ " " ~ cell.engine_version ~ "'s own parsers handle " ~ short ~ " tool calls in offline replays of test fixtures: " ~ ("disputed" if cell.withheld else cell.status|label) ~ (" (" ~ case_phrase(split, cell.counts, cell.disputed) ~ ")" if scored and not cell.withheld) ~ ", with each failing fixture, its expected parse and a repro command." %}
 {% block title %}{{ short }} tool calling on {{ engine }} · CanIToolCall{% endblock %}
 {% block main %}
 <nav aria-label="Breadcrumb" class="crumbs">
