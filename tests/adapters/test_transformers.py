@@ -35,6 +35,7 @@ from canitoolcall.adapters.base import REMOTE_CODE_ALLOWLIST, ReplayInput
 from canitoolcall.adapters.transformers import (
     FAMILY_REPOS,
     PINNED_REPOS,
+    SUBFOLDERS,
     StreamAccumulator,
     TransformersAdapter,
     exception_text,
@@ -106,6 +107,8 @@ def test_family_map_only_lists_pinned_repos() -> None:
     assert set(FAMILY_REPOS) == {"gemma4", "qwen3-xml", "qwen4"}
     assert all(r in PINNED_REPOS for repos in FAMILY_REPOS.values() for r in repos)
     assert all(len(rev) == 40 for rev in PINNED_REPOS.values())
+    row = next(x for x in (ROOT / "docs/DESIGN.md").read_text("utf-8").splitlines() if x.startswith("| transformers |"))
+    assert all("Gemma 4" in row if r in FAMILY_REPOS["gemma4"] else r.split("/")[1] in row for r in PINNED_REPOS)
 
 
 def test_resolve_tokenizer_prefers_fixture_pin() -> None:
@@ -173,6 +176,11 @@ def test_prefetch_hf_covers_the_adapters_pinned_revisions() -> None:
     assert set(prefetch_hf.ADAPTER_TEST_PINS) <= set(pins)
     assert ("zai-org/GLM-4.5-Air", "a24ceef6ce4f3536971efe9b778bdaa1bab18daa") in pins
     assert {"tokenizer.json", "tokenizer_config.json"} <= set(prefetch_hf.ALLOW)
+    # Either script may fill the cache first, and an offline load needs every file in the folder.
+    gguf_vocab = (ROOT / "scripts" / "engines" / "gguf_vocab.sh").read_text(encoding="utf-8")
+    for folder in SUBFOLDERS.values():
+        assert f"{folder}/*" in prefetch_hf.ALLOW
+        assert f'"{folder}/*",' in gguf_vocab
 
 
 def _fake_hub(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, files: Mapping[tuple[str, str], bytes]) -> None:

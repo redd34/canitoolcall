@@ -130,7 +130,7 @@ Local replays on 2027-01-01, not a nightly snapshot: macOS arm64, and a Linux ar
 
 **vLLM**
 - *Quoted control tags* (`marker-tool-call-tags-in-value`, `quoted-call-in-content`, `think-close-in-reasoning`, `tool-call-tag-in-reasoning`): only non-streaming fails. Streams use the token ids. `DelegatingParser.parse` receives the ids but reads only the text ([`abstract_parser.py` L844-L858](https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/parser/abstract_parser.py#L844-L858)). In `quoted-call-in-content` it returns a call the model never made.
-- *Quoted parameter and function tags* (`marker-close-parameter-in-value`, `marker-open-parameter-in-value`, `marker-close-function-in-value`, `marker-call-end-in-value`): a tag in the middle of a line counts as markup, so the value is cut, or split into an extra argument ([vllm#74802](https://github.com/vllm-project/vllm/issues/74802)).
+- *Quoted parameter and function tags* (`marker-close-parameter-in-value`, `marker-open-parameter-in-value`, `marker-close-function-in-value`, `marker-call-end-in-value`): a tag in the middle of a line counts as markup, so the value is cut, or split into an extra argument. In the last two, non-streaming returns `{}` and streams return unterminated JSON ([vllm#74802](https://github.com/vllm-project/vllm/issues/74802)).
 - `sglang-crlf-line-endings`: only `\n` is removed around a value, so `\r` stays in it.
 - `sglang-missing-close-parameter-before-function`: `{}` without streaming, invalid JSON in streams.
 - `sglang-prose-between-and-after-calls`: non-streaming drops the text after the first call.
@@ -149,7 +149,8 @@ Local replays on 2027-01-01, not a nightly snapshot: macOS arm64, and a Linux ar
 
 **Ollama**
 - *Quoted markup* (`marker-tool-call-tags-in-value`, `marker-close-parameter-in-value`, `marker-open-parameter-in-value`, `marker-call-end-in-value`) and both `sglang-missing-close-parameter-*` fixtures: the call is read as XML, and an XML error fails the whole response.
-- `quoted-call-in-content`, `think-close-in-reasoning`, `tool-call-tag-in-reasoning`: tags are matched in the text, as in SGLang. The last one passes only when streamed one token at a time.
+- `quoted-call-in-content`, `think-close-in-reasoning`: tags are matched in the text, as in SGLang.
+- `tool-call-tag-in-reasoning`: the reasoning after the quoted tag is lost, both without streaming and one token at a time, which is how Ollama streams. Only the synthetic `one` stream, with the whole output in one delta, passes. SGLang passes this fixture.
 - `null-string-value`: the string `null` becomes JSON null, whatever the schema says.
 - `crlf-in-string`: CRLF becomes LF.
 - `sglang-prose-between-and-after-calls`: the spaces around a call are lost.
@@ -170,4 +171,4 @@ Local replays on 2027-01-01, not a nightly snapshot: macOS arm64, and a Linux ar
 
 Tags: `x-quoted-markup` marks tags quoted in reasoning or content, `x-schema-coercion` strings that look like JSON, `x-crlf` CRLF line endings, `x-whitespace-in-string` values whose outer whitespace is data.
 
-**Not covered yet:** recorded generations. Every rendered fixture is the encoder's form of a past turn. Whether the model itself writes quoted tags as ordinary tokens, as the encoder does, has not been checked.
+**Not covered yet:** recorded generations. Every rendered fixture is the encoder's form of a past turn. This project has not checked whether the model itself writes quoted tags as ordinary tokens, as the encoder does. Two reports from live servers say it does: [sglang#57895](https://github.com/sgl-project/sglang/issues/57895) for `</tool_call>` and [sglang#56330](https://github.com/sgl-project/sglang/issues/56330) for `</think>`.

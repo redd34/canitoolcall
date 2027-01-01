@@ -62,7 +62,7 @@ ALLOW = [
     "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json", "added_tokens.json",
     "tokenizer.model", "*.tiktoken", "tiktoken.model", "vocab.json", "merges.txt", "vocab.txt",
     "tekken.json", "chat_template.jinja", "chat_template.json", "*.jinja",
-    "tokenizer-compat/*.json",  # Qwen4 keeps its tokenizer.json there
+    "tokenizer-compat/*",  # Qwen4 keeps its tokenizer.json there; the transformers adapter needs the whole folder
 ]
 # The converter loads tokenizers with trust_remote_code=True. Repo code (the auto_map
 # modules plus the sibling modules they import relatively) is only downloaded for the
