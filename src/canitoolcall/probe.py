@@ -140,6 +140,8 @@ TOOL_CALL_MARKERS: tuple[str, ...] = (
     "<invoke name=",
     "<parameter name=",
     "</invoke>",
+    # minimax M3: in front of every structural tag
+    "]<]minimax[>[",
     # seed-oss (its calls also use <function= and <parameter=)
     "<seed:tool_call>",
     "</seed:tool_call>",
@@ -158,6 +160,9 @@ REASONING_DELIMITERS: tuple[str, ...] = (
     # seed-oss; not <seed:cot_budget_reflect>, which belongs to the reasoning text
     "<seed:think>",
     "</seed:think>",
+    # minimax M3
+    "<mm:think>",
+    "</mm:think>",
     # gpt-oss (Harmony) channel and message markup
     "<|start|>",
     "<|channel|>",
