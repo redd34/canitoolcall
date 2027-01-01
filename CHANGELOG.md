@@ -8,7 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- MiniMax-M3 and M3.1-Flash in the `minimax` family ([#4](https://github.com/redd34/canitoolcall/issues/4)), as a second sub-format (`m3-xml`, tag `x-m3`, IDs `minimax/m3-*`). There are 28 new fixtures, 616 in total: 22 renders through the pinned MiniMax-M3 chat template (rev `d95e30c`; M3.1-Flash is checked to render identically) and 6 token-prefix truncations. vLLM and vLLM Rust (`minimax_m3`) and SGLang (`minimax-m3`) replay them with their M3 tool and reasoning parsers. llama.cpp, Ollama, transformers and mlx-lm report them `unsupported`. The M2.x fixtures and their results are unchanged. [Results and failures](docs/formats/minimax.md#m3-results).
+- MiniMax-M3 and M3.1-Flash in the `minimax` family ([#4](https://github.com/redd34/canitoolcall/issues/4)), as a second sub-format (`m3-xml`, tag `x-m3`, IDs `minimax/m3-*`). There are 28 new fixtures: 22 renders through the pinned MiniMax-M3 chat template (rev `d95e30c`; M3.1-Flash is checked to render identically) and 6 token-prefix truncations. vLLM and vLLM Rust (`minimax_m3`) and SGLang (`minimax-m3`) replay them with their M3 tool and reasoning parsers. llama.cpp, Ollama, transformers and mlx-lm report them `unsupported`. The M2.x fixtures and their results are unchanged. [Results and failures](docs/formats/minimax.md#m3-results).
 - **These 28 fixtures are not Apache-2.0.** They are under the MiniMax Community License for MiniMax M3, which grants non-commercial use and sets conditions for commercial use. They ship in the wheel, with the license in `LICENSES/minimax-m3-community.txt`. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md#minimax-m3-fixtures).
 - `lookup` answers for 51 repos whose chat template and tokenizer files are identical to a tested model's, such as Qwen3-14B, Qwen3.5-4B, Qwen3.6-27B and official FP8 builds. Hashes are compared at pinned revisions, never names. The result is the tested model's, marked `shared`, with an `alias` field that says what matched. `scripts/fixtures/aliases.py` writes the table.
 - `matrix.json` schema 1.6: optional `aliases`, and `failing_fixtures` on model rows (at most 20 IDs). `lookup` shows failing fixtures in text, `--json` and MCP.
@@ -18,6 +18,9 @@ All notable changes to this project are documented here. The format follows
 - `docs/outside-use.md`: a dated list of public places that used a fixture, a check or a finding from this project, and of reported bugs fixed in a release.
 - `scripts/check_template_drift.py`: compares the Hugging Face file linked in each rendered fixture's provenance with the repo's main branch, and lists those that changed after our pin. Run it by hand before a release. On 2027-01-01 four files had changed, and the 63 fixtures rendered from them came out the same, text and token ids.
 - mlx-lm now replays the 23 MiniMax M2.x fixtures with `minimax_m2`, the parser that mlx-lm 0.32.2 selects for MiniMax-M2.1: 4 pass, 17 soft pass, 2 fail (macOS arm64). They were `unsupported` before because our adapter did not map the model. The failures are `minimax/marker-in-arguments` and `minimax/significant-whitespace`.
+- Six fixtures from public bug reports, which makes 622 in total: Qwen3.6 without the `<tool_call>` opener ([llama.cpp#30118](https://github.com/ggml-org/llama.cpp/issues/30118)), Gemma 4 with a doubled string delimiter ([ollama#20578](https://github.com/ollama/ollama/issues/20578)), Gemma 4 with a shell command instead of a tool name, in two forms ([ollama#20898](https://github.com/ollama/ollama/issues/20898)), and for Qwen3 Hermes a `<tool_call>` mention in the reasoning ([#119](https://github.com/redd34/canitoolcall/issues/119)) and a call without its outer brace ([#117](https://github.com/redd34/canitoolcall/issues/117)). The three Gemma 4 inputs are derived from shortened text in the issues. The [recovery contract](docs/formats/recovery.md#how-later-bug-reports-were-judged) explains each expected value.
+- The transformers adapter replays Qwen3.6-35B-A3B, which ships the same `response_template` as Qwen3.8-27B.
+- GLM-5.3-Flash, GLM-5.4, DeepSeek-V4.1-Flash-1017 and DeepSeek-V4.1-Flash-1214 are listed on the fixtures that they render to the same text and token IDs.
 
 ### Changed
 
@@ -54,6 +57,18 @@ All notable changes to this project are documented here. The format follows
 - ollama#18663 (`6a6a3cf2`) and ollama#20900 (`985142e9`) were replayed against their merge bases. Each fixes one GLM fixture with no regressions, with 33 fixtures tested and 21 unsupported. Hand-written inputs show that #18663 can still lose or merge one of two calls.
 - `docs/formats/README.md`: the list of current models and the "Not covered yet" table are dated 2027-01-01. MiniMax-H3 is removed because it is a video model.
 - The transformers `unsupported` reason for Qwen models now says that `transformers serve` has built-in templates for Qwen model types, which we do not replay. The reason code for `qwen3-hermes` changes from `missing_parser` to `unmapped_route`. No status changes.
+- The vLLM pin moved from 0.35.0 to 0.36.0 (PyPI 2026-12-25, tag `v0.36.0`, `770a0d5e`). The adapter follows the new chat parameter, Kimi K3 and Harmony interfaces. In a replay of the 588 older fixtures (macOS arm64, 2027-01-01) the engine changes one status: `kimi/k3-bug-response-only-completion` now passes, because vLLM streams the answer as content when Kimi K3 skips the think channel ([vllm#65169](https://github.com/vllm-project/vllm/pull/65169)). Three DeepSeek V3 fixtures keep their status, but without streaming, text with no parsable call is now returned as content instead of being dropped.
+- The vLLM Rust pin moved from 0.35.0 to 0.36.0. In a replay of the 588 older fixtures (Linux arm64, 2027-01-01) the engine fixes 12: eight for Mistral v3 tool calls, three for gpt-oss and one for Qwen3.5. Two truncated fixtures regress, with and without streaming: `mistral/vllm-v3-no-space-cut-mid-arguments` and `qwen3-hermes/vllm-no-newlines-no-spaces-cut-after-name` are now returned as calls with unfinished or empty arguments. The adapter also reads the renderer from the new startup log format.
+- The 28 MiniMax M3 fixtures give the same counts on vLLM and vLLM Rust 0.36.0 as on 0.35.0 (24 pass, 4 fail each). Ollama v0.40.26 still has no MiniMax parser.
+- The Ollama pin is now a release, v0.40.26 (C01). It was commit `7af39318` from September. Results, docs and the site show `0.40.26`. In a local replay (macOS arm64, 2027-01-01) nine of the 588 older fixtures changed status:
+  - Three now pass: `glm/glm47-significant-whitespace` (ollama#18658), `qwen3-xml/bug-coder-number-outside-int64` (ollama#18421) and `gpt-oss/llamacpp-builtin-python-recipient`. Both issues are still open upstream.
+  - Two now fail: `gemma4/vllm-malformed-no-brace` (ollama#20898) and `gemma4/vllm-two-calls-cut-after-second-name`. Ollama now returns an error for a Gemma 4 call it cannot parse. In the second case a non-streaming client also loses the complete first call.
+  - The four GLM-5.3 fixtures are now `unsupported`. Ollama selects its GLM-5.3 parser only for safetensors models, which run on its MLX runner, and the adapter does not replay that runner.
+- DeepSeek-V4.1 on Ollama is still `unsupported`, now with the MLX runner as the reason.
+- **Leaked markup now fails on fixtures that accept only `no_tool_calls`.** `no_leakage` used to allow format markers in content for every truncated or malformed fixture. It now allows them only when the fixture accepts `content_passthrough`. `assert_conforms` in the pytest plugin applies the same rule, also with `soft=True` (Q05). These statuses changed because of it. The parsers did not change:
+  - `qwen3-hermes/bug-sglang-30480-truncated-at-opener`, whose content contains `<tool_call>`: `soft_pass` to `fail` on vLLM 0.36.0 and SGLang 1.0.1, and `pass` to `fail` on vLLM Rust 0.36.0.
+  - `kimi/k3-vllm-truncated-tools` on llama.cpp `a25c9865`, whose non-streaming content is the raw markup: `soft_pass` to `fail`.
+- The nightly results keep the parses of passing cases too (Q05).
 
 ### Fixed
 
@@ -80,6 +95,7 @@ All notable changes to this project are documented here. The format follows
 - `docs/formats/recovery.md` said vLLM had fixed the Qwen3 missing-close case in vllm#57707. That PR is still open.
 - The license text for the MiniMax M2.1 fixtures is now included (`LICENSES/minimax-m2.1-modified-MIT.txt`). It is the MIT text plus a condition for commercial products.
 - The November 15 triage no longer counts `mistral/llamacpp-ministral3-marker-in-reasoning` as an SGLang bug. Our adapter had selected no reasoning parser for that model (#105).
+- The four GLM-5.3 passes on Ollama `7af39318` are now `disputed`. They came from the `glm-4.7` parser, which Ollama did not select for that model. The December 17 snapshot now has 118 disputed results, up from 114.
 
 ## [0.5.0] - 2027-01-01
 
