@@ -208,6 +208,10 @@ PART = "only part of a model name"
         ("mlx-community/Kimi-Linear-48B-A3B-Instruct-8bit", "Not covered", None),
         ("Qwen/Qwen4-35B-A3B", "Not covered", None),
         ("qwen2.5", "Not covered", None),
+        ("gpt-oss-safeguard-20b", RELATIVES, "openai/gpt-oss-20b"),
+        ("https://ollama.com/library/qwen3", RELATIVES, "Qwen/Qwen3-0.6B"),
+        ("https://huggingface.co/Qwen", "Not covered", None),
+        ("mistral-medium-5", "Not covered", None),
     ],
 )
 def test_names_people_type_get_a_labelled_pointer(query: str, says: str, first: str | None) -> None:
@@ -215,6 +219,7 @@ def test_names_people_type_get_a_labelled_pointer(query: str, says: str, first: 
         resolve(NAMES_DOC, query)  # no alias table: the names alone must never pick a model
     message = str(info.value)
     assert says in message
+    assert "looks like a runtime tag" not in message or ":" in query.removeprefix("https:")
     if first is None:
         assert not any(m in message for meta in NAMES_DOC["family_info"].values() for m in meta["models"])
         assert "pass" not in message.lower()  # no advice to try another ID
@@ -315,13 +320,19 @@ def test_committed_aliases_match_the_corpus() -> None:
         assert re.fullmatch("[0-9a-f]{40}", a["revision"])
 
 
-def test_certificate_error_has_a_hint(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(("code", "hinted"), [(20, True), (10, False), (62, False)])  # no issuer, expired, wrong host
+def test_only_a_missing_issuer_gets_the_certificate_hint(
+    code: int, hinted: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
     def refuse(*args: object, **kwargs: object) -> None:
-        raise urllib.error.URLError(ssl.SSLCertVerificationError(1, "unable to get local issuer certificate"))
+        error = ssl.SSLCertVerificationError(1, "certificate verify failed")
+        error.verify_code = code
+        raise urllib.error.URLError(error)
 
     monkeypatch.setattr("urllib.request.urlopen", refuse)
-    with pytest.raises(LookupFailure, match=r"cannot read .*Install Certificates.command.*SSL_CERT_FILE"):
+    with pytest.raises(LookupFailure, match=r"cannot read .*certificate verify failed") as info:
         load_matrix("https://example.invalid/matrix.json")
+    assert ("CA certificates" in str(info.value)) is hinted
 
 
 def test_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

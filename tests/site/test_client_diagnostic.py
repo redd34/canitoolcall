@@ -23,10 +23,7 @@ ERROR = "Tool call could not be parsed."
 @pytest.fixture(scope="module")
 def matrix(tmp_path_factory: pytest.TempPathFactory) -> Path:
     out = tmp_path_factory.mktemp("site")
-    # The snapshot can be older than the corpus. That check has its own tests (test_matrix.py); these are about a match.
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr("canitoolcall.matrix._digest_matches", lambda run, corpus: True)
-        render_site(ROOT / "results" / "2026-12-17", out)
+    render_site(ROOT / "results" / "2026-12-17", out)
     return out / "matrix.json"
 
 

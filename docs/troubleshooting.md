@@ -39,7 +39,7 @@ This reads the published matrix and does not contact your server. Compare the te
 - **`disputed`** results are not counted, because we doubt that they describe a real server. The row says why. Test your own server instead.
 - **Ollama:** results describe a built-in parser. The library's Qwen3, DeepSeek-V3.1, Devstral-Small-2 and Magistral-Small-2509 [do not use one](DESIGN.md#known-fidelity-limits), so results for them do not apply to `ollama run`.
 
-If lookup fails with `CERTIFICATE_VERIFY_FAILED`, your Python has no CA certificates. This can happen with the python.org build on macOS. Run its `Install Certificates.command`, or set `SSL_CERT_FILE=/etc/ssl/cert.pem`.
+If lookup fails with `CERTIFICATE_VERIFY_FAILED`, your Python may have no CA certificates. This can happen with the python.org build on macOS. Run its `Install Certificates.command`, or set `SSL_CERT_FILE=/etc/ssl/cert.pem`.
 
 ## 4. Probe your server
 

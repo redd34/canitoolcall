@@ -722,7 +722,7 @@ def family_json() -> dict[str, Any]:
     }
     return {
         "slug": SLUG,
-        "name": "DeepSeek (V3/R1, V3.1, V3.2 DSML, V4 DSML, V4.1 DSML)",
+        "name": "DeepSeek (V3, V3.1, V3.2 DSML, V4 DSML, V4.1 DSML)",
         "spec_version": "0.2",
         "has_reasoning": True,
         "markers": [

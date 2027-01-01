@@ -63,7 +63,7 @@ _KEYED = (
 )
 NEW_FAMILY = "https://github.com/redd34/canitoolcall/issues/new?template=model_family_request.yml"
 CERT_HINT = (
-    "This Python has no CA certificates. On macOS, run its 'Install Certificates.command', "
+    "This Python may have no CA certificates. On macOS, run its 'Install Certificates.command', "
     "or set SSL_CERT_FILE=/etc/ssl/cert.pem."
 )
 SAME_TEMPLATE = "same template"
@@ -143,7 +143,8 @@ def load_matrix(source: str, timeout: float = TIMEOUT) -> dict[str, Any]:
                 raw = fh.read(MAX_BYTES + 1)
     except (urllib.error.URLError, TimeoutError, OSError, ValueError, http.client.HTTPException) as e:
         reason = getattr(e, "reason", e)
-        hint = f". {CERT_HINT}" if isinstance(reason, ssl.SSLCertVerificationError) else ""
+        no_issuer = isinstance(reason, ssl.SSLCertVerificationError) and getattr(reason, "verify_code", None) == 20
+        hint = f". {CERT_HINT}" if no_issuer else ""
         raise LookupFailure(f"cannot read {clean(source)}: {clean(reason)}{hint}") from e
     if len(raw) > MAX_BYTES:
         raise LookupFailure(f"{clean(source)} is larger than {MAX_BYTES} bytes")
@@ -411,9 +412,9 @@ def _contains(text: str, part: str) -> bool:
 
 
 def _repo_id(query: str) -> str:
-    """``query`` without a Hugging Face URL around the repo ID."""
+    """``query`` without a Hugging Face URL around the repo ID, or without the scheme of another URL."""
     url = re.match(r"(?:https?://)?(?:www\.)?(?:huggingface\.co|hf\.co)/([^/\s]+/[^/\s?#]+)", query.strip(), re.I)
-    return url[1] if url else query.strip()
+    return url[1] if url else re.sub(r"^https?://", "", query.strip(), flags=re.I)
 
 
 def resolve_family(data: Mapping[str, Any], query: str) -> tuple[str, str]:
@@ -523,7 +524,10 @@ def _originals(name: str, repos: Iterable[str]) -> list[str]:
 
 
 def _relatives(name: str, models: Iterable[str]) -> list[str]:
-    """Tested models with the same leading name and version as ``name``, else the same major version, nearest first."""
+    """Tested models with the same leading name and version as ``name``, else the same major version, nearest first.
+
+    A tested name without a version, such as ``gpt-oss-20b``, needs the same leading name and size.
+    """
 
     def lead(text: str, version: str) -> str:
         found = re.match(r"[a-z]+" + version, text)
@@ -534,7 +538,8 @@ def _relatives(name: str, models: Iterable[str]) -> list[str]:
         near = [m for m in models if q and (own := lead(_name(m), version)) and (q.endswith(own) or own.endswith(q))]
         if near:
             return sorted(near, key=lambda m: (-len(commonprefix([name, _name(m)])), m))
-    return []
+    unversioned = ((m, re.match(r"([a-z]+)(\d+b)", _name(m))) for m in models)
+    return [m for m, own in unversioned if own and name.startswith(own[1]) and _contains(name, own[2])]
 
 
 def _unknown(data: Mapping[str, Any], query: str, kind: str | None) -> LookupFailure:
