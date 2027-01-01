@@ -117,9 +117,9 @@ def pytest_configure(config: pytest.Config) -> None:
         raise pytest.UsageError(f"--canitoolcall-strategy: {e}") from None
     families = config.getoption("canitoolcall_family", None) or []
     tags = config.getoption("canitoolcall_tag", None) or []
-    if not families and not tags:
+    if root is None and not families and not tags:
         return
-    # A misspelled name selects no fixture; pytest would skip the tests and exit 0.
+    # If the options select no fixture, pytest would skip the tests and exit 0.
     path = Path(root) if root is not None else default_fixtures_dir()
     try:
         corpus = load_fixtures([path])
@@ -129,6 +129,10 @@ def pytest_configure(config: pytest.Config) -> None:
         raise pytest.UsageError(f"canitoolcall: no fixtures found in {path}")
     _check_known("family", families, {fx.family for fx in corpus})
     _check_known("tag", tags, {t for fx in corpus for t in fx.tags})
+    if not _selected_fixtures(config):
+        raise pytest.UsageError(
+            f"canitoolcall: no fixture has both a family in {', '.join(families)} and a tag in {', '.join(tags)}"
+        )
 
 
 def _check_known(option: str, values: Sequence[str], known: Collection[str]) -> None:

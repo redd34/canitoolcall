@@ -185,8 +185,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="API to probe: /chat/completions (default), /responses (OpenAI Responses API), or both",
     )
     pr.add_argument("--no-stream", action="store_true", help="skip the streaming variants")
-    pr.add_argument("--timeout", type=float, default=60.0, help="per-request timeout in seconds (default 60)")
-    pr.add_argument("--concurrency", type=_positive_int, default=4, help="parallel requests (default 4)")
+    pr.add_argument(
+        "--timeout",
+        type=float,
+        default=60.0,
+        help="seconds to wait for data (default 60); a whole reply may take twice that",
+    )
+    pr.add_argument(
+        "--concurrency",
+        type=_positive_int,
+        default=None,
+        help="parallel requests (default: 1 for a server on this machine, otherwise 4)",
+    )
     output = pr.add_mutually_exclusive_group()
     output.add_argument(
         "--json",
@@ -482,6 +492,7 @@ def cmd_probe(args: argparse.Namespace) -> int:
     from canitoolcall.probe import (
         API_MODES,
         ProbeRequestError,
+        check_api_key,
         check_reachable,
         insecure_key_transport,
         probe,
@@ -495,6 +506,11 @@ def cmd_probe(args: argparse.Namespace) -> int:
             f"{safe_url(args.base_url)}; use https, unset the variable, or pass --allow-insecure",
             file=sys.stderr,
         )
+        return EXIT_ERROR
+    try:
+        check_api_key(api_key)
+    except ValueError as e:
+        print(f"canitoolcall probe: ${args.api_key_env}: {e}", file=sys.stderr)
         return EXIT_ERROR
     try:
         check_reachable(args.base_url, timeout_s=min(args.timeout, 10.0))
@@ -524,9 +540,12 @@ def cmd_probe(args: argparse.Namespace) -> int:
         text = "summary: " + ", ".join(f"{n} {status}" for status, n in data["summary"].items())
     else:
         text = report.render_text()
-    print(text, file=sys.stderr if to_stdout else sys.stdout)
+    # A reply can hold characters that the output encoding lacks (cp1252 on Windows) or lone surrogates.
+    terminal = sys.stderr if to_stdout else sys.stdout
+    encoding = terminal.encoding or "utf-8"
+    print(text.encode(encoding, "backslashreplace").decode(encoding), file=terminal)
     if destination is not None:
-        blob = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+        blob = json.dumps(data, indent=2) + "\n"
         if to_stdout:
             sys.stdout.write(blob)
         else:

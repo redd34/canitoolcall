@@ -277,7 +277,7 @@ def tool_probe(
     api_key_env: str | None = None,
     stream: bool = True,
     timeout_s: float = 60.0,
-    concurrency: int = 4,
+    concurrency: int | None = None,
     api: str = "chat",
     *,
     policy: ProbePolicy | None = None,
@@ -298,6 +298,7 @@ def tool_probe(
         API_MODES,
         ProbeRequestError,
         ResponseLimits,
+        check_api_key,
         check_base_url,
         guarded_opener,
         insecure_key_transport,
@@ -310,7 +311,7 @@ def tool_probe(
         raise ValueError("model must not be empty")
     if not 0 < timeout_s <= MAX_TIMEOUT_S:
         raise ValueError(f"timeout_s must be in (0, {MAX_TIMEOUT_S:g}]")
-    if not 1 <= concurrency <= MAX_CONCURRENCY:
+    if concurrency is not None and not 1 <= concurrency <= MAX_CONCURRENCY:
         raise ValueError(f"concurrency must be in [1, {MAX_CONCURRENCY}]")
     if api not in API_MODES:
         raise ValueError(f"api must be one of {', '.join(API_MODES)}")
@@ -325,6 +326,7 @@ def tool_probe(
         api_key = os.environ.get(api_key_env) or None
         if api_key is not None and len(api_key) < MIN_KEY_LEN:
             raise ValueError(DENIED)  # too short to redact reliably, so never sent
+        check_api_key(api_key)  # its message does not quote the key
     if api_key and insecure_key_transport(base_url):
         raise ValueError("refusing to send an API key over plain http to a non-loopback host; use https")
     connect = policy.connector(base_url)
@@ -347,6 +349,7 @@ def tool_probe(
                 max_bytes=MAX_RESPONSE_BYTES,
                 deadline_s=2 * timeout_s,
                 error_bytes=MAX_ERROR_DETAIL,
+                error_reason=False,
                 ends_at=time.monotonic() + MAX_PROBE_S,
                 cancelled=cancelled,
             ),
@@ -437,7 +440,7 @@ def build_server(matrix: str | None = None, policy: ProbePolicy | None = None, *
         api_key_env: str | None = None,
         stream: bool = True,
         timeout_s: float = 60.0,
-        concurrency: int = 4,
+        concurrency: int | None = None,
         api: Literal["chat", "responses", "both"] = "chat",
     ) -> dict[str, Any]:
         """Run the canitoolcall live probe. THIS SENDS REQUESTS to `base_url`: the 10 built-in scripted
@@ -446,8 +449,10 @@ def build_server(matrix: str | None = None, policy: ProbePolicy | None = None, *
         (e.g. http://localhost:8000/v1) using `model`. `api` picks the endpoint: "chat" (default) POSTs to
         `base_url`/chat/completions, "responses" to `base_url`/responses (OpenAI Responses API), "both" to
         each. At most 11 requests for one API, 22 for "both"; twice that when `stream` is true (up to 44),
-        and the whole call stops after 5 minutes. Only call it for an endpoint the user named. The server's
-        operator decides which targets are reachable (loopback by default); anything else is refused.
+        and the whole call stops after 5 minutes. `concurrency` (1 to 8) defaults to 1 for a loopback server
+        and 4 otherwise; raise it for a local server that handles several requests at once. Only call it for
+        an endpoint the user named. The server's operator decides which targets are reachable (loopback by
+        default); anything else is refused.
         `api_key_env` is the NAME of an environment variable the operator bound to exactly this `base_url`;
         it is sent only as the Authorization header to it, never logged or returned. Omit it for no key.
         Returns per-scenario outcomes, each with its `api`."""

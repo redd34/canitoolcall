@@ -88,6 +88,28 @@ def test_unknown_family_or_tag_is_a_usage_error(
     result.stderr.fnmatch_lines([f"*{flag}: unknown {option} '{value}'*{known}*"])
 
 
+def test_options_that_select_no_fixture_are_a_usage_error(
+    pytester: pytest.Pytester, sample_fixtures_dir: Path, tmp_path: Path
+) -> None:
+    pytester.makepyfile("def test_x(canitoolcall_fixture):\n    pass\n")
+    corpus = tmp_path / "corpus"
+    shutil.copytree(sample_fixtures_dir, corpus)
+    (source,) = corpus.rglob("*.jsonl")
+    record = json.loads(source.read_text(encoding="utf-8").splitlines()[0])
+    other = {**record, "id": "other/x", "family": "other", "tags": ["only-other"]}
+    source.write_text(f"{json.dumps(record)}\n{json.dumps(other)}\n", encoding="utf-8")
+    # Both names exist, but on different fixtures.
+    flags = ["--canitoolcall-family", "qwen3-hermes", "--canitoolcall-tag", "only-other"]
+    result = pytester.runpytest(*_corpus_args(corpus), *flags)
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    result.stderr.fnmatch_lines(["*no fixture has both a family in qwen3-hermes and a tag in only-other*"])
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    result = pytester.runpytest(*_corpus_args(empty))
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    result.stderr.fnmatch_lines(["*no fixtures found in*empty*"])
+
+
 def test_strategy_parametrization(pytester: pytest.Pytester, sample_fixtures_dir: Path) -> None:
     pytester.makepyfile(
         """

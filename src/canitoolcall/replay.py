@@ -36,7 +36,7 @@ from canitoolcall.fixtures import (
     load_fixtures,
 )
 from canitoolcall.lookup import clean
-from canitoolcall.probe import ProbeRequestError, _parse_message, iter_sse_data
+from canitoolcall.probe import CUT_OFF_REASONS, ProbeRequestError, _parse_message, iter_sse_data
 from canitoolcall.results import Observation, ParseResult, Status, StreamAccumulator
 from canitoolcall.runner import WorkerClient, tokens_per_step
 
@@ -81,7 +81,7 @@ class Reply:
 
     @property
     def cut_off(self) -> bool:
-        return self.incomplete or self.finish_reason in ("length", "abort", "server_interrupted")
+        return self.incomplete or self.finish_reason in CUT_OFF_REASONS
 
     @property
     def server_version(self) -> str | None:
