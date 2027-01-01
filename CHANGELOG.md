@@ -47,7 +47,7 @@ count. Also a seventh engine, vLLM's Rust frontend, and a new pin for SGLang (1.
 
 ### Fixed
 
-- `canitoolcall probe` no longer sends requests for a loopback server, and the API key in them, through `http_proxy`. This affects 0.1.0 to 0.4.0. The MCP `probe` tool never used a proxy.
+- `canitoolcall probe` no longer sends requests for a loopback server, and the API key in them, through `http_proxy` or, on macOS and Windows, the proxy in the system settings. This affects 0.1.0 to 0.4.0. The MCP `probe` tool never used a proxy.
 - The 2026-11-15 triage named the BOS token as the reason llama.cpp rejects Mistral-Small-3.2 calls. It is the EOS token.
 - The SGLang adapter now selects `--reasoning-parser mistral` for `Ministral-3-{3B,8B,14B}-Reasoning` models, as it already did for Magistral, Medium-3.5 and Small-4 (finding `sglang-ministral3-reasoning-parser-not-selected`). The 2026-11-15 (SGLang 0.5.20) and 2026-12-17 (SGLang 1.0.0) SGLang results for the three Ministral-3-Reasoning fixtures reflect a harness configuration gap, not SGLang behaviour: no reasoning parser was selected, so `[THINK]…[/THINK]` stayed in `content`. SGLang's documentation does not name these models. The basis is that `MistralDetector` is SGLang's only `[THINK]` reasoning parser and SGLang's cookbooks use it for the other `[THINK]` Mistral models (see `docs/formats/mistral.md`). `mistral/llamacpp-ministral3-reasoning-call` and `mistral/llamacpp-ministral3-marker-in-reasoning` go from `fail` to `pass`. After that change the site also showed `mistral/llamacpp-ministral3-parallel` failing on SGLang 1.0.0. That was a second mistake of ours, a `reasoning_effort` the server refuses (see the SGLang entry above). The committed snapshots are not regenerated.
 
