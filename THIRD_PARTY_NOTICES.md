@@ -17,7 +17,7 @@ every distribution are in `LICENSES/`.
 | Source | License | Text |
 |---|---|---|
 | llama.cpp `tests/test-chat.cpp` | MIT, Copyright (c) 2023-2026 The ggml authors | `LICENSES/llama.cpp-MIT.txt` |
-| Ollama `model/parsers/*_test.go` | MIT, Copyright (c) Ollama | `LICENSES/ollama-MIT.txt` |
+| Ollama `model/parsers/*_test.go`, `tools/tools_test.go` | MIT, Copyright (c) Ollama | `LICENSES/ollama-MIT.txt` |
 | vLLM, SGLang, HF transformers, openai/harmony tests | Apache-2.0 (none of them ships a NOTICE file) | `LICENSE` |
 
 ## Fixtures rendered through model repositories' templates or encoders

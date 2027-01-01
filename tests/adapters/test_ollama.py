@@ -22,9 +22,12 @@
 
 from __future__ import annotations
 
+import importlib.util
+import io
 import json
 import os
 import re
+import struct
 import subprocess
 from collections.abc import Iterator, Mapping
 from pathlib import Path
@@ -43,7 +46,7 @@ from canitoolcall.adapters.ollama import (
     accumulate_nonstream,
     accumulate_stream,
     eog_stop_index,
-    parser_name,
+    library_routes,
     repeat_abort_index,
     runner_events,
     select_rule,
@@ -71,48 +74,70 @@ def test_registered_and_pinned() -> None:
 
 
 @pytest.mark.parametrize(
-    ("family", "model", "thinking", "parser"),
+    ("family", "model", "parser"),
     [
-        ("qwen3-hermes", "Qwen/Qwen3-0.6B", None, "qwen3-thinking"),
-        ("qwen3-hermes", "Qwen/Qwen3-0.6B", True, "qwen3-thinking"),
-        ("qwen3-hermes", "Qwen/Qwen3-0.6B", False, "qwen3"),
-        ("qwen3-hermes", "Qwen/Qwen3-4B-Thinking-2507", None, "qwen3-thinking"),
-        ("qwen3-hermes", "Qwen/Qwen3-4B-Instruct-2507", None, "qwen3"),
-        ("qwen3-xml", "Qwen/Qwen3-Coder-30B-A3B-Instruct", None, "qwen3-coder"),
-        ("qwen3-xml", "Qwen/Qwen3.5-9B", None, "qwen3.5"),
-        ("gpt-oss", "openai/gpt-oss-20b", None, "harmony"),
-        ("deepseek", "deepseek-ai/DeepSeek-V3.1", False, "deepseek3"),
-        ("deepseek", "deepseek-ai/DeepSeek-V3.1-Terminus", None, "deepseek3"),
-        ("glm", "zai-org/GLM-4.7", None, "glm-4.7"),
-        ("gemma4", "google/gemma-4-31B-it", None, "gemma4"),
-        ("mistral", "mistralai/Ministral-3-8B-Instruct-2512", None, "ministral"),
-        ("mistral", "mistralai/Devstral-2-123B-Instruct-2512", None, "ministral"),
-        ("nemotron", "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16", None, "nemotron-3-nano"),
-        ("nemotron", "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16", False, "nemotron-3-nano"),
-        ("nemotron", "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16", None, "nemotron-3-nano"),
-        ("nemotron", "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-BF16", None, "nemotron-3-nano"),
-        ("nemotron", "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16", None, "nemotron-3-nano"),
-        ("nemotron", "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16", None, "nemotron-3-nano"),
+        ("qwen3-xml", "Qwen/Qwen3-Coder-30B-A3B-Instruct", "qwen3-coder"),
+        ("qwen3-xml", "Qwen/Qwen3.5-9B", "qwen3.5"),
+        ("gpt-oss", "openai/gpt-oss-20b", "harmony"),
+        ("glm", "zai-org/GLM-4.7", "glm-4.7"),
+        ("gemma4", "google/gemma-4-31B-it", "gemma4"),
+        ("mistral", "mistralai/Ministral-3-8B-Instruct-2512", "ministral"),
+        ("mistral", "mistralai/Devstral-2-123B-Instruct-2512", "ministral"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16", "nemotron-3-nano"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16", "nemotron-3-nano"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-BF16", "nemotron-3-nano"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16", "nemotron-3-nano"),
     ],
 )
-def test_parser_selection(family: str, model: str, thinking: bool | None, parser: str) -> None:
+def test_parser_selection(family: str, model: str, parser: str) -> None:
     assert OllamaAdapter().supports(family, model)
     rule = select_rule(family, model)
-    assert rule is not None
-    assert parser_name(rule, thinking) == parser
+    assert rule is not None and rule.parser == parser
+
+
+def test_route_table_is_from_the_pin_and_agrees_with_the_parser_rules() -> None:
+    table = json.loads((ROOT / "harnesses" / "ollama" / "routes.json").read_text(encoding="utf-8"))
+    assert table["ollama_commit"] == PIN, "the pin moved: run scripts/engines/ollama_routes.py"
+    corpus = [r for p in sorted((ROOT / "fixtures").glob("*/*.jsonl")) for _, r in read_jsonl(p)]
+    families = {model: r["family"] for r in corpus for model in r["models"]}
+    assert library_routes().keys() <= families.keys()
+    for model, row in library_routes().items():
+        rule = select_rule(families[model], model)
+        if row["route"] in ("renderer_parser", "parser", "harmony"):
+            # Both Nemotron names construct Nemotron3NanoParser.
+            want = {None: "harmony", "nemotron-3.5-nano": "nemotron-3-nano"}.get(row["parser"], row["parser"])
+            assert rule is not None and rule.parser == want, model
+        else:
+            assert row["route"] in ("go_template", "gguf_chat_template", "cloud"), model
+            assert row["parser"] is None, model
+
+
+@pytest.mark.parametrize(
+    ("family", "model"),
+    [
+        ("qwen3-hermes", "Qwen/Qwen3-0.6B"),
+        ("qwen3-hermes", "Qwen/Qwen3-4B-Thinking-2507"),
+        ("deepseek", "deepseek-ai/DeepSeek-V3.1"),
+        ("llama", "meta-llama/Llama-3.3-70B-Instruct"),
+        ("mistral", "mistralai/Mistral-7B-Instruct-v0.3"),
+        ("mistral", "mistralai/Mistral-Small-3.2-24B-Instruct-2506"),
+        ("mistral", "mistralai/Magistral-Small-2506"),
+    ],
+)
+def test_models_on_the_template_route_are_supported(family: str, model: str) -> None:
+    assert library_routes()[model]["route"] == "go_template"
+    assert OllamaAdapter().supports(family, model)
 
 
 @pytest.mark.parametrize(
     ("family", "model"),
     [
         ("kimi", "moonshotai/Kimi-K2-Instruct-0905"),
-        ("llama", "meta-llama/Llama-3.1-8B-Instruct"),
         ("glm", "zai-org/GLM-4.5"),
         ("glm", "zai-org/GLM-4.6"),
         ("deepseek", "deepseek-ai/DeepSeek-V3-0324"),
-        ("mistral", "mistralai/Mistral-Small-3.2-24B-Instruct-2506"),
-        ("mistral", "mistralai/Devstral-Small-2-24B-Instruct-2512"),
-        ("qwen3-xml", "Qwen/Qwen3-0.6B"),
+        ("deepseek", "deepseek-ai/DeepSeek-V3.2"),
+        ("mistral", "mistralai/Magistral-Small-2509"),
         ("nemotron", "nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-BF16"),
         # Unverified Nemotron 3/3.5 repos: the rules name only the five checked templates.
         ("nemotron", "nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16"),
@@ -127,17 +152,24 @@ def test_parser_selection(family: str, model: str, thinking: bool | None, parser
 def test_unsupported_is_honest(family: str, model: str) -> None:
     sup = OllamaAdapter().supports(family, model)
     assert not sup
-    assert sup.reason is not None and "legacy template parser not covered" in sup.reason
+    assert sup.reason is not None and "no tag for this checkpoint" in sup.reason
 
 
 @pytest.mark.parametrize(
-    ("family", "model"), [("glm", "zai-org/GLM-5.3"), ("deepseek", "deepseek-ai/DeepSeek-V4.1-Flash")]
+    ("family", "model", "reason"),
+    [
+        ("deepseek", "deepseek-ai/DeepSeek-V4.1-Flash", "MLX runner"),
+        ("glm", "zai-org/GLM-5.3", "only as a cloud model"),
+        ("kimi", "moonshotai/Kimi-K3", "only as a cloud model"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16", "only as a cloud model"),
+        ("qwen3-hermes", "Qwen/Qwen3-4B-Instruct-2507", "llama-server's own chat template"),
+        ("llama", "meta-llama/Llama-4-Scout-17B-16E-Instruct", "asks this model for JSON"),
+    ],
 )
-def test_models_on_the_mlx_runner_are_unsupported(family: str, model: str) -> None:
-    """Ollama has a parser for them, but not behind llama-server, so "no built-in parser" would be wrong."""
+def test_each_uncovered_route_has_its_own_reason(family: str, model: str, reason: str) -> None:
     sup = OllamaAdapter().supports(family, model)
     assert not sup and sup.code == "unmapped_route"
-    assert sup.reason is not None and "MLX runner" in sup.reason
+    assert sup.reason is not None and reason in sup.reason
 
 
 @pytest.mark.parametrize("built_from", [PIN, "7af393188defd52d370464de0d2064649cab9b41"])
@@ -228,7 +260,7 @@ def test_missing_harness_is_unavailable(tmp_path: Path, monkeypatch: pytest.Monk
 def test_module_is_stdlib_only() -> None:
     src = (ROOT / "src" / "canitoolcall" / "adapters" / "ollama.py").read_text()
     imports = re.findall(r"^(?:from|import) ([\w.]+)", src, re.MULTILINE)
-    allowed = {"__future__", "hashlib", "json", "os", "re", "subprocess", "sys", "threading"}
+    allowed = {"__future__", "functools", "hashlib", "json", "os", "re", "subprocess", "sys", "threading"}
     for mod in imports:
         top = mod.split(".")[0]
         assert top in allowed or top in {"collections", "dataclasses", "pathlib", "typing", "canitoolcall"}, mod
@@ -331,8 +363,10 @@ def test_core_sample_every_strategy(worker: Worker) -> None:
     reply = worker.replay(rec, fam)
     assert reply["supported"]
     cfg = reply["parser_config"]
-    assert cfg["parser"] == "qwen3-thinking" and cfg["think_effective"] is True
-    assert "<tool_call>" in cfg["preserved_tokens"]
+    assert cfg["parser"] == "tools.NewParser" and cfg["legacy_template_parser"] and cfg["think_effective"] is True
+    assert cfg["tool_call_tag"] == "<tool_call>" and cfg["preserved_tokens"] == ["<tool_call>"]
+    assert cfg["think_tags"] == ["<think>", "</think>"]
+    assert cfg["go_template"] == library_routes()["Qwen/Qwen3-0.6B"]["go_template"]
     assert cfg["vocab_gguf_revision_matches_tokenizer"] is True
     assert set(reply["streams"]) | set(reply.get("skipped", {})) == set(STRATEGIES)
     assert "token" in reply["streams"] and "one" in reply["streams"]
@@ -340,7 +374,11 @@ def test_core_sample_every_strategy(worker: Worker) -> None:
     for sid, result in _all_results(reply).items():
         assert result["exception"] is None, sid
         assert _args(result) == want, sid
-        assert result["content"] is None, sid
+        # ChatHandler sends the tag as content when one event holds the end of thinking and the tag.
+        # That needs a multi-token event, which llama-server does not send.
+        assert result["content"] is None or (
+            sid not in ("nonstream", "token") and result["content"].startswith("<tool_call>")
+        ), sid
         # Observed: whether thinking keeps its leading "\n" depends on the token grouping
         # (a whitespace-level split variance).
         assert (result["reasoning_content"] or "").strip() == rec["expected"]["reasoning_content"], sid
@@ -417,15 +455,21 @@ OLLAMA_TEST_CASES: list[tuple[str, str, bool | None, str, list[dict[str, Any]], 
     ),
     (
         "qwen3-hermes",
-        "Qwen/Qwen3-4B-Instruct-2507",
+        "Qwen/Qwen3-0.6B",
         False,
-        "model/parsers/qwen3_test.go#L120",
-        [_tool("get_weather", {"location": "string", "unit": "string"})],
-        '<tool_call>{"name":"get_weather","arguments":{"location":"San Francisco","unit":"celsius"}}</tool_call>',
+        "tools/tools_test.go#L257",
+        [
+            _tool("get_temperature", {"format": "string", "city": "string"}),
+            _tool("get_conditions", {"location": "string"}),
+        ],
+        'Okay, let\'s call both tools! <tool_call>{"name": "get_temperature", "arguments": {"city": "London", "format": "fahrenheit"}}</tool_call><tool_call>{"name": "get_conditions", "arguments": {"location": "Tokyo"}}</tool_call>',  # noqa: E501 - verbatim
         {
             "reasoning": None,
-            "content": None,
-            "calls": [("get_weather", {"location": "San Francisco", "unit": "celsius"})],
+            "content": "Okay, let's call both tools! ",
+            "calls": [
+                ("get_temperature", {"city": "London", "format": "fahrenheit"}),
+                ("get_conditions", {"location": "Tokyo"}),
+            ],
         },
     ),
     (
@@ -535,3 +579,26 @@ def test_interior_stop_token_ends_generation(worker: Worker) -> None:
     for sid, result in _all_results(reply).items():
         assert result["exception"] is None, sid
         assert [name for name, _ in _args(result)] == ["get_weather"], sid
+
+
+def test_route_generator_reads_gguf_metadata_and_refuses_changed_source() -> None:
+    spec = importlib.util.spec_from_file_location("ollama_routes", ROOT / "scripts" / "engines" / "ollama_routes.py")
+    assert spec is not None and spec.loader is not None
+    routes = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(routes)
+
+    def string(text: str) -> bytes:
+        return struct.pack("<Q", len(text.encode())) + text.encode()
+
+    header = b"GGUF" + struct.pack("<IQQ", 3, 7, 4)
+    header += string("general.name") + struct.pack("<I", 8) + string("Qwen3")
+    header += string("tokens") + struct.pack("<IIQ", 9, 8, 2) + string("a") + string("bc")
+    header += string("scores") + struct.pack("<IIQff", 9, 6, 2, 0.5, 1.5)
+    header += string("tokenizer.chat_template") + struct.pack("<I", 8) + string("{{ x }}")
+    metadata = routes.gguf_metadata(io.BytesIO(header + b"tensor list, never read"))
+    assert (metadata["general.name"], metadata["tokenizer.chat_template"]) == ("Qwen3", "{{ x }}")
+
+    source = "func a() {\n\treturn\n}\n\nfunc ab() {\n}\n"
+    assert routes.extract(source, r"^func a\(.*?^}\n") == "func a() {\n\treturn\n}\n"
+    with pytest.raises(SystemExit, match="review the selection code"):
+        routes.extract(source, r"^func gone\(.*?^}\n")

@@ -31,7 +31,7 @@ CORPUS = default_fixtures_dir()
 EXAMPLES: dict[str, tuple[str, str]] = {
     # code: (engine, fixture id). The reasons are the ones recorded in the snapshot.
     "missing_parser": ("mlx_lm", "deepseek/vllm-v3-single-call-cut-before-call-end"),
-    "unmapped_route": ("ollama", "llama/l3-vllm-parameters-key-cut-after-name"),  # legacy template route
+    "unmapped_route": ("sglang", "seed-oss/truncated-second-parallel-call"),
     "unavailable_assets": ("llamacpp", "llama/l4-vllm-pythonic-no-call"),  # no authoritative Llama 4 template
     "unsupported_assumption": ("vllm", "gpt-oss/vllm-sequential-calls"),  # stop_token_ignored
 }

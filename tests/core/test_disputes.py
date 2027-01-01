@@ -37,12 +37,16 @@ def test_committed_dispute_names_real_things(dispute: Dispute, corpus: dict[str,
         assert dispute.engine in ENGINES
         # An entry may name only older versions when its cases are unsupported at the pin: there is nothing to dispute.
         # Only Ollama: llama.cpp's support depends on files that may be missing here.
+        # The two settled entries dispute a route the adapter no longer replays (harnesses/ollama/routes.json).
         scored_at_pin = (
             dispute.engine != "ollama"
             or not dispute.fixtures
-            or any(
-                adapter_class("ollama")().supports(corpus[i].family, corpus[i].reference_model)
-                for i in dispute.fixtures
+            or (
+                dispute.id not in ("ollama-qwen3-route", "ollama-deepseek-v31-route")
+                and any(
+                    adapter_class("ollama")().supports(corpus[i].family, corpus[i].reference_model)
+                    for i in dispute.fixtures
+                )
             )
         )
         assert not scored_at_pin or _pinned(dispute.engine) in dispute.engine_versions, (

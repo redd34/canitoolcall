@@ -92,8 +92,7 @@
       "id": "ollama-qwen3-route",
       "engine": "ollama",
       "engine_versions": [
-        "7af39318",
-        "0.40.26"
+        "7af39318"
       ],
       "fixtures": [
         "qwen3-hermes/bug-sglang-30480-truncated-at-opener",
@@ -158,8 +157,7 @@
       "id": "ollama-deepseek-v31-route",
       "engine": "ollama",
       "engine_versions": [
-        "7af39318",
-        "0.40.26"
+        "7af39318"
       ],
       "fixtures": [
         "deepseek/v31-empty-arguments",
