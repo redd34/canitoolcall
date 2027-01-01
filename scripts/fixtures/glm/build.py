@@ -107,6 +107,10 @@ GLM53 = Model(
     "zai-org/GLM-5.3",
     "aca966e4e02791568aa6a4ced368624b3d897f42",
     "LicenseRef-glm-5.3",
+    siblings=(  # generation prompt and token ids are equal too (checked 2027-01-01)
+        ("zai-org/GLM-5.3-Flash", "46a050bec13002ad29ee795c16e61cf4fa3c4a9c"),
+        ("zai-org/GLM-5.4", "76230bee7e48092fc83695c3eace8090793b94c8"),
+    ),
     no_thinking_kwargs=None,  # GLM-5.3 always opens <think>; effort is set via the system prompt
 )
 MODELS = (GLM45, GLM47, GLM53)

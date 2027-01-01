@@ -41,7 +41,7 @@ import importlib.util
 import json
 import sys
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -73,6 +73,8 @@ class Variant:
     """Template or encoder file (repo-relative) that defines the format."""
     siblings: tuple[str, ...] = ()
     """Repos whose template/encoder is byte-identical (checked 2026-09-25)."""
+    rendered_siblings: tuple[tuple[str, str], ...] = ()
+    """(repo, revision) with another encoder: listed only on renders whose text, prompt and token ids are equal."""
 
     @property
     def is_encoder(self) -> bool:
@@ -107,7 +109,14 @@ VARIANTS = {
             ("deepseek-ai/DeepSeek-V4-Pro",),
         ),
         Variant(
-            "v41", "deepseek-ai/DeepSeek-V4.1-Flash", "dba1be0a40aa45a94ad051997016db3960a90277", "encoding/encoding.py"
+            "v41",
+            "deepseek-ai/DeepSeek-V4.1-Flash",
+            "dba1be0a40aa45a94ad051997016db3960a90277",
+            "encoding/encoding.py",
+            rendered_siblings=(
+                ("deepseek-ai/DeepSeek-V4.1-Flash-1017", "08c8657f02291e11b6f6b63e0e16014f8e748518"),
+                ("deepseek-ai/DeepSeek-V4.1-Flash-1214", "1589ebaad349c28fa53ee02584ff0b48c1728522"),
+            ),
         ),
     ]
 }
@@ -135,11 +144,15 @@ class Renderer:
         self.eos_id = int(self.tok.convert_tokens_to_ids(EOS))
         src = hf_hub_download(v.repo, v.source_file, revision=v.revision)
         if v.is_encoder:
-            self.encoder: ModuleType | None = _load_module(src, f"ds_encoder_{v.key}")
+            self.encoder: ModuleType | None = _load_module(src, f"ds_encoder_{v.key}_{v.revision[:8]}")
             self.source_sha256 = hashlib.sha256(Path(src).read_bytes()).hexdigest()
         else:
             self.encoder = None
             self.source_sha256 = hashlib.sha256(self.tok.chat_template.encode("utf-8")).hexdigest()
+        self.siblings = [
+            Renderer(replace(v, repo=repo, revision=rev, siblings=(), rendered_siblings=()))
+            for repo, rev in v.rendered_siblings
+        ]
 
     # -- token helpers
     def decode(self, ids: Sequence[int]) -> str:
@@ -170,7 +183,10 @@ class Renderer:
         full = self.encoder.encode_messages([*msgs, assistant], thinking_mode=mode)
         if not full.startswith(prompt):
             raise AssertionError(f"{self.v.key}: prompt is not a prefix of the rendered conversation")
-        p_ids, f_ids = self.encode(prompt), self.encode(full)
+        if hasattr(self.encoder, "tokenize_prompt"):  # since 1214: marker text inside a value is not a control token
+            p_ids, f_ids = (self.encoder.tokenize_prompt(text, self.tok) for text in (prompt, full))
+        else:
+            p_ids, f_ids = self.encode(prompt), self.encode(full)
         if f_ids[: len(p_ids)] != p_ids:
             raise AssertionError(f"{self.v.key}: prompt token ids are not a prefix")
         out = f_ids[len(p_ids) :]
@@ -661,6 +677,12 @@ def render_case(r: Renderer, case: Case) -> dict[str, Any]:
     offered = tools(*case.tools)
     ids, gen_prompt = r.render(history_msgs(case), assistant_msg(case), offered, case.thinking)
     full_raw = r.decode(ids)
+    same = [
+        s.v.repo
+        for s in r.siblings
+        if s.render(history_msgs(case), assistant_msg(case), offered, case.thinking) == (ids, gen_prompt)
+        and s.decode(ids) == full_raw
+    ]
     notes = [n for n in [case.notes] if n]
     if case.expected is None:
         expected = expected_from(case)
@@ -691,6 +713,7 @@ def render_case(r: Renderer, case: Case) -> dict[str, Any]:
         r.decode(ids),
         ids,
     )
+    rec["models"] += same
     rec["generation_prompt"] = gen_prompt
     rec["thinking"] = case.thinking
     rec.update(exp)
