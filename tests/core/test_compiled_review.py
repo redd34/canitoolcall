@@ -104,7 +104,7 @@ def test_replay_filters_environment_and_preserves_owned_overrides(compiled, tmp_
         return SimpleNamespace(returncode=0)
 
     monkeypatch.setattr(compiled, "run_logged", replay)
-    assert compiled.replay(root, ["glm"], tmp_path, overrides) == {"case": "pass"}
+    assert compiled.replay(root, ["glm"], tmp_path, overrides) == {"case": compiled.Case("pass")}
     command, kw = seen[0]
     assert not set(SECRETS).intersection(kw["env"])
     assert kw["env"]["CANITOOLCALL_OLLAMA_BIN_DIR"] == overrides["CANITOOLCALL_OLLAMA_BIN_DIR"]
@@ -155,7 +155,7 @@ def test_error_survives_report_read_for_comparison_rejection(compiled, tmp_path,
         {"fixture_id": "good", "status": "pass"},
     ]
     (tmp_path / "result.json").write_text(json.dumps({"cases": cases}))
-    assert compiled.read_cases(tmp_path, 1) == {"old-error": "error", "good": "pass"}
+    assert compiled.read_cases(tmp_path, 1) == {"old-error": compiled.Case("error"), "good": compiled.Case("pass")}
 
 
 @pytest.mark.parametrize("seconds", [3600, 7200])
@@ -178,13 +178,18 @@ def test_verify_forwards_timeout_to_both_builds_and_reports_other_changes(
 
     def replay(_root, _families, dest, _env):
         return (
-            {"fixed": "fail", "other": "pass", "unchanged": "pass", "skip": "unsupported"}
+            {
+                "fixed": compiled.Case("fail"),
+                "other": compiled.Case("pass"),
+                "unchanged": compiled.Case("pass"),
+                "skip": compiled.Case("unsupported"),
+            }
             if dest.name == "base"
             else {
-                "fixed": "pass",
-                "other": "soft_pass",
-                "unchanged": "pass",
-                "skip": "unsupported",
+                "fixed": compiled.Case("pass"),
+                "other": compiled.Case("soft_pass"),
+                "unchanged": compiled.Case("pass"),
+                "skip": compiled.Case("unsupported"),
             }
         )
 

@@ -68,7 +68,7 @@ bash scripts/engines/sglang.sh
 uv run python scripts/verify_upstream_pr.py --engine sglang --pr 41319 --family gemma4 --json report.json
 ```
 
-Exit 0 means nothing regressed, 1 means a regression, and 3 means no reliable comparison was possible. Exit 3, or exit 1 with a Python traceback, is not a result about the PR.
+Exit 0 means nothing regressed, 1 means a regression with or without streaming, and 3 means no reliable comparison was possible. Exit 3, or exit 1 with a Python traceback, is not a result about the PR.
 
 **Report in the tracking issue here**, not only upstream:
 

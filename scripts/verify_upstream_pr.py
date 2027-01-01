@@ -59,7 +59,7 @@ SCRIPTS = str(ROOT / "scripts")
 for _dir in (SCRIPTS, str(ROOT / "src")):  # also when loaded by file path or without site-packages, as the tests do
     if _dir not in sys.path:
         sys.path.insert(0, _dir)
-from replay_report import compare, expected_ids, print_comparison, read_cases  # noqa: E402
+from replay_report import Case, compare, expected_ids, print_comparison, read_cases  # noqa: E402
 
 from canitoolcall.adapters import venv_python  # noqa: E402  (standard library only)
 
@@ -167,7 +167,7 @@ def changed_files(record: dict[Path, tuple[str, str]]) -> list[str]:
     return sorted(changed)
 
 
-def replay(engine: str, families: list[str], out_dir: Path, env: list[str], overlay: Path) -> dict[str, str]:
+def replay(engine: str, families: list[str], out_dir: Path, env: list[str], overlay: Path) -> dict[str, Case]:
     cmd = ["uv", "run", "-q", "canitoolcall", "run", "--engine", engine]
     # A PR overlay keeps the pinned version string, so say it is not the release.
     cmd += ["--env", "HF_HUB_OFFLINE=1", "--out", str(out_dir), "--track", "development"]
@@ -302,7 +302,7 @@ def main() -> int:
     work = Path(tempfile.mkdtemp(prefix=f"verify-{a.engine}-{a.pr}-"))
     previous = signal.signal(signal.SIGTERM, _cancel)
     code, stage = 3, "download"
-    results: dict[str, dict[str, str]] = {}
+    results: dict[str, dict[str, Case]] = {}
     contents: dict[str, dict[str, bytes | None]] = {}
     views: dict[str, list[list[object]]] = {}
     try:
