@@ -88,6 +88,14 @@ Other people reported these. We have a matching fixture and have added nothing t
 | [ollama#18530](https://github.com/ollama/ollama/issues/18530) | [`qwen3-xml/bug-coder-missing-tool-call-opener`](../fixtures/qwen3-xml/imported.jsonl) | fail | Open. Fixes [#18532](https://github.com/ollama/ollama/pull/18532) (has conflicts), [#18538](https://github.com/ollama/ollama/pull/18538) and [#19764](https://github.com/ollama/ollama/pull/19764) are open |
 | [ollama#20898](https://github.com/ollama/ollama/issues/20898) | [`gemma4/vllm-malformed-no-brace`](../fixtures/gemma4/malformed.jsonl) | fail | Open. The fixture passed at `7af39318`. [#20239](https://github.com/ollama/ollama/pull/20239), on `main` and not in v0.40.26, adds a grammar meant to prevent it |
 
+Added with the fixtures of 2027-01-01. "Our result" here is a local replay on macOS arm64 that day, at the pins in [`coverage-facts.json`](coverage-facts.json). The states were read the same day.
+
+| Thread | Fixture | Our result | State on 2027-01-01 |
+|---|---|---|---|
+| [llama.cpp#30118](https://github.com/ggml-org/llama.cpp/issues/30118) | [`qwen3-xml/bug-q36-missing-tool-call-opener`](../fixtures/qwen3-xml/imported.jsonl) | fail | Open |
+| [ollama#20578](https://github.com/ollama/ollama/issues/20578) | [`gemma4/bug-ollama-20578-doubled-string-delimiter`](../fixtures/gemma4/bug-reports.jsonl) | fail | Open. Fix [#20794](https://github.com/ollama/ollama/pull/20794) is open. We have not replayed it |
+| [ollama#20898](https://github.com/ollama/ollama/issues/20898) | [`gemma4/bug-ollama-20898-command-as-name`](../fixtures/gemma4/bug-reports.jsonl) and `...-command-with-call-ending` | pass | Open. Our pin drops the text silently, which the fixtures accept. Newer versions raise instead ([#20046](https://github.com/ollama/ollama/pull/20046)) |
+
 ## Before you file
 
 1. Reproduce the bug on the engine's latest release. The findings below were made on older versions.

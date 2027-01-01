@@ -33,6 +33,7 @@ from _common import (
     GEN_PROMPT_THINK,
     OUT_DIR,
     QWEN35,
+    QWEN36,
     QWEN38,
     Ref,
     encode_checked,
@@ -467,6 +468,34 @@ CASES: list[dict[str, Any]] = [
         tags=["single-call", "text-before-call", "malformed", "regression", "x-bare-function"],
         notes="A real qwen3-coder:30b generation captured by the reporter with raw: true (temperature 0, seed 1): "
         "the model omitted the <tool_call> opener after a prose preamble.",
+    ),
+    dict(
+        name="bug-q36-missing-tool-call-opener",
+        ref=QWEN36,
+        models=[QWEN36.repo],
+        gen=GEN_PROMPT_NO_THINK,
+        thinking=False,
+        prov=bug("https://github.com/ggml-org/llama.cpp/issues/30118", "issue body (2026-10-07)"),
+        text="<function=web_search>\n<parameter=query>\nBrooklyn Bridge opening year date\n</parameter>\n</function>\n"
+        "</tool_call>",
+        tools=[
+            tool(
+                "web_search",
+                {
+                    "query": {"type": "string"},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 5},
+                },
+                ["query"],
+            )
+        ],
+        expected=expected(None, None, [("web_search", {"query": "Brooklyn Bridge opening year date"})]),
+        tags=["single-call", "malformed", "regression", "x-bare-function"],
+        notes="The block quoted in the issue (Qwen3.6-35B-A3B, a 4-bit GGUF with a modified chat template). The model "
+        "skipped <tool_call>; the name, the parameter and both closing tags are there, so the call must be recovered. "
+        "The reporter had thinking on and says the raw output goes straight from '</think>\\n\\n' to '<function=', but "
+        "does not quote the reasoning. This fixture uses the no-think prompt, which ends with the same "
+        "'</think>\\n\\n', so no reasoning had to be invented. The tool is the issue's web_search without its "
+        "descriptions; the request's second tool is left out.",
     ),
     dict(
         name="bug-coder-text-after-call",

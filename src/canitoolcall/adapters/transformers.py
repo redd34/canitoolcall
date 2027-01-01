@@ -90,9 +90,10 @@ QWEN3_XML_REPOS: dict[str, str] = {
     # tokenizer_config.json differs only in chat_template/response_template. chat_template.jinja
     # differs (37561816 adds the generation tags), and the prompt is rendered at the fixtures' pin.
     "Qwen/Qwen3.8-27B": "37561816e66b5b9153b1b64c10968c18c1e6f4a0",
+    # The same change and the same template (its #81, 2026-11-07). The fixtures pin 995ad96e.
+    "Qwen/Qwen3.6-35B-A3B": "345d467b117d1fd5eda9b879a5988de9ae5f47a7",
 }
-"""Verified 2026-11-19. Qwen/Qwen3.6-35B-A3B@345d467b ships the same template
-(its #81), but no fixture leads with that repo, so it is not listed."""
+"""Verified 2026-11-19."""
 
 PINNED_REPOS: dict[str, str] = {**GEMMA4_REPOS, **QWEN3_XML_REPOS}
 """Hub repos verified to ship ``response_template`` in ``tokenizer_config.json``,

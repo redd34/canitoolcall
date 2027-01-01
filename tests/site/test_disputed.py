@@ -118,15 +118,17 @@ def site(tmp_path_factory: pytest.TempPathFactory) -> Path:
 def test_only_disputed_cases_leave_the_published_counts(site: Path) -> None:
     doc = json.loads((site / "matrix.json").read_text(encoding="utf-8"))
     jsonschema.validate(doc, json.loads((ROOT / "spec" / "matrix.schema.json").read_text(encoding="utf-8")))
-    raw = {(c.engine, c.family): c.counts for c in build_matrix(load_results(SNAPSHOT)).cells}
+    runs = load_results(SNAPSHOT)
+    raw = {(c.engine, c.family): c.counts for c in build_matrix(runs).cells}
     by_reason: dict[str, int] = {}
     for c in doc["cells"]:
         left_out = c.get("disputed", {"counts": {}, "reasons": []})
         assert {k: n + left_out["counts"].get(k, 0) for k, n in c["counts"].items()} == raw[(c["engine"], c["family"])]
         for r in left_out["reasons"]:
             by_reason[r["id"]] = by_reason.get(r["id"], 0) + r["count"]
-    named = {d.id: len(d.fixtures) for d in load_disputes() if d.fixtures and d.engine != "*"}
-    assert {k: by_reason[k] for k in named} == named, "every named fixture has a verdict in the snapshot"
+    replayed = {c.fixture_id for r in runs for c in r.cases}  # a fixture can be newer than the snapshot
+    named = {d.id: len(d.fixtures & replayed) for d in load_disputes() if d.fixtures and d.engine != "*"}
+    assert {k: by_reason[k] for k in named} == named, "every named fixture in the snapshot has a verdict"
 
 
 def test_lookup_mcp_and_pages_show_the_label(site: Path) -> None:

@@ -2,7 +2,7 @@
   "generated_by": "uv run python scripts/coverage_facts.py",
   "spec_version": "0.2",
   "corpus": {
-    "fixtures": 616,
+    "fixtures": 622,
     "families": [
       "deepseek",
       "gemma4",
@@ -17,7 +17,7 @@
       "qwen3-xml",
       "seed-oss"
     ],
-    "fixtures_digest": "874f7fa65aabc2fb100c529056a497e5708b737775063864df1cdc6ca0469dd3"
+    "fixtures_digest": "8dc911bb45a7799adec73df5c649f365cb3b6b0d63eaf9d40adde152b37f4155"
   },
   "snapshot": {
     "date": "2026-12-17",

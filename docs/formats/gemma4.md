@@ -110,7 +110,8 @@ The asymmetric `<|x>` / `<x|>` open/close style is unique to Gemma 4. **The stri
 | Ollama: object keys containing spaces are left unquoted and the call is dropped (v0.40.26 returns an error instead) | https://github.com/ollama/ollama/issues/18390 |
 | Ollama: string-placeholder collision silently drops valid tool calls (v0.40.26 returns an error instead) | https://github.com/ollama/ollama/issues/18354 |
 | Ollama: a missing brace drops the call | https://github.com/ollama/ollama/issues/17562 |
-| Ollama: a call without braces fails the whole request | https://github.com/ollama/ollama/issues/20898 |
+| Ollama: a second `<\|"\|>` before the closing brackets drops the call (24 of the reporter's 29 parse failures) | https://github.com/ollama/ollama/issues/20578 |
+| Ollama: a shell command instead of a tool name, with no `{`, fails the whole request (136 of the reporter's 6,172 requests) | https://github.com/ollama/ollama/issues/20898 |
 
 **Fixture tags to cover:**
 - `string-delim-token`
@@ -128,7 +129,7 @@ The asymmetric `<|x>` / `<x|>` open/close style is unique to Gemma 4. **The stri
 - `key-equals-drift`
 - `unclosed-channel`
 
-## Fixture corpus (`fixtures/gemma4/`, 48 fixtures)
+## Fixture corpus (`fixtures/gemma4/`, 51 fixtures)
 
 Regenerate with `.venvs/transformers/bin/python scripts/fixtures/gemma4/build.py`. Add `--check` to confirm that the committed files are up to date. The reference is gemma-4-31B-it `842da37` (tokenizer files and `chat_template.jinja` only). The 26B-A4B-it and 12B-it templates are byte-identical. E2B/E4B ship a *different* template and are not listed in `models`.
 
@@ -136,7 +137,7 @@ Regenerate with `.venvs/transformers/bin/python scripts/fixtures/gemma4/build.py
 |---|---|---|
 | `template_render` | 30 | The official template, with thinking on and off. There is a history-vs-generation difference here: with thinking off, the generation prompt pre-fills `<\|channel>thought\n<channel\|>`, which a history render lacks. The output is then everything after `<\|turn>model\n`. Generation is cut at the first stop id (`<eos>`, `<turn\|>`, `<\|tool_response>`). |
 | `engine_test` | 17 | vLLM `test_gemma4_tool_parser.py` and `test_gemma4_reasoning_parser.py`, and SGLang `TestGemma4Detector`, line-anchored. |
-| `bug_report` | 1 | ollama#18390: an unquoted object key containing spaces. |
+| `bug_report` | 4 | ollama#18390: an unquoted object key containing spaces. ollama#20578: a doubled string delimiter. ollama#20898: a shell command where the tool name belongs, with no `{` (two forms). The last three are derived (`x-derived`), because the issues shorten the text and leave out the call markers. |
 
 **Other notable renders:**
 - The case-insensitive `dictsort` key order.

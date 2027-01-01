@@ -299,4 +299,42 @@ FIXTURES: list[Imported] = [
         ["truncated", "text-before-call", "regression"],
         "Quoted from the issue: input 'I will check.\\n<tool_call>'.",
     ),
+    Imported(
+        "bug-tool-call-mention-in-reasoning",
+        "bug-reports",
+        "hybrid",
+        bug("https://github.com/redd34/canitoolcall/issues/119", "issue body (2026-12-23)"),
+        [_tool("get_weather", {"city": {"type": "string"}})],
+        "<think>\nI should use <tool_call> tags.\n</think>\n\n"
+        '<tool_call>\n{"name": "get_weather", "arguments": {"city": "Paris"}}\n</tool_call>',
+        ok([("get_weather", {"city": "Paris"})], None, "I should use <tool_call> tags."),
+        ["single-call", "reasoning", "regression"],
+        "The issue's minimal text. It is not the live Qwen3-0.6B reply that lost its calls on vLLM, which the issue "
+        "does not quote. The reasoning runs to </think>: the official template splits a past turn there too. The first "
+        "<tool_call> opens no call (no JSON object follows it) and is part of the reasoning.",
+        generation_prompt="<|im_start|>assistant\n",
+        thinking=True,
+    ),
+    Imported(
+        "bug-missing-outer-brace",
+        "bug-reports",
+        "hybrid",
+        bug("https://github.com/redd34/canitoolcall/issues/117", "issue body (2026-12-22)"),
+        [_tool("get_weather", {"city": {"type": "string"}})],
+        "<think>\nThe user wants the weather in Paris.\n</think>\n\n"
+        '<tool_call>\n{"name": "get_weather", "arguments": {"city": "Paris"}\n</tool_call>',
+        err(
+            "The <tool_call> body is not valid JSON: the outer object is never closed. No valid call exists, and "
+            "every mode must say so in the same way.",
+            "no_tool_calls",
+            "content_passthrough",
+            "exception",
+        ),
+        ["reasoning", "malformed", "regression"],
+        "The issue's text. The issue does not say that a model wrote it. Judged like "
+        "deepseek/vllm-v3-malformed-missing-brace, also a closed call whose JSON lacks a brace. The issue reports "
+        "calls with an empty city in some token groupings and no call in others.",
+        generation_prompt="<|im_start|>assistant\n",
+        thinking=True,
+    ),
 ]
