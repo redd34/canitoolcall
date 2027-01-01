@@ -185,6 +185,46 @@ def test_run_usage_errors_exit_2(
     assert not (tmp_path / "res").exists()
 
 
+def test_run_checks_the_output_directory_first(
+    tmp_path: Path,
+    corpus: Path,
+    reference_adapter_spec: str,
+    reference_env: dict[str, str],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (taken := tmp_path / "file").touch()
+    with monkeypatch.context() as m:
+        m.setattr("canitoolcall.runner.run", lambda cfg: pytest.fail("replayed before checking --out"))
+        for out in (taken, taken / "sub"):
+            assert main(_run_args(corpus, out, reference_adapter_spec, reference_env)) == EXIT_ERROR
+            assert f"canitoolcall run: cannot write to --out {out}" in capsys.readouterr().err
+
+    def full(self: RunResults, path: Path) -> Path:
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(RunResults, "write", full)
+    args = _run_args(corpus, tmp_path / "res", reference_adapter_spec, reference_env, "--strategy", "one")
+    assert main(args) == EXIT_ERROR
+    assert "canitoolcall run: cannot write the results: No space left" in capsys.readouterr().err
+
+
+def test_run_says_when_nothing_was_supported(
+    tmp_path: Path,
+    corpus: Path,
+    reference_adapter_spec: str,
+    reference_env: dict[str, str],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    args = _run_args(corpus, tmp_path / "res", reference_adapter_spec, reference_env)
+    assert main([*args, "--family", "other"]) == EXIT_OK
+    err = capsys.readouterr().err
+    assert "no parser verdict: all 1 case(s) are unsupported" in err
+    assert "reference adapter implements only qwen3-hermes" in err
+    assert main([*args, "--strategy", "one"]) == EXIT_OK
+    assert "no parser verdict" not in capsys.readouterr().err
+
+
 def test_run_rejects_invalid_fixtures(
     tmp_path: Path,
     corpus: Path,

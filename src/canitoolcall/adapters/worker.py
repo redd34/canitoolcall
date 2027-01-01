@@ -207,7 +207,8 @@ def serve(adapter: Adapter, stdin: IO[str], stdout: IO[str]) -> int:
                     if isinstance(msg, dict)
                     else {"ok": False, "error": "message must be a JSON object"}
                 )
-            stdout.write(json.dumps(reply, ensure_ascii=False) + "\n")
+            # ASCII: an engine may return a lone surrogate, which UTF-8 cannot encode.
+            stdout.write(json.dumps(reply) + "\n")
             stdout.flush()
             if isinstance(msg, dict) and msg.get("op") == "shutdown":
                 break

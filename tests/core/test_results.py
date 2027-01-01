@@ -139,6 +139,12 @@ def test_output_path_keeps_an_earlier_run_of_the_same_version(tmp_path: Path) ->
     assert RunResults.load(tmp_path / "vllm-0.30.0.json") == first
 
 
+def test_output_path_treats_a_gzipped_run_as_taken(tmp_path: Path) -> None:
+    (tmp_path / "vllm-0.30.0.json.gz").touch()
+    run = _identified()
+    assert run.output_path(tmp_path).name == f"vllm-0.30.0-{(run.run.run_id or '')[:12]}.json"
+
+
 def test_summary_counts() -> None:
     s = _run().summary()
     assert s["totals"] == {"pass": 1, "soft_pass": 0, "fail": 1, "error": 1, "unsupported": 1}
