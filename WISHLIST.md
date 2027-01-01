@@ -29,7 +29,7 @@ One engine per PR. Replay the same corpus before and after, and explain the full
 | ID | Work item | Priority | Size | After | Done when |
 |---|---|---|---|---|---|
 | C12 | vLLM Rust frontend: finish the column | P1 | S | — | The adapter landed in [#107](https://github.com/redd34/canitoolcall/pull/107). The site names the frontend of each vLLM column and says which one plain `vllm serve` uses at that release. The `special` strategy is replayed and models without a chat template are on an exact list ([#112](https://github.com/redd34/canitoolcall/pull/112)). The changed counts are explained. |
-| C15 | Mistral response templates on transformers | P1 | M | — | transformers replays the Mistral repos that now ship a `response_template`, and its unsupported reason no longer says that none does. The other gaps in this row are closed. |
+| C15 | Mistral response templates on transformers | P1 | M | — | transformers replays the Mistral repos that now ship a `response_template`, and its unsupported reason no longer says that none does. |
 
 ## Now: reach the people who can fix it
 

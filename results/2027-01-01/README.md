@@ -31,7 +31,7 @@ Each engine ran in the environment that its script in [`scripts/engines/`](../..
 uv run canitoolcall run --engine "$engine" --jobs 2 --observed all --env HF_HUB_OFFLINE=1
 ```
 
-The corpus was replayed twice. Every case had the same status both times. Only on Ollama did the reports differ: its template parser returns argument keys in varying order, which also changes one failure text. `--observed all` also keeps the parses of passing cases, as the nightly does. See each report's `engine.commit`, `engine.details` and `run` for revisions, dependency versions and the UTC times.
+The corpus was replayed twice. Every case had the same status both times. Only on Ollama did the parses differ: its template parser returns argument keys in varying order, which also changes one failure text. On vLLM, nine cases record a different `prompt_tail`, which depends on the replay order and did not change their parse. `--observed all` also keeps the parses of passing cases, as the nightly does. See each report's `engine.commit`, `engine.details` and `run` for revisions, dependency versions and the UTC times.
 
 ## Verify and render offline
 
