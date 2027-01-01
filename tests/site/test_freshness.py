@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -92,6 +93,22 @@ def test_stale_engine_on_site_and_in_lookup(tmp_path: Path) -> None:
     assert result["cells"][0]["freshness"]["status"] == "stale"
     assert result["freshness_checked_at"] == "2026-12-21T06:00:00Z"
     assert "Stale evidence" in format_table(result) and "vllm 2026-12-17" in format_table(result)
+
+
+def test_lookup_judges_a_row_by_its_own_run(tmp_path: Path) -> None:
+    """A newer version that did not replay the family says nothing about the older version's evidence."""
+    results = _results(tmp_path, "vllm")
+    newer = _run("vllm", "2026-12-21T05:00:00Z")
+    case = CaseResult("gemma4/x", "gemma4", Status.PASS)
+    newer = replace(newer, engine=EngineInfo("vllm", "1.1", None), cases=(case,))
+    newer.write(results / "vllm-1.1.json")
+    data = _build(results, tmp_path / "site", at=LATER)
+
+    old = lookup(data, "qwen3-hermes", now=LATER)
+    assert old["cells"][0]["run_at"] == old["cells"][0]["freshness"]["last_tested_at"] == TESTED
+    assert old["cells"][0]["freshness"]["status"] == "stale"
+    assert "vllm 2026-12-17. Check before citing." in format_table(old)
+    assert lookup(data, "gemma4", now=LATER)["cells"][0]["freshness"]["status"] == "fresh"
 
 
 def test_unavailable_and_never_run_engines(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

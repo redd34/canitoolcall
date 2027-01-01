@@ -570,7 +570,12 @@ def lookup(
                     scope="family" if r is None else f"model, {evidence['basis']} evidence" if evidence else "model",
                     page=url if url.startswith(DEFAULT_SITE) else None,
                 ),
-                "freshness": freshness.get(clean(c["engine"])),
+                # Judged by this row's own run: a newer version may not have replayed this family.
+                "freshness": {
+                    **freshness[clean(c["engine"])],
+                    "status": freshness_status(c["run_at"], checked, hours),
+                    "last_tested_at": clean(c["run_at"]),
+                },
             }
         )
     result: dict[str, Any] = {
