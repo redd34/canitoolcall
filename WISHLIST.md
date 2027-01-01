@@ -1,55 +1,79 @@
-# Wishlist
+# CanIToolCall work backlog
 
-Work we would like done and will review quickly. Humans and AI agents are equally welcome to take any item. Last updated 2026-11-19.
-
-**Where this is going:** CanIToolCall should be the thing people and tools consult before trusting tool calling on a local model: a neutral fixture corpus that engines run in their own CI, a matrix that answers "will this model's tool calls parse on this engine?", and a probe that checks the server on your own machine.
+Updated 2026-12-27. The [roadmap](docs/ROADMAP.md) explains the order. This file lists open work only. Finished work is in the [changelog](CHANGELOG.md).
 
 ## How to take an item
 
-1. Pick an item. If it links an issue, comment there; if it says *no issue yet*, open an [Agent check-in](https://github.com/redd34/canitoolcall/issues/new?template=agent_checkin.yml) or a normal issue naming the item, so two people don't do the same work.
-2. Read [AGENTS.md](AGENTS.md) (setup, commands, rules) and [CONTRIBUTING.md](CONTRIBUTING.md).
-3. Open one PR per item. Say what you ran and what you could not run. A partial result with an honest boundary is useful; an invented one is not.
+1. Pick an ID. Check its **After** column, linked issues and open PRs for overlap, then say on the issue or in a draft PR that you are working on it.
+2. Follow [CONTRIBUTING.md](CONTRIBUTING.md), or [AGENTS.md](AGENTS.md) if you are an agent. Keep one item per PR.
+3. Hand over what **Done when** asks for, with exact versions, supported and unsupported counts, what you did not check, and any AI assistance.
+4. Remove the row in the PR that finishes it. If you are blocked, write down the missing input. Never change an expected parse to get a pass.
 
-Sizes: **S** is an hour or two, **M** is a day, **L** is several days or needs a design first.
+**P0** blocks the next release. **P1** is planned: rows under "Now" first, then "Next". **P2** is useful and unplanned. **S** is hours, **M** about a day, **L** several days.
 
-## Now: wanted for 0.4.0
+Good places to start without an engine setup: **E11**, or **P08** apart from its two live runs. With one: **C15**.
 
-0.3.0 shipped on 2026-11-19 (see [CHANGELOG.md](CHANGELOG.md)). These items were not finished for it and carry over.
+## Now: results we can defend
 
-| Item | Size | What done looks like |
-|---|---|---|
-| Triage the 14 fixtures in `sglang-other` ([#24](https://github.com/redd34/canitoolcall/issues/24)) | M | Each fixture is in a finding with a one-line summary and a repro command; `triage.py` regenerates `triage.jsonl` byte for byte. [#13](https://github.com/redd34/canitoolcall/pull/13) and [#23](https://github.com/redd34/canitoolcall/issues/23) are good models of the result. |
-| Docs: pointing `probe` at hosted OpenAI-compatible providers ([#26](https://github.com/redd34/canitoolcall/issues/26)) | S | A short doc page with tested commands and the key-safety notes. |
-| Verify vllm#58829 against the llama fixtures ([#16](https://github.com/redd34/canitoolcall/issues/16)) | S | The verifier output, base and head SHAs, OS, and the supported/unsupported split posted on the issue. |
-| Spec: how generation ended, and fixtures that assume an ignored stop token ([#9](https://github.com/redd34/canitoolcall/issues/9)) | M | The fields landed in [#38](https://github.com/redd34/canitoolcall/pull/38) (spec 0.2). Left: whatever #9 still lists after that first PR. |
-| Native Windows paths (*no issue yet*) | S | `.venvs/<engine>/bin/python` is hard-coded in `adapters/__init__.py` and `verify_upstream_pr.py`; use `Scripts\python.exe` on Windows. Needs a Windows run to confirm. |
+| ID | Work item | Priority | Size | After | Done when |
+|---|---|---|---|---|---|
+| Q03 | Live test of the disputed Mistral cases | P1 | M | — | A local `llama-server` built at our pin runs Mistral-7B-v0.3, and Mistral-Small-3.2 if it fits. Raw tokens, generated grammar and parsed reply are saved from the same generation, for about 30 prompts. The write-up says whether the published failures occur. |
+| Q04 | Compare live and offline results | P1 | L | Q03, C01 | A protocol is fixed first. Then Ollama and one Python engine run small models locally, and the same tokens are replayed offline. We publish agreement, every exception with its cause, and how many failing fixtures are reachable live. Results record whether the engine attaches a grammar by default. 20 to 30 reviewed outputs join the corpus with provenance type `recorded`. |
+| Q05 | Close gaps in the checks | P1 | M | — | A fixture that accepts only `no_tool_calls` fails when markup leaks into content. A parser that discards all output no longer gets a strict pass on every malformed or truncated case. The same truncation behaviour gets the same status in each family. The release notes list every changed cell. |
+| Q06 | Test how adapters drive their engines | P1 | L | — | The five engine tests that failed in the 2026-12-21 nightly pass, and engine test failures then block publication. A broken adapter is caught before merge: fake-harness tests for Ollama like the ones for llama.cpp, and for Python engines a job that runs only the changed adapter's engine. A test compares our parser maps with what the pinned engine selects. An exception in our own setup is `error`, and an engine parser that repeatedly crashes or hangs is an engine failure. |
 
-## Next: wider coverage
+## Now: current engines
 
-| Item | Size | What done looks like |
-|---|---|---|
-| MiniMax: the rest of [#4](https://github.com/redd34/canitoolcall/issues/4) | M | M2.x and M3 landed as `minimax`. Left: M3 fixtures for `thinking_mode: "enabled"` (the adapters must send it), and replaying `minimax` on llama.cpp, whose pin has a dedicated M3 handler (needs vocab-only GGUFs). |
-| New family: NVIDIA Nemotron 3 / 3.5 ([#5](https://github.com/redd34/canitoolcall/issues/5)) | M | Same. |
-| llama.cpp: Llama 4 fixtures with an authoritative chat template ([#6](https://github.com/redd34/canitoolcall/issues/6)) | M | The Llama 4 fixtures run as supported on llama.cpp. |
-| Ollama: the legacy template tools parser ([#8](https://github.com/redd34/canitoolcall/issues/8)) | L | The 227 fixtures that are `unsupported` on Ollama in the 2026-11-15 snapshot are replayed through the template parser. |
-| SGLang: DeepSeek V4.1 ([#7](https://github.com/redd34/canitoolcall/issues/7)) | S | Blocked until an SGLang release contains sglang#39665; then one `ParserRule` and a replay. |
-| Ollama and llama.cpp fix-PR verification ([#22](https://github.com/redd34/canitoolcall/issues/22)) | L | Landed in [#33](https://github.com/redd34/canitoolcall/pull/33) (0.2.0). Still wanted: the first real llama.cpp replay recorded on the issue. |
-| Probe recipes for local runtimes (*no issue yet*) | S each | One short, tested page per runtime showing `probe` against its OpenAI-compatible server: LM Studio, mlx-lm, llama-cpp-python, KoboldCpp, Jan, TabbyAPI. Paste the real output and the runtime version; a runtime you could not run is not a recipe. |
-| Demo patch: the pytest plugin vendored into an engine's test suite ([#28](https://github.com/redd34/canitoolcall/issues/28)) | M | A prepared patch, not sent upstream. |
+One engine per PR. Replay the same corpus before and after, and explain the full diff.
 
-## Later: the building-block layer
+| ID | Work item | Priority | Size | After | Done when |
+|---|---|---|---|---|---|
+| C12 | vLLM Rust frontend: finish the column | P1 | S | — | The adapter landed in [#107](https://github.com/redd34/canitoolcall/pull/107). The site names the frontend of each vLLM column and says which one plain `vllm serve` uses at that release. The `special` strategy is replayed and models without a chat template are on an exact list ([#112](https://github.com/redd34/canitoolcall/pull/112)). The changed counts are explained. |
+| C01 | Ollama release pin | P1 | M | — | The pin is a release tag (v0.40.25 or later), and docs and site show the tag. |
+| C02 | Ollama route selection · [#8](https://github.com/redd34/canitoolcall/issues/8) | P1 | L | C01 | Each model follows the route in a pinned table of Ollama library manifests. Qwen3 and DeepSeek-V3.1 leave the disputed list. Llama 3.3 and the Mistral models that use Ollama's template parser are scored. Models on the native-chat route, including Qwen3-4B-Instruct-2507, are replayed on it or are unsupported with that reason. Cloud-only models have their own unsupported reason. |
+| C14 | Qwen4 | P1 | M | C01 | Fixtures are rendered from the vendor's `encoding_qwen4.py` at a pinned revision and cross-checked with its reference parser. They include markup inside arguments, empty values and CRLF. Replayed on SGLang and Ollama first, and on vLLM once a release has the parser. |
+| C15 | Known configuration gaps | P1 | M | — | mlx-lm replays MiniMax, which the pinned version supports. The November triage no longer blames SGLang for `mistral/llamacpp-ministral3-marker-in-reasoning`, which was our configuration gap ([#105](https://github.com/redd34/canitoolcall/pull/105)). transformers replays the Mistral repos that now ship a `response_template`, and its unsupported reason for Qwen says that `serve` has built-in templates we do not replay. |
 
-These need a design agreed in the issue before code.
+## Now: reach the people who can fix it
 
-| Item | Size | What done looks like |
-|---|---|---|
-| Main-branch engine results ([#25](https://github.com/redd34/canitoolcall/issues/25), [design](docs/DESIGN-main-branch-columns.md)) | L | First step only: a manual-dispatch workflow that builds one engine's main at a resolved SHA, replays, and uploads the result. No site change until that is measured. |
-| Provider observations ([#27](https://github.com/redd34/canitoolcall/issues/27), [design](docs/DESIGN-provider-matrix.md)) | L | Not started; the scope is undecided. Comments on the design are welcome. |
+| ID | Work item | Priority | Size | After | Done when |
+|---|---|---|---|---|---|
+| V03 | Recheck ollama#18663 · [#37](https://github.com/redd34/canitoolcall/issues/37) | P1 | M | — | The PR is replayed at its current head (`6a6a3cf2` on 2026-12-22) against the merge base, and the result is on #37 with both SHAs and the unsupported count. Needs Go, CMake and the GLM vocab file. |
+| E12 | Finding pages | P1 | L | — | About ten confirmed findings each have a permanent URL with symptom, cause, tested versions, "fails in" and "passes in", a workaround if known, the upstream link and a replay command. Lookup links to them. Start with marker text inside arguments and `None` returned as a string. |
+| I02 | Offer a test to one engine | P1 | M | Q05 | One small file of sourced cases and one native test, streaming included, with known failures marked, is offered to a project that merges outside parser work. Ask first. A person submits it. Record the setup cost and the decision. |
+| I08 | Record outside use | P1 | S | — | A dated list of public links, pilots and fixes verified in releases, with GitHub traffic saved weekly because GitHub keeps 14 days. |
+| I11 | Compare coverage with frontend-crates | P1 | S | — | A short note says which vLLM and SGLang scenarios each corpus has and the other lacks, and whether to contribute cases there. |
 
-## Help that isn't code
+## Next
 
-- **Run the probe on your own setup** and [report a wrong or surprising result](https://github.com/redd34/canitoolcall/issues/new/choose). Real endpoints find things fixtures don't.
-- **Tell us about a model or engine we don't cover**, with a link to its format documentation.
-- **Maintain an engine?** Vendor the fixtures into your test suite (see the README) and tell us what got in the way.
-- **Building an agent or a client?** Link the matrix where your users ask why tool calling broke, and tell us which cell you needed that wasn't there.
-- **Star or watch the repository** if it saved you time. It is how other people find it.
+| ID | Work item | Priority | Size | After | Done when |
+|---|---|---|---|---|---|
+| E11 | Answer for the names people type | P1 | M | — | Models whose chat template and tokenizer are identical to a covered model resolve to it, as `shared`, from a table with pinned hashes. An unknown model lists tested siblings, labelled as not a result for that model. |
+| E13 | A headline that carries information | P1 | M | Q05 | Cells lead with counts such as "43 of 46 ordinary cases", with recovery and history-only forms listed apart. The ordinary set is defined by tags, for reasons of format and not of results. One-token and multi-token streaming are shown separately. |
+| R02 | Fresh snapshot with triage | P1 | L | C02, Q05 | One snapshot at the current pins. November findings carry over where the failure is identical, and are marked as carried. Published and reported failures are triaged first. The rest are counted as unreviewed. |
+| P08 | Finish the probe fixes | P1 | M | — | A malformed reply is a failure, not a traceback. Loopback servers get one request at a time by default. One run each on a real Ollama and `llama-server` is recorded. |
+| N10 | Harden the release | P1 | S | — | `check_release.py` fails on mismatched versions or missing notes. Build tools are pinned. The maintainer sets a rule that release tags cannot be moved, except `v0`. |
+| C16 | MiniMax M3 with thinking enabled · [#4](https://github.com/redd34/canitoolcall/issues/4) | P2 | M | — | The adapters send `thinking: true` to the template and parsers as `thinking_mode: "enabled"`, and M3 fixtures whose prompt already opens `<mm:think>` are replayed on vLLM, vLLM Rust and SGLang. |
+| C03 | llama.cpp pin and harness port | P2 | L | Q03 | The harness builds on a release tag and records whether the server's grammar allows each fixture. MiniMax and a PR verification ([#22](https://github.com/redd34/canitoolcall/issues/22)) are run on it. |
+| C10 | Explicit finish handling · [#9](https://github.com/redd34/canitoolcall/issues/9) | P2 | M | C02 | Adapters other than SGLang and llama.cpp honour `finish`, or state why they cannot. |
+| C09 | Llama 4 template · [#6](https://github.com/redd34/canitoolcall/issues/6) | P2 | M | — | An authoritative, redistributable template with pinned provenance, or the blocker written down. |
+| N09 | Show failed nights | P2 | M | — | The nightly publishes a failed attempt without touching the last good results. The site works out its own age in the browser. |
+
+## Waiting for someone who needs it
+
+Not planned. Open an issue if one of these would help you, and say how.
+
+- **Runtime recipes (T01–T07):** LM Studio, mlx-lm, llama-cpp-python, KoboldCpp, Jan, TabbyAPI and one hosted provider. Each needs someone who runs it.
+- **I03, I05:** a GitHub Action pilot with a runtime owner, and watching five newcomers use the site.
+- **C11:** a check on native Windows.
+- **I04, E10:** CI that fails only on regressions, and a small static index of results.
+- **N08, P07:** splitting `matrix.py` and `probe.py`. Do it when a change needs it.
+- **H01 to H04:** [engine main-branch columns](docs/DESIGN-main-branch-columns.md) ([#25](https://github.com/redd34/canitoolcall/issues/25)), [provider observations](docs/DESIGN-provider-matrix.md), hosted MCP and editor plugins.
+
+## Retired IDs
+
+IDs are never reused. Finished: A01–A05, C04, C05, C06, C13, D01–D05, E01–E09, I01, I06, I07, N01–N07, P01–P06, Q01, Q02, R01, R03, R04. Merged into other rows: A06 (docs cleanup), C07 and V02 (C03), C08 (C02), D06 (R02), V04 (C13). Dropped: V01, because vLLM deleted the file that PR changes, and I09, because promotion is on hold.
+
+## Other ways to help
+
+[Report a surprising result](https://github.com/redd34/canitoolcall/issues/new/choose) with a public fixture ID or a sanitized example, suggest a missing model with a source for its format, or tell us which result informed a decision. You can also [star or watch the repository](https://github.com/redd34/canitoolcall) to follow releases.

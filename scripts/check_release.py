@@ -52,7 +52,7 @@ def main() -> int:
     for p in found:
         print(p, file=sys.stderr)
     if found:
-        print(f"{len(found)} release blocker(s); see docs/PUBLISHING.md section 1", file=sys.stderr)
+        print(f"{len(found)} release blocker(s); see 'One-time setup' in docs/PUBLISHING.md", file=sys.stderr)
         return 1
     print("no release placeholders left")
     return 0

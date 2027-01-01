@@ -30,7 +30,7 @@ inputs:
   version:
     description: canitoolcall release to install from PyPI.
     required: false
-    default: "0.3.0"
+    default: "0.5.0"
   package:
     description: >-
       Install this requirement instead of canitoolcall==<version> (passed to `uvx --from`), e.g. a local path or a git
@@ -39,8 +39,8 @@ inputs:
     default: ""
   json-report:
     description: >-
-      Path of the JSON report to write (relative to the working directory). An existing file there is removed first.
-      Give each probe step in a job its own path.
+      Relative path of the summary JSON file to write. Use a plain .json path without glob characters.
+      A valid summary replaces an existing file. Give each probe step in a job its own path.
     required: false
     default: canitoolcall-probe.json
   artifact-name:
@@ -50,10 +50,10 @@ inputs:
 
 outputs:
   exit-code:
-    description: "The probe's exit code: 0 all passed, 1 a scenario failed or errored, 2 usage error or unreachable endpoint."
+    description: "0 all passed, 1 a scenario failed or errored, 2 setup, usage or connectivity failure."
     value: ${{ steps.probe.outputs.exit-code }}
   report:
-    description: Path of the JSON report.
+    description: Path of the summary JSON file, empty if no summary was produced.
     value: ${{ steps.probe.outputs.report }}
 
 runs:
@@ -75,10 +75,13 @@ runs:
         CTC_PACKAGE: ${{ inputs.package }}
         CTC_REPORT: ${{ inputs.json-report }}
       run: |
-        # A report from an earlier step or run must not stand in for this one if the probe writes none.
-        rm -f "$CTC_REPORT"
-        echo "report=$CTC_REPORT" >> "$GITHUB_OUTPUT"
-        cmd=(probe --base-url "$CTC_BASE_URL" --model "$CTC_MODEL" --json "$CTC_REPORT")
+        # upload-artifact treats its path as newline-separated glob patterns. Only accept one plain file.
+        report_pattern='^(\./)?([a-zA-Z0-9_][-a-zA-Z0-9_.]*/)*[a-zA-Z0-9_][-a-zA-Z0-9_.]*\.json$'
+        if [[ ! "$CTC_REPORT" =~ $report_pattern ]]; then
+          echo "::error title=canitoolcall probe::json-report must be a writable, plain relative .json path"
+          echo "exit-code=2" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
         if [[ -n "$CTC_KEY_ENV" ]]; then
           if [[ ! "$CTC_KEY_ENV" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
             # Do not print the value: someone may have pasted the key itself here.
@@ -89,15 +92,40 @@ runs:
           if [[ -z "${!CTC_KEY_ENV:-}" ]]; then
             echo "::warning title=canitoolcall probe::\$$CTC_KEY_ENV is empty or unset, so no API key is sent"
           fi
-          cmd+=(--api-key-env "$CTC_KEY_ENV")
         fi
         read -r -d '' -a extra <<< "$CTC_ARGS" || true
+        # Reject key and output overrides (including argparse abbreviations) before sending any request.
+        for arg in ${extra[@]+"${extra[@]}"}; do
+          option="${arg%%=*}"
+          if [[ "$option" == --api-* && --api-key-env == "$option"* ]]; then
+            echo "::error title=canitoolcall probe::Use the api-key-env input to select a key, not args"
+            echo "exit-code=2" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$option" == --?* && ( --json == "$option"* || --summary-json == "$option"* ) ]]; then
+            echo "::error title=canitoolcall probe::Use the json-report input for the summary path, not args"
+            echo "exit-code=2" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+        done
+        # Keep the destination, model and key tied to the declared inputs.
+        key_env="${CTC_KEY_ENV:-CANITOOLCALL_API_KEY}"
+        cmd=(probe ${extra[@]+"${extra[@]}"} --base-url "$CTC_BASE_URL" --model "$CTC_MODEL" --api-key-env "$key_env")
         spec="${CTC_PACKAGE:-canitoolcall==$CTC_VERSION}"
         # The server's replies are quoted in the probe's output; keep them from acting as workflow commands.
         token="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
         echo "::stop-commands::$token"
         rc=0
-        uvx --from "$spec" canitoolcall "${cmd[@]}" ${extra[@]+"${extra[@]}"} || rc=$?
+        # Even older CLIs can pipe detailed JSON to the filter. Never write or log that stream.
+        published="$(env -u UV_LOCKED -u UV_FROZEN uv run --no-project --python ">=3.10" \
+          "$GITHUB_ACTION_PATH/src/canitoolcall/probe_redaction.py" "$CTC_REPORT" \
+          uvx --from "$spec" canitoolcall "${cmd[@]}" --json -)" || rc=$?
+        # uv itself can exit 1 before the wrapper runs. Never rely on an old file's presence.
+        if [[ "$published" == summary-ready && ( "$rc" == 0 || "$rc" == 1 ) && -s "$CTC_REPORT" ]]; then
+          echo "report=$CTC_REPORT" >> "$GITHUB_OUTPUT"
+        else
+          rc=2
+        fi
         echo "::$token::"
         echo "exit-code=$rc" >> "$GITHUB_OUTPUT"
 
@@ -112,18 +140,18 @@ runs:
             "$CTC_REPORT" --exit-code "$CTC_RC" >> "$GITHUB_STEP_SUMMARY"
         fi
 
-    - if: inputs.artifact-name != ''
+    - if: inputs.artifact-name != '' && steps.probe.outputs.report != ''
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
       with:
         name: ${{ inputs.artifact-name }}
         path: ${{ steps.probe.outputs.report }}
-        if-no-files-found: warn
+        if-no-files-found: error
 
     - shell: bash
       env:
         CTC_RC: ${{ steps.probe.outputs.exit-code }}
       run: |
         if [[ "$CTC_RC" != 0 ]]; then
-          echo "::error title=canitoolcall probe::canitoolcall probe exited with code $CTC_RC (1: a scenario failed or errored; 2: usage error or unreachable endpoint)"
+          echo "::error title=canitoolcall probe::canitoolcall probe exited with code $CTC_RC (1: a scenario failed or errored; 2: setup, usage or connectivity failure)"
           exit "$CTC_RC"
         fi

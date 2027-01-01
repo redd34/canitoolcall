@@ -10,14 +10,19 @@ logging. Protocol (version 1):
 ``{"op": "hello"}``
     -> ``{"ok": true, "protocol": 1, "engine": str, "version": str,
     "pinned_version": str, "tokens_per_step": "one"|"many", "commit": str|null,
-    "python": str, "details": {...}}``
+    "python": str, "dependencies_digest": str, "details": {...}}``
 
 ``{"op": "replay", "fixture": <fixture record>, "family": <family.json>|null,
 "strategies": ["one", "special", "token", "rand:1:8", ...]}``
     -> ``{"ok": true, "fixture_id": str, "supported": bool, "reason": str|null,
     "parser_config": {...}, "nonstream": <ParseResult>, "streams": {id: <ParseResult>},
     "skipped": {id: reason}}``
-    (``nonstream``/``streams``/``parser_config``/``skipped`` omitted when unsupported)
+    (``nonstream``/``streams``/``parser_config``/``skipped`` omitted when unsupported;
+    an unsupported reply adds ``"reason_code"``, ``"unknown"`` if the adapter gave none)
+
+``{"op": "decode", "fixture": <fixture record>, "family": <family.json>|null, "ids": [int, ...]}``
+    -> ``{"ok": true, "text": str, "last": str}`` (the literal text of all ids, and
+    of the last one). Only for adapters that implement :meth:`Adapter.decode`.
 
 ``{"op": "shutdown"}``
     -> ``{"ok": true}`` then exit 0.
@@ -29,9 +34,11 @@ worker keeps serving. An engine that is not installed answers
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import platform
+import re
 import sys
 import traceback
 from collections.abc import Collection, Mapping, Sequence
@@ -45,6 +52,23 @@ from canitoolcall.fixtures import Family, Fixture
 PROTOCOL_VERSION = 1
 
 
+def dependencies_digest() -> str:
+    """sha256 over the sorted ``name==version`` of every distribution this
+    interpreter can import (names normalized; canitoolcall itself excluded,
+    since the run records it as the suite)."""
+    from importlib import metadata
+
+    pins = set()
+    for dist in metadata.distributions():
+        meta = dist.metadata  # a broken install can lack metadata or its Name
+        if meta is None or "Name" not in meta:
+            continue
+        name = re.sub(r"[-_.]+", "-", meta["Name"]).lower()
+        if name != "canitoolcall":
+            pins.add(f"{name}=={dist.version}")
+    return hashlib.sha256("\n".join(sorted(pins)).encode("utf-8")).hexdigest()
+
+
 def hello(adapter: Adapter) -> dict[str, Any]:
     return {
         "ok": True,
@@ -55,6 +79,7 @@ def hello(adapter: Adapter) -> dict[str, Any]:
         "tokens_per_step": adapter.tokens_per_step,
         "commit": adapter.commit(),
         "python": platform.python_version(),
+        "dependencies_digest": dependencies_digest(),
         "details": adapter.engine_details(),
     }
 
@@ -71,7 +96,8 @@ def replay(
     * ``special``: needs :meth:`Adapter.special_token_ids`; skipped (with a
       reason) when the adapter cannot say which ids are special.
     * ``char``: synthetic text deltas, only through
-      :meth:`Adapter.parse_stream_text`; skipped otherwise. The generic worker
+      :meth:`Adapter.parse_stream_text`; skipped otherwise, and when that
+      method raises ``NotImplementedError`` for this replay. The generic worker
       never fabricates token ids for character splits.
 
     Skipped strategies are listed in ``skipped`` so the gap is visible in results.
@@ -82,7 +108,8 @@ def replay(
         # An override can narrow support, but cannot widen an existing refusal.
         sup = adapter.supports_replay(raw)
     if not sup:
-        return {"ok": True, "fixture_id": fixture.id, "supported": False, "reason": sup.reason}
+        code = sup.code or "unknown"
+        return {"ok": True, "fixture_id": fixture.id, "supported": False, "reason": sup.reason, "reason_code": code}
     tools = list(fixture.tools)
     units = adapter.units(raw)
     special: Collection[int] | None = None
@@ -96,7 +123,11 @@ def replay(
             if not adapter.supports_text_deltas:
                 skipped[strat.id] = "synthetic character split: adapter has no text-delta streaming path"
                 continue
-            result = adapter.parse_stream_text(raw, split_text(raw.text, strat), tools)
+            try:
+                result = adapter.parse_stream_text(raw, split_text(raw.text, strat), tools)
+            except NotImplementedError as e:  # no text-delta path for this replay
+                skipped[strat.id] = f"synthetic character split: {e}"
+                continue
         elif strat.kind == "special":
             if not special_known:
                 special, special_known = adapter.special_token_ids(raw), True
@@ -145,6 +176,11 @@ def handle(adapter: Adapter, msg: Mapping[str, Any]) -> dict[str, Any]:
                 Family.from_dict(fam) if fam else None,
                 [ChunkStrategy.parse(s) for s in msg.get("strategies", [])],
             )
+        if op == "decode":
+            fam = msg.get("family")
+            raw = ReplayInput.from_fixture(Fixture.from_dict(msg["fixture"]), Family.from_dict(fam) if fam else None)
+            ids = [int(i) for i in msg["ids"]]
+            return {"ok": True, "text": adapter.decode(raw, ids), "last": adapter.decode(raw, ids[-1:])}
         if op == "shutdown":
             return {"ok": True}
         return {"ok": False, "error": f"unknown op {op!r}"}

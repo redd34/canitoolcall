@@ -15,13 +15,13 @@
 #   5. put the unpacked wheel on sys.path through a .pth file.
 # No model weights are downloaded, nothing is published.
 #
-# Env overrides: VLLM_VERSION (default 0.34.0), CANITOOLCALL_VLLM_WHEEL (use a
+# Env overrides: VLLM_VERSION (default 0.35.0), CANITOOLCALL_VLLM_WHEEL (use a
 # local copy of the exact wheel instead of downloading; the sha256 is still
 # checked against PyPI).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-VLLM_VERSION="${VLLM_VERSION:-0.34.0}"
+VLLM_VERSION="${VLLM_VERSION:-0.35.0}"
 ENGINE_DIR="$ROOT/.engines/vllm"
 SRC_DIR="$ENGINE_DIR/vllm-$VLLM_VERSION"
 VENV="$ROOT/.venvs/vllm"
@@ -56,8 +56,8 @@ print(f["filename"], f["url"], f["digests"]["sha256"])
 # JSON is only used to find the URL). Other versions fall back to PyPI's digest.
 pinned_sha() {
   case "$1" in
-    vllm-0.34.0-cp38-abi3-manylinux_2_28_aarch64.whl) echo 7d96231fc141ad4b3a441292b77362b285b335ca7d1b0e2ab441d4ebde82f405 ;;
-    vllm-0.34.0-cp38-abi3-manylinux_2_28_x86_64.whl) echo 79ca4b3cd74aec08c4bf476bdf0cb15735b605ae5368526a2faae1e30f044ca2 ;;
+    vllm-0.35.0-cp38-abi3-manylinux_2_28_aarch64.whl) echo c83a6cbd23f42e80015d7952c68addc8c4d5605fe13f8374c48d927024ddfe4c ;;
+    vllm-0.35.0-cp38-abi3-manylinux_2_28_x86_64.whl) echo c1d271311e83a8272ef2b596f28f1145599dde26acdcc38046bb306fc762475b ;;
     *) echo "" ;;
   esac
 }
@@ -103,11 +103,12 @@ uv venv -q --allow-existing -p 3.12 "$VENV"
 
 # --- 4. minimal pinned deps ---------------------------------------------------
 # The set the parser / tokenizer / detokenizer imports need, pinned to the
-# versions the adapter was verified with. They satisfy vLLM 0.34.0's
-# requirements/common.txt floors (huggingface_hub>=2, which transformers 5.17
-# excludes, tokenizers>=0.23.3, mistral_common>=1.13.0, aiohttp>=3.14.4 and
-# oss-harmony>=0.0.11, the `openai_harmony` fork vLLM switched to in #55128);
-# the bumped ones match vLLM's v0.34.0 requirements/test/cpu.txt.
+# versions the adapter was verified with. They satisfy vLLM 0.35.0's
+# requirements/common.txt (transformers>=5.16.1,<5.26, huggingface_hub>=2,
+# tokenizers>=0.23.3, mistral_common>=1.13.0, aiohttp>=3.14.4, oss-harmony>=0.0.11,
+# xgrammar==0.2.9). Of these, 0.35 moved only the xgrammar pin and the transformers
+# ceiling. Versions bumped for a vLLM pin match that release's
+# requirements/test/cpu.txt.
 DEPS=(
   "transformers==5.22.0" "tokenizers==0.23.3" "huggingface-hub==2.4.0"
   "pydantic==2.13.5" "openai==3.19.2" "partial-json-parser==0.2.1.1.post7" "regex==2026.9.10"
@@ -117,7 +118,7 @@ DEPS=(
   "numpy==2.3.5" "pybase64==1.5.0" "cbor2==6.1.4" "blake3==1.0.9"
   "cloudpickle==3.1.2" "pyzmq==27.2.0" "aiohttp==3.14.5"
   "prometheus-client==0.26.0" "uvloop==0.22.1" "py-cpuinfo==9.0.0"
-  "xgrammar==0.2.8" "llguidance==1.7.6" "ijson==3.5.1" "einops==0.8.1"
+  "xgrammar==0.2.9" "llguidance==1.7.6" "ijson==3.5.1" "einops==0.8.1"
 )
 TORCH="torch==2.14.0"
 if [[ "$(uname -s)" == "Linux" ]]; then

@@ -111,12 +111,15 @@ The older templates use Jinja `| string` on Python values, which yields `True`/`
 
 | Engine | Tool parser | Reasoning parser |
 |---|---|---|
-| vLLM v0.34.0 | `qwen3_coder` or `qwen3_xml`: both map to `Qwen3EngineToolParser` (`vllm/tool_parsers/qwen3_engine_tool_parser.py`), with the grammar in `vllm/parser/qwen3.py`. (`mimo` reused it up to v0.30.0; v0.34.0 gives it its own `MiMoToolParser`.) | `qwen3` |
-| SGLang v0.5.20 | `qwen3_coder` (`Qwen3CoderDetector`); also reused by `step3p5` and `nanbeige` | `qwen3` |
+| vLLM v0.35.0 | `qwen3_coder` or `qwen3_xml`: both map to `Qwen3EngineToolParser` (`vllm/tool_parsers/qwen3_engine_tool_parser.py`), with the grammar in `vllm/parser/qwen3.py`. (`mimo` reused it up to v0.30.0; since v0.34.0 it has its own `MiMoToolParser`.) | `qwen3` |
+| SGLang v1.0.1 | `qwen3_coder` (`Qwen3CoderDetector`); also reused by `step3p5`, `step5` and `nanbeige` | `qwen3` |
 | llama.cpp v0.5.0 | Automatic (PEG), from template. Test templates: `models/templates/Qwen3-Coder.jinja`, `Qwen3.5-4B.jinja` | same |
 | Ollama v0.34.4 | `qwen3-coder`, `qwen3.5` | built in |
+| HF transformers 5.27.1 | Qwen3.8-27B only: the `response_template` in [`tokenizer_config.json` at `3756181`](https://huggingface.co/Qwen/Qwen3.8-27B/blob/37561816e66b5b9153b1b64c10968c18c1e6f4a0/tokenizer_config.json) (Hub commit "Add a response template and generation tags (#236)", 2026-11-07; `tool_calls` with `xml-inline` arguments). The fixtures pin `1d4bf0f`, which has no template; `tokenizer.json` is unchanged between the two, `tokenizer_config.json` differs only in `chat_template`/`response_template`, and `chat_template.jinja` differs (`3756181` adds the `{% generation %}` tags). The replay therefore combines the prompt and tokenizer of `1d4bf0f` with the `response_template` of `3756181`. Qwen3.6-35B-A3B ships the same template at `345d467` but leads no fixture. The Qwen3.5 and Qwen3-Coder repos ship none. | same template (`reasoning_content`) |
 
 **Official recommendation:** the Qwen3.5-9B model card says `--tool-call-parser qwen3_coder --reasoning-parser qwen3 --enable-auto-tool-choice`, and the Qwen3-Coder-Next card says `--tool-call-parser qwen3_coder`.
+
+**SGLang 1.0.1 and `auto`, Qwen3.8-27B:** we replay `qwen3_coder` and `qwen3`, the names in the launch commands SGLang 1.0.1 ships for this model. With `--tool-call-parser auto` and `--reasoning-parser auto`, its template detection picks the new `qwen4` parsers instead (v1.0.0 picked `qwen3_coder` and `qwen3`). A one-off replay of the 24 Qwen3.8-27B fixtures with `qwen4` (2026-12-27, macOS arm64, not published) changed five results. Better: `q38-marker-in-arguments`, `q38-tool-call-token-in-arguments` (both fail to soft pass), `q38-truncated-in-parameter` (fail to pass) and `q38-thinking-disabled-parallel` (soft pass to pass). Worse: `q38-numeric-and-literal-arguments` (soft pass to fail).
 
 **Fixture sources (Apache-2.0):**
 - `vllm/tests/tool_parsers/test_qwen3coder_tool_parser.py`

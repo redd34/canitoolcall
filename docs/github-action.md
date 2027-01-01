@@ -1,16 +1,22 @@
-# GitHub Action: run `canitoolcall probe` in CI
+# Run a live probe in GitHub Actions
 
-The repository root has a composite action ([`action.yml`](../action.yml)) that runs [`canitoolcall probe`](../README.md#probe-a-live-server) against an OpenAI-compatible server that your job starts or can reach. It:
+The [composite Action](../action.yml) runs [`canitoolcall probe`](probe.md) against an OpenAI-compatible server that your job starts or can reach. It installs uv with a pinned `astral-sh/setup-uv` revision, then runs the CLI with `uvx`. For offline parser tests, use the [pytest plugin](pytest-integration.md).
 
-1. installs [uv](https://docs.astral.sh/uv/) with `astral-sh/setup-uv`, pinned to a full commit SHA, and runs the pinned canitoolcall release with `uvx`;
-2. runs `canitoolcall probe` and writes the JSON report;
-3. writes a Markdown table of the results to the job summary (`$GITHUB_STEP_SUMMARY`);
-4. uploads the JSON report as a workflow artifact;
-5. fails the step with the probe's exit code: `0` when every scenario passes, `1` when one fails or errors, `2` on a usage error or an unreachable endpoint. Warnings (`pass*`) do not fail it.
+> **Check your Action revision.** Since 0.4.0 the Action publishes only a [probe summary](../spec/README.md#probe-summary-json), whichever CLI version it runs. The older Action at `@v0.3.0` can upload detailed reports. The moving `@v0` tag follows releases. Pin a reviewed Action commit with `uses: redd34/canitoolcall@<40-character SHA>` to select its behavior. The `version` and `package` inputs select the CLI only.
 
-It covers the live probe only. Replaying the offline fixture suite through an engine's parsers needs the engine's isolated environment (`scripts/engines/<engine>.sh`) and is not part of the action; for that, see the pytest plugin in the [README](../README.md#for-engine-maintainers-vendor-the-fixtures).
+## What the Action publishes
 
-> **Version tags.** `uses: redd34/canitoolcall@v0` works from 0.3.0 on: the moving `v0` tag points at the latest 0.x release, and its `version` default installs that same release. The `v0.2.0` tag and older ones predate the action. For supply-chain safety, pin a full commit SHA: `uses: redd34/canitoolcall@<40-character SHA> # v0`.
+The Action keeps the CLI's detailed JSON in memory. The summary file and the optional artifact contain only `schema_version`, counts by status and one row per check (`scenario_id`, `api`, `stream`, `check`, `status`). The Markdown job summary shows counts, exit code and a results table. Both leave out the model, endpoint, timestamps, replies, reasoning, tool arguments, warnings and diagnostic text. A completed probe's raw CLI table stays out of the step log.
+
+| `exit-code` | Meaning | `report` output |
+|---|---|---|
+| `0` | No failed or errored checks. Warnings do not fail a run. | Path to the new summary JSON |
+| `1` | At least one check failed or errored. | Path to the new summary JSON |
+| `2` | Setup, usage, connectivity, report validation or write failure. | Empty. No artifact is uploaded. |
+
+A failed install counts as a setup failure even if `uvx` exits 1. Without a report, the Action leaves any previous file untouched, so read the step's `report` output to find this run's result. Installation, connection and argument errors are in the step log.
+
+For details, rerun the probe locally with `--json private-report.json` and keep that file private. See [sharing a result](probe.md#share-a-result).
 
 ## Inputs
 
@@ -20,18 +26,20 @@ It covers the live probe only. Replaying the offline fixture suite through an en
 | `model` | (required) | model name sent in each request |
 | `api-key-env` | `""` | the **name** of the environment variable that holds the API key, never the key. Set the variable from a secret in the step's `env:`. Empty uses canitoolcall's default, `CANITOOLCALL_API_KEY`; an unset variable means no key is sent. |
 | `args` | `""` | extra `probe` arguments, split on whitespace with no shell quoting, e.g. `--no-stream --timeout 120` |
-| `version` | the current release (`0.3.0`) | canitoolcall release installed from PyPI |
+| `version` | the current release (`0.5.0`) | canitoolcall release installed from PyPI |
 | `package` | `""` | install this instead of `canitoolcall==<version>` (passed to `uvx --from`), e.g. a checkout path or a git URL |
-| `json-report` | `canitoolcall-probe.json` | where the JSON report is written. A file already at that path is removed before the probe runs, so a run that writes no report (unreachable endpoint, usage error) shows "no report" rather than an old one. Give each probe step in a job its own path. |
-| `artifact-name` | `canitoolcall-probe` | name of the uploaded report artifact; empty skips the upload. Give each probe step in a run its own name. |
+| `json-report` | `canitoolcall-probe.json` | Relative path for the summary in an existing directory. Each component must start with an ASCII letter, digit or underscore. Remaining characters can also include dots and hyphens. Use a `.json` suffix. No symlinks or glob patterns. |
+| `artifact-name` | `canitoolcall-probe` | Name of the uploaded summary artifact. An empty string skips upload. |
 
-With several probe steps in one job, set both `json-report` and `artifact-name` per step, for example `json-report: probe-qwen3.json` and `artifact-name: probe-qwen3`; otherwise each step overwrites the previous report and the uploads clash.
+Give each step a distinct `json-report` and `artifact-name`, for example `probe-qwen3.json` and `probe-qwen3`. A new validated summary replaces the previous file atomically. The Action reserves `--json` and `--summary-json` and rejects both in `args`.
 
-Outputs: `exit-code` (the probe's exit code) and `report` (the report's path). The job summary's heading shows the counts and the exit code, e.g. `CanIToolCall probe: 26 pass, 1 fail, 0 error, 0 skip (exit code 1)`. Text from the report is escaped, and links in it are broken with a zero-width space so they are not clickable.
+## Version tags
+
+`@v0` moves to each new release once that release is on PyPI (see [the release procedure](PUBLISHING.md#6-update-the-github-action)). `@v0` users then get the new Action and its new default `version`. Release tags such as `@v0.3.0` do not move. A full commit SHA is the strictest pin.
 
 ## Keys
 
-The action never takes a key as an input. Put the key in a secret, expose it to the step under a variable name, and pass that name:
+The Action never takes a key as an input. Put the key in a secret, expose it to the step under a variable name, and pass that name:
 
 ```yaml
       - uses: redd34/canitoolcall@v0
@@ -43,11 +51,15 @@ The action never takes a key as an input. Put the key in a secret, expose it to 
           api-key-env: PROVIDER_KEY
 ```
 
-The probe sends the key only in the `Authorization` header, only to `base-url`, does not follow redirects and never prints it. It refuses to send a key over plain `http://` to a host other than localhost unless you add `--allow-insecure` to `args`. The action passes inputs to its shell steps through environment variables, never by pasting them into the script, and it wraps the probe's output in `::stop-commands::` so text quoted from the server cannot act as a workflow command. An `api-key-env` that is not a valid variable name (for example, a key pasted by mistake) fails with exit code 2 without being printed.
+- **Sending.** The [probe's key rules](probe.md#keys-and-safety) apply. For plain `http://` to a host other than localhost, add `--allow-insecure` to `args`.
+- **Selecting.** The Action rejects `--api-key-env` in `args`, so that the probe and the log filter use the same key. An `api-key-env` that is not a valid variable name, such as a pasted key, fails with exit code 2 and is not printed.
+- **Filtering.** If setup fails before there is a report, the Action filters the key from CLI errors, including trimmed echoes, common header forms, URL encoding and base64. It cannot catch every fragment or transformation, and a very short key can mask ordinary text. Use a long, unique key, trusted packages and trusted servers.
+- **Still visible.** Job logs and workflow inputs can show endpoint and model names. Keep secrets out of those inputs.
+- **Injection.** Inputs reach the shell through environment variables, never as script text. The probe's output is wrapped in `::stop-commands::`, so text quoted from the server cannot act as a workflow command.
 
 ## Example: probe Ollama in the job
 
-> **Untested.** This workflow has not been run. It is an illustration of starting a server inside the job: the commands come from Ollama's [Linux install docs](https://github.com/ollama/ollama/blob/v0.40.16/docs/linux.mdx) and its [OpenAI compatibility docs](https://github.com/ollama/ollama/blob/v0.40.16/docs/api/openai-compatibility.mdx) (base URL `http://localhost:11434/v1`), and `OLLAMA_VERSION` is read by [`install.sh`](https://ollama.com/install.sh). `v0.40.16` was Ollama's latest release on 2026-11-19, and `qwen3:0.6b` is listed in the [Ollama library](https://ollama.com/library/qwen3/tags). Pulling the model downloads its weights (several hundred MB) on the runner, and a CPU runner answers slowly, hence the longer timeout. Please report back if you run it.
+> **Untested.** This workflow has not been run. It follows Ollama's [Linux install docs](https://github.com/ollama/ollama/blob/v0.40.16/docs/linux.mdx) and [OpenAI compatibility docs](https://github.com/ollama/ollama/blob/v0.40.16/docs/api/openai-compatibility.mdx) at v0.40.16, the latest release on 2026-11-19. `OLLAMA_VERSION` is read by [`install.sh`](https://ollama.com/install.sh). The job downloads the model weights (several hundred MB). A CPU runner answers slowly, hence the longer timeout.
 
 ```yaml
 name: tool-calling probe
@@ -79,17 +91,40 @@ jobs:
           args: --timeout 300 --concurrency 1
 ```
 
-The same shape works for any server you can start in the job, such as `vllm serve` or `llama-server`, or for a server already reachable from the runner (pass `api-key-env` if it needs a key).
+The same shape should work for another server you start in the job, such as `vllm serve` or `llama-server`, or for one the runner can already reach. Pass `api-key-env` if it needs a key.
 
 ## The self-test
 
-[`.github/workflows/action-selftest.yml`](../.github/workflows/action-selftest.yml) runs the action from this checkout (`uses: ./`) against the probe tests' mock OpenAI-compatible server, started on its own with [`scripts/probe_mock_server.py`](../scripts/probe_mock_server.py). The mock serves hand-written canned answers, not a model. The workflow checks that a conforming mock passes with the checkout (and, on pushes to `main` and manual runs, with the released version; pull requests skip that step because they may change the mock the release is tested against), that the key named by `api-key-env` reaches the server, that a mock that streams a tool-call delta without `index` fails with exit code `1`, that an invalid `api-key-env` fails with exit code `2`, and that an unreachable endpoint fails with exit code `2` and removes an old report left at its `json-report` path. `tests/probe/test_github_action.py` also runs the action's shell steps locally with `bash` and checks the summary they write.
+[`action-selftest.yml`](../.github/workflows/action-selftest.yml) runs the Action from this checkout against the probe tests' [mock server](../scripts/probe_mock_server.py), which serves hand-written answers, not a model. It checks that:
+
+- a conforming mock passes with the checkout. On `main` and manual runs it also passes with the released version. Pull requests skip that step because they may change the mock.
+- the key named by `api-key-env` reaches the server
+- a mock that streams a tool-call delta without `index` fails with exit code 1
+- an invalid `api-key-env` and an unreachable endpoint fail with exit code 2, and the latter leaves an old report unpublished
+- every summary has only the documented fields
+
+`tests/probe/test_github_action.py` runs the Action's shell steps locally with `bash`.
 
 To try the mock yourself:
 
 ```sh
 uv sync
 uv run python scripts/probe_mock_server.py --port 8011 &
-uv run canitoolcall probe --base-url http://127.0.0.1:8011/v1 --model mock-model --json report.json
+uv run canitoolcall probe --base-url http://127.0.0.1:8011/v1 --model mock-model --summary-json report.json
 uv run python scripts/probe_summary.py report.json   # the Markdown the action writes to the job summary
 ```
+
+## Loopback pilot
+
+This test runs the Action's shell steps twice against the mock on `127.0.0.1`, with the CLI from the checkout and the Chat Completions API. The first run omits the tool-call index in the streamed `parallel-calls` reply. The second restores it. Nothing else changes.
+
+```sh
+uv run --offline pytest -q tests/probe/test_github_action.py -k loopback_pilot
+```
+
+| Mock configuration | Pass | Fail | Error | Skip | Exit |
+|---|---:|---:|---:|---:|---:|
+| Before, missing index | 29 | 1 | 0 | 0 | 1 |
+| After, index present | 30 | 0 | 0 | 0 | 0 |
+
+The test compares every outcome. Only the streamed `parallel-calls` verdict changes. The local run replaces the package installer and does not upload. The hosted self-test covers both. These are scripted replies, so they say nothing about a real model or engine.

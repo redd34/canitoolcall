@@ -31,6 +31,10 @@ from typing import Any
 SPEC_VERSION = "0.2"
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
+# Written by scripts/fixtures/derived_truncation.py, not by any family's build.py. A build.py must
+# neither report it as out of date nor delete it.
+DERIVED_OUT_NAME = "derived-truncated.jsonl"
+
 Message = dict[str, Any]
 Tool = dict[str, Any]
 
@@ -291,3 +295,25 @@ def cut_before(rendered: Rendered, tok: Any, marker: str, occurrence: int = 1) -
             best = i
     ids = ids[:best]
     return tok.decode(ids, skip_special_tokens=False), ids
+
+
+def emit_family(out_dir: Path, outputs: Mapping[str, str], check: bool) -> int:
+    """Write ``outputs`` (file name -> text) to ``out_dir``, or with ``check`` compare them to what is on disk.
+
+    Only the files a generator owns are touched: ``*.jsonl`` and ``*.json`` files other than
+    ``DERIVED_OUT_NAME``. Returns 1 if ``check`` found a stale, missing or leftover file, else 0.
+    """
+    owned = {p.name: p for p in out_dir.glob("*") if p.suffix in (".jsonl", ".json") and p.name != DERIVED_OUT_NAME}
+    if check:
+        on_disk = {name: p.read_text(encoding="utf-8") for name, p in owned.items()}
+        stale = sorted(n for n in on_disk.keys() | outputs.keys() if on_disk.get(n) != outputs.get(n))
+        for name in stale:
+            print(f"out of date: {out_dir.relative_to(REPO_ROOT) / name}")
+        return 1 if stale else 0
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for name, old in owned.items():
+        if name.endswith(".jsonl"):
+            old.unlink()
+    for name, text in outputs.items():
+        (out_dir / name).write_text(text, encoding="utf-8")
+    return 0

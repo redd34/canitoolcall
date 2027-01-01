@@ -7,8 +7,9 @@ Flow for ``canitoolcall run --engine E``:
    ``PYTHONPATH=<repo>/src`` (:class:`WorkerClient`), send ``hello``
 3. for each fixture send ``replay`` with the strategy ids, receive the
    observations, run :func:`canitoolcall.checks.run_checks`
-4. assemble :class:`~canitoolcall.results.RunResults` and write
-   ``results/<engine>-<version>.json``
+4. assemble :class:`~canitoolcall.results.RunResults` (with the run identity:
+   suite commit, track, dependency and corpus digests, selection, check policy)
+   and write ``results/<engine>-<version>.json`` (``-<run_id>`` appended if taken)
 
 The runner never imports an engine. Harness failures (worker ``ok: false``,
 crash, timeout) become ``error`` cases with ``harness_error``; the worker is
@@ -29,11 +30,13 @@ import json
 import os
 import platform
 import queue
+import re
 import shutil
 import subprocess
 import tempfile
 import threading
 import time
+import uuid
 from collections.abc import Collection, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -43,7 +46,16 @@ from typing import IO, Any, Literal
 
 from canitoolcall import __version__
 from canitoolcall.chunking import DEFAULT_STRATEGIES, ChunkStrategy, TokensPerStep, synthetic_strategies
-from canitoolcall.fixtures import Family, Fixture, ValidationIssue, fixtures_digest, load_fixtures, repo_root, validate
+from canitoolcall.fixtures import (
+    Family,
+    Fixture,
+    ValidationIssue,
+    families_digest,
+    fixtures_digest,
+    load_fixtures,
+    repo_root,
+    validate,
+)
 from canitoolcall.results import (
     CaseResult,
     EngineInfo,
@@ -55,6 +67,7 @@ from canitoolcall.results import (
 )
 
 IncludeObserved = Literal["all", "failures", "none"]
+Track = Literal["release", "development"]
 
 
 @dataclass(frozen=True)
@@ -85,6 +98,8 @@ class RunConfig:
     """Validate the fixtures against the spec first (raises FixtureValidationError)."""
     startup_timeout_s: float = 600.0
     """Timeout for ``hello`` (engine imports can be slow)."""
+    track: Track | None = None
+    """Engine source track to record; None -> :func:`engine_track` infers it from ``hello``."""
 
 
 class WorkerError(RuntimeError):
@@ -430,7 +445,8 @@ def evaluate(
     from canitoolcall.checks import case_status, run_checks
 
     if not reply.get("supported", False):
-        return CaseResult(fixture.id, fixture.family, Status.UNSUPPORTED, reason=reply.get("reason"))
+        code = reply.get("reason_code")
+        return CaseResult(fixture.id, fixture.family, Status.UNSUPPORTED, reason=reply.get("reason"), reason_code=code)
     obs = _observation(reply, synthetic)
     try:
         rows = tuple(run_checks(fixture, family, obs))
@@ -529,6 +545,37 @@ def _engine_info(hello: Mapping[str, Any]) -> EngineInfo:
     )
 
 
+def engine_track(hello: Mapping[str, Any]) -> Track | None:
+    """``release`` when the engine is its adapter's pin, ``development`` for a
+    PEP 440 ``.dev`` version, else None (unknown, never guessed)."""
+    pin = hello.get("pinned_version")
+    if pin is not None and pin in (hello.get("version"), hello.get("commit")):
+        return "release"
+    if re.search(r"\.dev\d*(\+|$)", str(hello.get("version") or "")):
+        return "development"
+    return None
+
+
+def suite_revision() -> tuple[str | None, bool | None]:
+    """``(commit, dirty)`` of the canitoolcall git checkout; ``(None, None)``
+    for an installed package or when git is unavailable."""
+    root = repo_root()
+    if root is None or not (root / ".git").exists():
+        return None, None
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(root), *args], capture_output=True, text=True, check=True, timeout=30
+        ).stdout.strip()
+
+    try:
+        commit = git("rev-parse", "HEAD")
+        dirty = bool(git("status", "--porcelain", "--untracked-files=no"))
+    except (OSError, subprocess.SubprocessError):
+        return None, None
+    return (commit, dirty) if re.fullmatch(r"[0-9a-f]{40,64}", commit) else (None, None)
+
+
 def run(config: RunConfig) -> RunResults:
     """Run the offline suite for one engine and return the results (not written).
 
@@ -537,7 +584,7 @@ def run(config: RunConfig) -> RunResults:
     start or say hello, or cannot be restarted).
     """
     from canitoolcall.adapters import engine_python
-    from canitoolcall.checks import NORMALIZATION
+    from canitoolcall.checks import ALL_CHECKS, NORMALIZATION
 
     if config.jobs < 1:
         raise ValueError("jobs must be >= 1")
@@ -565,7 +612,7 @@ def run(config: RunConfig) -> RunResults:
     ]
     try:
         hellos = [c.hello() for c in clients]
-        ident = {(h["engine"], h["version"], h.get("commit")) for h in hellos}
+        ident = {(h["engine"], h["version"], h.get("commit"), h.get("dependencies_digest")) for h in hellos}
         if len(ident) != 1:
             raise WorkerError(f"workers disagree on the engine: {sorted(map(str, ident))}")
         strategies = list(dict.fromkeys(config.strategies))
@@ -594,6 +641,8 @@ def run(config: RunConfig) -> RunResults:
             c.close()
 
     hello = hellos[0]
+    suite_commit, suite_dirty = suite_revision()
+    deps = hello.get("dependencies_digest")
     return RunResults(
         canitoolcall_version=__version__,
         engine=_engine_info(hello),
@@ -606,15 +655,23 @@ def run(config: RunConfig) -> RunResults:
             strategies=tuple(dict.fromkeys(s.id for s in config.strategies)),
             normalization=NORMALIZATION,
             synthetic_strategies=synthetic,
+            run_id=uuid.uuid4().hex,
+            track=config.track or engine_track(hello),
+            suite_commit=suite_commit,
+            suite_dirty=suite_dirty,
+            dependencies_digest=deps if isinstance(deps, str) else None,
+            families_digest=families_digest({f.family: fam for f, fam in zip(fixtures, families, strict=True)}),
+            selection={"families": tuple(config.families), "tags": tuple(config.tags), "ids": tuple(config.ids)},
+            checks=tuple(name for name, _ in ALL_CHECKS),
         ),
         cases=tuple(cases),
     )
 
 
 def run_and_write(config: RunConfig) -> Path:
-    """:func:`run`, then write ``<out_dir>/<engine>-<version>.json``; returns the path."""
+    """:func:`run`, then write it to :meth:`RunResults.output_path`; returns the path."""
     results = run(config)
-    return results.write(config.out_dir / results.default_filename())
+    return results.write(results.output_path(config.out_dir))
 
 
 __all__ = [
@@ -624,12 +681,14 @@ __all__ = [
     "WorkerClient",
     "WorkerError",
     "core_pythonpath",
+    "engine_track",
     "evaluate",
     "family_for",
     "replay_case",
     "run",
     "run_and_write",
     "select_fixtures",
+    "suite_revision",
     "tokens_per_step",
     "worker_env",
 ]

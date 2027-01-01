@@ -1,0 +1,66 @@
+name: Result mismatch
+description: A matrix result disagrees with what you observe, or looks wrong. The "Report a mismatch" links on the matrix fill in the facts below.
+title: "[mismatch] "
+labels: ["triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for checking a result. If you came from a **Report a mismatch** link, the fields below hold only public
+        facts copied from that matrix page. Nothing was sent when you opened this form: review and edit it, then submit it or close the tab.
+
+        **Please do not paste** private server or provider URLs, API keys or tokens, or raw model output from private prompts.
+        Fixture IDs, public model IDs, `probe --summary-json` summaries and public links are enough for us to reproduce.
+  - type: input
+    id: fixture
+    attributes:
+      label: Fixture ID
+      description: Leave empty if the mismatch is about a model's overall result.
+      placeholder: "e.g. qwen3-hermes/single-call-thinking"
+  - type: input
+    id: model
+    attributes:
+      label: Model
+      placeholder: "e.g. Qwen/Qwen3.5-9B"
+  - type: input
+    id: family
+    attributes:
+      label: Model family
+    validations:
+      required: true
+  - type: input
+    id: engine
+    attributes:
+      label: Engine
+    validations:
+      required: true
+  - type: input
+    id: pin
+    attributes:
+      label: Engine version (and commit) shown
+    validations:
+      required: true
+  - type: input
+    id: run_date
+    attributes:
+      label: Run date shown
+  - type: input
+    id: status
+    attributes:
+      label: Status shown
+  - type: input
+    id: scope
+    attributes:
+      label: Scope and evidence basis shown
+      description: For example `fixture`, `fixture, direct`, `model, shared evidence` or `family`.
+  - type: input
+    id: page
+    attributes:
+      label: Matrix page
+  - type: textarea
+    id: observed
+    attributes:
+      label: What did you observe, and why do you think the result is wrong?
+      description: Say which engine version, parser flags and model revision you used. Describe the behaviour in your own words or quote a public source. Leave out private URLs, keys and raw output from private prompts.
+    validations:
+      required: true

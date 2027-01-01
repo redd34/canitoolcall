@@ -30,7 +30,7 @@ the wheel)::
     $ pytest tests/test_canitoolcall.py --canitoolcall-family qwen3-hermes --canitoolcall-family glm
 
 Each generated test id is the fixture id (and the strategy id), e.g.
-``test_conformance[qwen3-hermes/parallel-two-calls-unicode]``, so a failure
+``test_conformance[qwen3-hermes/parallel-two-calls-thinking]``, so a failure
 names the exact fixture to replay. ``my_engine_parse`` is the engine's own
 glue: build a request with ``fixture.tools``, run the tool/reasoning parser on
 ``fixture.raw_output`` and return a :class:`~canitoolcall.results.ParseResult`
@@ -56,7 +56,7 @@ from __future__ import annotations
 
 import difflib
 import json
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping, Sequence
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -64,7 +64,7 @@ from typing import Any
 import pytest
 
 from canitoolcall.chunking import DEFAULT_STRATEGIES, ChunkStrategy, parse_strategies
-from canitoolcall.fixtures import Family, Fixture, load_fixtures
+from canitoolcall.fixtures import Family, Fixture, default_fixtures_dir, load_fixtures
 from canitoolcall.results import CheckResult, Observation, ParseResult, Status
 
 FIXTURE_ARG = "canitoolcall_fixture"
@@ -115,6 +115,27 @@ def pytest_configure(config: pytest.Config) -> None:
         config.stash[_STRATEGIES_KEY] = parse_strategies(config.getoption("canitoolcall_strategy", None))
     except ValueError as e:
         raise pytest.UsageError(f"--canitoolcall-strategy: {e}") from None
+    families = config.getoption("canitoolcall_family", None) or []
+    tags = config.getoption("canitoolcall_tag", None) or []
+    if not families and not tags:
+        return
+    # A misspelled name selects no fixture; pytest would skip the tests and exit 0.
+    path = Path(root) if root is not None else default_fixtures_dir()
+    try:
+        corpus = load_fixtures([path])
+    except ValueError as e:
+        raise pytest.UsageError(f"canitoolcall: {e}") from None
+    if not corpus:
+        raise pytest.UsageError(f"canitoolcall: no fixtures found in {path}")
+    _check_known("family", families, {fx.family for fx in corpus})
+    _check_known("tag", tags, {t for fx in corpus for t in fx.tags})
+
+
+def _check_known(option: str, values: Sequence[str], known: Collection[str]) -> None:
+    for value in values:
+        if value not in known:
+            near = difflib.get_close_matches(value, known) or sorted(known)[:12]
+            raise pytest.UsageError(f"--canitoolcall-{option}: unknown {option} {value!r}; try {', '.join(near)}")
 
 
 def _selected_fixtures(config: pytest.Config) -> list[Fixture]:

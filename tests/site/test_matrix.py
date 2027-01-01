@@ -7,6 +7,7 @@ They are test inputs for the site builder, not published results.
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -14,13 +15,17 @@ import pytest
 
 from canitoolcall.cli import EXIT_ERROR, EXIT_OK, main
 from canitoolcall.fixtures import fixtures_digest, load_fixtures
+from canitoolcall.lookup import lookup
 from canitoolcall.matrix import (
     Matrix,
+    anchor_for,
     build_matrix,
     case_status,
     cell_path,
     check_stats,
     load_results,
+    matrix_json,
+    model_path,
     render_site,
     repro_command,
 )
@@ -162,6 +167,18 @@ def test_latest_run_wins_and_versions_sort_naturally() -> None:
     cell = m.cell("qwen3-hermes", "vllm", "0.10.0")
     assert cell is not None and cell.status is Status.PASS
     assert m.run_for("vllm", "0.10.0") is new
+
+
+def test_release_and_development_runs_of_one_version_are_not_merged() -> None:
+    import dataclasses
+
+    release = _run(cases=(_failing_case(),))
+    dev = dataclasses.replace(release, run=dataclasses.replace(release.run, track="development"))
+    release = dataclasses.replace(release, run=dataclasses.replace(release.run, track="release"))
+    with pytest.raises(ValueError, match=r"share a version \(vllm 0\.30\.0\)"):
+        build_matrix([release, _run(cases=(_failing_case(),)), dev])
+    # An unknown track (older reports) conflicts with neither.
+    assert build_matrix([_run(cases=(_failing_case(),)), dev]).run_for("vllm", "0.30.0") is not None
 
 
 def test_stress_strategies_never_count() -> None:
@@ -325,7 +342,7 @@ def test_render_site(tmp_path: Path, sample_fixtures_dir: Path) -> None:
     assert "&lt;arguments_raw, not valid JSON&gt;" in cell_html
     assert "Matches the expected parse." in cell_html  # nonstream and one agree with the fixture
     assert "&lt;tool_call&gt;" in cell_html  # raw output from the corpus, escaped
-    assert "the fixture corpus has changed since this run" in cell_html
+    assert "Raw outputs, expected parses and fixture records below come from the current corpus" in cell_html
     assert "hermes" in cell_html and "qwen3" in cell_html  # parser config
     assert "qwen3-hermes/soft" in cell_html
     assert "qwen3-hermes/other" not in cell_html  # strict passes are not listed
@@ -345,6 +362,62 @@ def test_digest_match_is_reported(tmp_path: Path, sample_fixtures_dir: Path) -> 
     assert "matches the run" in page
 
 
+def test_changed_fixture_with_same_id_only_invalidates_affected_run(tmp_path: Path, sample_fixtures_dir: Path) -> None:
+    (fixture,) = load_fixtures([sample_fixtures_dir])
+    old = replace(fixture, models=("org/Previous",))
+    cases = (_failing_case(),)
+    runs = [
+        _run(cases=cases, digest=fixtures_digest([old])),
+        _run("sglang", "0.5.20", cases=cases, digest=fixtures_digest([fixture])),
+    ]
+    out = tmp_path / "site"
+    index = render_site(_write(tmp_path, runs), out, fixtures_dir=sample_fixtures_dir)
+    assert index.read_text(encoding="utf-8").count("Unverified fixtures") == 1
+    data = json.loads((out / "matrix.json").read_text(encoding="utf-8"))
+    cells = {c["engine"]: c for c in data["cells"]}
+    assert cells["sglang"]["fixtures_digest_matches"] is True
+    assert fixture.reference_model in cells["sglang"]["models"]
+    historical = cells["vllm"]
+    assert historical["fixtures_digest_matches"] is False
+    assert "models" not in historical
+    assert historical["counts"] == cells["sglang"]["counts"]
+    assert "Family results only" in (out / historical["page"]).read_text(encoding="utf-8")
+    answer = lookup(data, fixture.reference_model)
+    assert {c["engine"]: c["scope"] for c in answer["cells"]} == {"sglang": "model", "vllm": "family"}
+
+
+def test_digest_covers_the_run_selection_across_families(tmp_path: Path) -> None:
+    fixtures = load_fixtures()
+    first = fixtures[0]
+    other = next(f for f in fixtures if f.family != first.family)
+    cases = (
+        CaseResult(first.id, first.family, Status.PASS, _passing_checks()),
+        CaseResult(other.id, other.family, Status.UNSUPPORTED, reason="no parser"),
+    )
+    runs = [
+        _run(cases=cases, digest=fixtures_digest([first, other])),
+        _run(version="0.29.0", cases=cases, digest=fixtures_digest([first])),
+    ]
+    out = tmp_path / "site"
+    render_site(_write(tmp_path, runs), out)
+    cells = json.loads((out / "matrix.json").read_text(encoding="utf-8"))["cells"]
+    assert len(cells) == 4
+    for cell in cells:
+        verified = cell["engine_version"] == "0.30.0"
+        assert cell["fixtures_digest_matches"] is verified
+        assert ("models" in cell) is verified
+
+
+def test_historical_snapshot_retains_only_family_results(tmp_path: Path) -> None:
+    snapshot = Path(__file__).parents[2] / "results" / "2026-11-15"
+    out = tmp_path / "site"
+    render_site(snapshot, out)
+    cells = json.loads((out / "matrix.json").read_text(encoding="utf-8"))["cells"]
+    assert cells and all(not c["fixtures_digest_matches"] and "models" not in c for c in cells)
+    shown = sum(sum(c["counts"].values()) + sum(c.get("disputed", {"counts": {}})["counts"].values()) for c in cells)
+    assert shown == sum(len(run.cases) for run in load_results(snapshot))
+
+
 def test_render_without_corpus_and_escapes(tmp_path: Path) -> None:
     evil = CaseResult(
         "qwen3-hermes/x",
@@ -361,6 +434,9 @@ def test_render_without_corpus_and_escapes(tmp_path: Path) -> None:
     assert "<script>" not in text
     assert "&lt;tool_call&gt; leaked" in text
     assert "fixture corpus &#39;nowhere&#39; not found" in text
+    assert "Family results only" in text
+    cell = json.loads((out / "matrix.json").read_text(encoding="utf-8"))["cells"][0]
+    assert cell["fixtures_digest_matches"] is False and "models" not in cell
     assert str(tmp_path) not in text  # no absolute local paths in published pages
     assert "does not include the observed parses" in text
     _parse(page)
@@ -461,7 +537,7 @@ def test_matrix_json_validates_against_schema(tmp_path: Path, sample_fixtures_di
     jsonschema.Draft202012Validator.check_schema(schema)
     data = json.loads(_built_matrix_json(tmp_path, sample_fixtures_dir).read_text(encoding="utf-8"))
     jsonschema.validate(data, schema)
-    assert data["schema_version"] == "1.0"
+    assert data["schema_version"] == "1.5"
     assert "qwen3-hermes" in data["family_info"]
 
 
@@ -766,6 +842,94 @@ def test_badge_messages_and_colors() -> None:
     )
 
 
+def test_model_badges_show_coverage_and_basis() -> None:
+    from canitoolcall.badges import model_badge, model_badge_files, model_badge_path
+
+    cases = (
+        CaseResult("fam/direct", "fam", Status.SOFT_PASS),
+        CaseResult("fam/shared", "fam", Status.FAIL),
+        CaseResult("fam/error", "fam", Status.ERROR, harness_error="timeout"),
+        CaseResult("fam/skip", "fam", Status.UNSUPPORTED, reason="no parser"),
+        CaseResult("fam/pass", "fam", Status.PASS),
+    )
+    models = {
+        "fam/direct": ("org/B", "org/C"),
+        "fam/shared": ("org/A", "org/B"),
+        "fam/error": ("org/C", "org/D"),
+        "fam/skip": ("org/B", "org/C", "org/D"),
+        "fam/pass": ("org/E", "org/F"),
+    }
+    matrix = build_matrix([_run(cases=cases)])
+    info = {"fam": {"name": "Fam", "models": ["org/A", "org/G"]}}
+    doc = matrix_json(matrix, info, fixture_models=models, verified_runs=matrix.engines)
+    cell = doc["cells"][0]
+    got = {m: (b["message"], b["color"]) for m in "ABCDEFG" for b in [model_badge(cell, f"org/{m}")]}
+    assert got == {
+        "A": ("fail · 1/1 scored · direct", "red"),
+        "B": ("fail · 2/3 scored · mixed", "red"),
+        "C": ("error · 1/3 scored · shared", "orange"),
+        "D": ("error · 0/2 scored", "orange"),  # unscored: no basis, never green
+        "E": ("pass · 1/1 scored · direct", "brightgreen"),
+        "F": ("pass · 1/1 scored · shared", "blue"),  # a shared-only pass is not shown as a model pass
+        "G": ("no model result", "lightgrey"),
+    }
+    assert model_badge(cell, "org/E")["label"] == "E on vllm"
+    files = model_badge_files(matrix, doc)
+    assert files[model_badge_path("vllm", "fam", "org/F")][1] == cell["models"]["org/F"]["page"]
+    assert files[model_badge_path("vllm", "fam", "org/G")][1] == cell["page"]
+    assert len(files) == 7
+
+    skipped = build_matrix([_run(cases=(CaseResult("fam/skip", "fam", Status.UNSUPPORTED, reason="no parser"),))])
+    doc = matrix_json(skipped, fixture_models=models, verified_runs=skipped.engines)
+    assert model_badge(doc["cells"][0], "org/B")["message"] == "unsupported · 0/1 scored"
+
+    # Unverified fixtures withdraw every model row; badges stay grey and link to the family page.
+    doc = matrix_json(matrix, info, fixture_models=models)
+    cell = doc["cells"][0]
+    assert {model_badge(cell, f"org/{m}")["message"] for m in "AG"} == {"unverified"}
+    assert {page for _, page in model_badge_files(matrix, doc).values()} == {cell["page"]}
+
+
+def test_model_badges_written_with_stable_links(tmp_path: Path, sample_fixtures_dir: Path) -> None:
+    from canitoolcall.badges import model_badge_path, model_link_path
+
+    (fixture,) = load_fixtures([sample_fixtures_dir])
+    model = fixture.reference_model
+    run = _run(cases=(_failing_case(),), digest=fixtures_digest([fixture]))
+    older = _run(
+        version="0.9.0", finished="2026-01-01T00:00:00Z", cases=(_failing_case(),), digest=run.run.fixtures_digest
+    )
+    out = tmp_path / "site"
+    results = _write(tmp_path, [run, older])
+    render_site(results, out, fixtures_dir=sample_fixtures_dir, site_url="https://example.org/p/")
+    cell_badge = (out / "badges" / "vllm" / "qwen3-hermes.json").read_text(encoding="utf-8")
+    badge = _read_json(out / model_badge_path("vllm", "qwen3-hermes", model))
+    assert badge == {
+        "schemaVersion": 1,
+        "label": f"{model.rpartition('/')[2]} on vllm",
+        "message": "fail · 1/1 scored · direct",
+        "color": "red",
+    }
+    link = (out / model_link_path("vllm", "qwen3-hermes", model)).read_text(encoding="utf-8")
+    page = model_path("vllm", "0.30.0", "qwen3-hermes", model)
+    assert f'url=../../../{page}"' in link and (out / page).is_file()
+    html = (out / page).read_text(encoding="utf-8")
+    assert f"(https://example.org/p/{model_link_path('vllm', 'qwen3-hermes', model)})</code>" in html
+    assert "Badge</h2>" not in (out / model_path("vllm", "0.9.0", "qwen3-hermes", model)).read_text(encoding="utf-8")
+    assert "badges/" not in (out / "sitemap.xml").read_text(encoding="utf-8")
+
+    # A rebuild with a mismatched corpus keeps the URL but stops claiming a model result.
+    mismatched = replace(run, run=replace(run.run, fixtures_digest="1" * 64))
+    mismatched.write(results / run.default_filename())
+    render_site(results, out, fixtures_dir=sample_fixtures_dir, site_url="https://example.org/p/")
+    assert (out / "badges" / "vllm" / "qwen3-hermes.json").read_text(encoding="utf-8") == cell_badge
+    unverified = _read_json(out / model_badge_path("vllm", "qwen3-hermes", model))
+    assert (unverified["message"], unverified["color"]) == ("unverified", "lightgrey")
+    link = (out / model_link_path("vllm", "qwen3-hermes", model)).read_text(encoding="utf-8")
+    assert f'url=../../../{cell_path("vllm", "0.30.0", "qwen3-hermes")}"' in link
+    assert not (out / page).exists()
+
+
 def test_lookup_failure_messages_are_sanitised() -> None:
     from canitoolcall.lookup import LookupFailure, lookup
 
@@ -788,8 +952,6 @@ def test_lookup_failure_messages_are_sanitised() -> None:
 def test_matrix_json_has_per_model_counts_from_fixture_models() -> None:
     import jsonschema
 
-    from canitoolcall.matrix import matrix_json
-
     cases = (
         CaseResult("fam/a", "fam", Status.PASS, _passing_checks()),
         CaseResult("fam/b", "fam", Status.UNSUPPORTED, reason="no parser"),
@@ -797,29 +959,241 @@ def test_matrix_json_has_per_model_counts_from_fixture_models() -> None:
         CaseResult("other/x", "other", Status.PASS, _passing_checks()),
     )
     fixture_models = {"fam/a": ("org/A", "org/A2"), "fam/b": ("org/B",), "fam/c": ("org/B",)}
-    data = matrix_json(build_matrix([_run(cases=cases)]), fixture_models=fixture_models)
+    matrix = build_matrix([_run(cases=cases)])
+    assert all("models" not in c for c in matrix_json(matrix, fixture_models=fixture_models)["cells"])
+    data = matrix_json(matrix, fixture_models=fixture_models, verified_runs=matrix.engines)
     schema = json.loads((Path(__file__).parents[2] / "spec" / "matrix.schema.json").read_text(encoding="utf-8"))
     jsonschema.validate(data, schema)
     fam = next(c for c in data["cells"] if c["family"] == "fam")
     assert fam["status"] == "pass"
-    assert fam["models"]["org/A"] == fam["models"]["org/A2"]
-    assert fam["models"]["org/A"]["status"] == "pass" and fam["models"]["org/A"]["pass_rate"] == 1.0
+    empty = {"pass": 0, "soft_pass": 0, "fail": 0, "error": 0, "unsupported": 0}
+    passed = {**empty, "pass": 1}
+    skipped = {**empty, "unsupported": 2}
+    for model, basis in (("org/A", "direct"), ("org/A2", "shared")):
+        assert fam["models"][model] == {
+            "page": model_path("vllm", "0.30.0", "fam", model),
+            "status": "pass",
+            "counts": passed,
+            "pass_rate": 1.0,
+            "unsupported_reasons": [],
+            "evidence": {
+                "basis": basis,
+                "reference_models": ["org/A"],
+                "direct": passed if basis == "direct" else empty,
+                "shared": passed if basis == "shared" else empty,
+            },
+        }
     assert fam["models"]["org/B"] == {
+        "page": model_path("vllm", "0.30.0", "fam", "org/B"),
         "status": "unsupported",
-        "counts": {"pass": 0, "soft_pass": 0, "fail": 0, "error": 0, "unsupported": 2},
+        "counts": skipped,
         "pass_rate": None,
+        # A reason without a recorded code that is not a known legacy message stays unknown.
+        "unsupported_reasons": [{"code": "unknown", "reason": "no parser", "count": 2}],
+        "evidence": {"basis": "unscored", "reference_models": ["org/B"], "direct": skipped, "shared": empty},
     }
+    assert fam["unsupported_reasons"] == fam["models"]["org/B"]["unsupported_reasons"]
+    # Older documents remain valid without unsupported reasons, a model page, digest flag or evidence.
+    data["schema_version"] = "1.3"
+    for c in data["cells"]:
+        del c["unsupported_reasons"]
+        for row in c.get("models", {}).values():
+            del row["unsupported_reasons"]
+    jsonschema.validate(data, schema)
+    data["schema_version"] = "1.2"
+    for row in fam["models"].values():
+        del row["page"]
+    jsonschema.validate(data, schema)
+    data["schema_version"] = "1.1"
+    for cell in data["cells"]:
+        del cell["fixtures_digest_matches"]
+    jsonschema.validate(data, schema)
+    data["schema_version"] = "1.0"
+    for row in fam["models"].values():
+        del row["evidence"]
+    jsonschema.validate(data, schema)
     # a case whose fixture is not in the corpus: no per-model data rather than partial counts
     other = next(c for c in data["cells"] if c["family"] == "other")
     assert "models" not in other
 
 
+def test_model_evidence_separates_scored_cases_from_errors_and_unsupported() -> None:
+    cases = (
+        CaseResult("fam/direct", "fam", Status.SOFT_PASS),
+        CaseResult("fam/shared", "fam", Status.FAIL),
+        CaseResult("fam/error", "fam", Status.ERROR, harness_error="timeout"),
+        CaseResult("fam/skip", "fam", Status.UNSUPPORTED, reason="no parser"),
+    )
+    models = {
+        "fam/direct": ("org/B", "org/C"),
+        "fam/shared": ("org/A", "org/B"),
+        "fam/error": ("org/C", "org/D"),
+        "fam/skip": ("org/B", "org/C", "org/D"),
+    }
+    matrix = build_matrix([_run(cases=cases)])
+    cell = matrix_json(matrix, fixture_models=models, verified_runs=matrix.engines)["cells"][0]
+    rows = cell["models"]
+    mixed = rows["org/B"]["evidence"]
+    assert mixed["basis"] == "mixed"
+    assert mixed["reference_models"] == ["org/A", "org/B"]
+    assert mixed["direct"]["soft_pass"] == mixed["direct"]["unsupported"] == mixed["shared"]["fail"] == 1
+    assert rows["org/B"]["status"] == "fail"
+    # A direct harness error cannot turn shared evidence into mixed evidence.
+    assert rows["org/C"]["evidence"]["basis"] == "shared"
+    assert rows["org/C"]["evidence"]["direct"]["error"] == 1
+    assert rows["org/D"]["evidence"]["basis"] == "unscored"
+    assert rows["org/D"]["status"] == "error" and rows["org/D"]["pass_rate"] == 0.0
+    for row in rows.values():
+        evidence = row["evidence"]
+        for status, count in row["counts"].items():
+            assert evidence["direct"][status] + evidence["shared"][status] == count
+
+
+def test_model_evidence_requires_complete_fixture_metadata() -> None:
+    matrix = build_matrix(
+        [_run(cases=(CaseResult("fam/a", "fam", Status.PASS), CaseResult("fam/b", "fam", Status.FAIL)))]
+    )
+    for models in (None, {"fam/a": ("org/A",)}, {"fam/a": ("org/A",), "fam/b": ()}):
+        cell = matrix_json(matrix, fixture_models=models, verified_runs=matrix.engines)["cells"][0]
+        assert "models" not in cell
+        assert cell["status"] == "fail" and cell["pass_rate"] == 0.5
+
+
 def test_render_site_writes_per_model_counts(tmp_path: Path, sample_fixtures_dir: Path) -> None:
     out = tmp_path / "site"
-    run = _run(cases=(CaseResult(SAMPLE_ID, "qwen3-hermes", Status.PASS, _passing_checks()),))
+    digest = fixtures_digest(load_fixtures([sample_fixtures_dir]))
+    run = _run(cases=(CaseResult(SAMPLE_ID, "qwen3-hermes", Status.PASS, _passing_checks()),), digest=digest)
     render_site(_write(tmp_path, [run]), out, fixtures_dir=sample_fixtures_dir)
     cell = json.loads((out / "matrix.json").read_text(encoding="utf-8"))["cells"][0]
-    assert cell["models"]["Qwen/Qwen3-0.6B"]["counts"]["pass"] == 1
+    row = cell["models"]["Qwen/Qwen3-0.6B"]
+    assert row["counts"]["pass"] == row["evidence"]["direct"]["pass"] == 1
+
+
+def _finder(html: str) -> dict:
+    return json.loads(html.split('id="finder-data">', 1)[1].split("</script>", 1)[0])
+
+
+def test_finder_only_indexes_verified_evidence(tmp_path: Path, sample_fixtures_dir: Path) -> None:
+    (fixture,) = load_fixtures([sample_fixtures_dir])
+    run = _run(cases=(_failing_case(),), digest=fixtures_digest([fixture]))
+    other = _run(engine="sglang", cases=(_failing_case(),))  # mismatched corpus
+    out = tmp_path / "site"
+    runs = _write(tmp_path, [run, other])
+    index = render_site(runs, out, fixtures_dir=sample_fixtures_dir)
+    html = index.read_text(encoding="utf-8")
+    _assert_accessible(_parse(index))
+    assert (out / "assets" / "finder.js").is_file()
+    assert "<label>Model repository" in html and "<label>Engine and pin" in html and "<label>Scenario" in html
+    assert 'id="grid-h"' in html and 'class="directory"' in html
+    (entry,) = _finder(html)[fixture.reference_model]
+    assert (entry["engine"], entry["pin"], entry["date"]) == ("vllm", "0.30.0", "2026-09-25")
+    assert (
+        entry["scenarios"]["Parallel calls with reasoning"]
+        == entry["scenarios"][""]
+        == {
+            "basis": "direct",
+            "counts": {"fail": 1},
+            "example": {"id": SAMPLE_ID, "status": "fail", "anchor": anchor_for(SAMPLE_ID)},
+        }
+    )
+    assert (out / entry["page"]).is_file()
+    assert f'href="{entry["page"]}"' in html  # also navigable without JS
+    assert f'id="{anchor_for(SAMPLE_ID)}"' in (out / entry["cell"]).read_text(encoding="utf-8")
+
+    # A rebuild without a corpus must withdraw stale shortcuts and retain the family matrix.
+    html = render_site(runs, out, fixtures_dir=tmp_path / "absent").read_text(encoding="utf-8")
+    assert 'id="finder-data"' not in html and "finder.js" not in html
+    assert 'id="grid-h"' in html and "no verified model pages" in html
+
+
+def test_finder_ignores_synthetic_failures(tmp_path: Path, sample_fixtures_dir: Path) -> None:
+    (fixture,) = load_fixtures([sample_fixtures_dir])
+    run = _run(cases=(_failing_case(),), digest=fixtures_digest([fixture]))
+    run = replace(run, run=replace(run.run, synthetic_strategies=("token",)))
+    html = render_site(_write(tmp_path, [run]), tmp_path / "site", fixtures_dir=sample_fixtures_dir).read_text(
+        encoding="utf-8"
+    )
+    entry = _finder(html)[fixture.reference_model][0]
+    for scenario in entry["scenarios"].values():
+        assert scenario == {"counts": {"pass": 1}, "basis": "direct"}
+
+
+def test_model_destinations_follow_fixture_membership(tmp_path: Path) -> None:
+    # A passing family includes a supported V3.1 entry and unsupported V3.2 entries.
+    shared = "deepseek/vllm-v31-text-before-call"
+    skipped = ("deepseek/v32-single-call", "deepseek/sglang-v32-text-before-empty-invoke")
+    selected = [f for f in load_fixtures() if f.id in (shared, *skipped)]
+    assert len(selected) == 3
+    family = "deepseek"
+    reason = "Missing <parser> at this pin"
+    cases = (
+        CaseResult(shared, family, Status.PASS, _passing_checks()),
+        *(CaseResult(i, family, Status.UNSUPPORTED, reason=reason) for i in skipped),
+    )
+    run = _run("ollama", "test-pin", cases=cases, digest=fixtures_digest(selected))
+    out = tmp_path / "site"
+    base = "https://example.org/project/"
+    render_site(_write(tmp_path, [run]), out, site_url=base)
+    cell = json.loads((out / "matrix.json").read_text(encoding="utf-8"))["cells"][0]
+    assert cell["status"] == "pass"
+    family_page = out / cell["page"]
+    parsed = _parse(family_page)
+    tags = {attrs["id"] for _, attrs in parsed.tags if "id" in attrs}
+    family_links = {attrs["href"] for tag, attrs in parsed.tags if tag == "a"}
+    sitemap = (out / "sitemap.xml").read_text(encoding="utf-8")
+    finder = _finder((out / "index.html").read_text(encoding="utf-8"))
+    for model, row in cell["models"].items():
+        (entry,) = finder[model]
+        result = entry["scenarios"][""]
+        assert result["basis"] == row["evidence"]["basis"]
+        assert result["counts"] == {k: n for k, n in row["counts"].items() if n}
+        assert entry["page"] == row["page"]
+        page = out / row["page"]
+        assert "../../../" + row["page"] in family_links
+        assert f"<loc>{base}{row['page']}</loc>" in sitemap
+        rendered = _parse(page)
+        _assert_accessible(rendered)
+        html = page.read_text(encoding="utf-8")
+        assert f'<link rel="canonical" href="{base}{row["page"]}">' in html
+        assert f"<h1>{model} " in html and "ollama test-pin" in html and run.run.finished_at in html
+        targets = {href for tag, attrs in rendered.tags if tag == "a" and (href := attrs["href"]) and "#f-" in href}
+        expected = {anchor_for(f.id) for f in selected if model in f.models}
+        assert targets == {"../../../../" + cell["page"] + "#" + anchor for anchor in expected}
+        assert expected <= tags
+        if model == "deepseek-ai/DeepSeek-V3.2":
+            assert row["status"] == "unsupported"
+            assert "Unscored." in html and "2 unsupported" in html and "100% strict pass" not in html
+            assert html.count("Missing &lt;parser&gt; at this pin") == 1
+        elif model == "deepseek-ai/DeepSeek-V3.1-Terminus":
+            assert "Shared format only." in html and "100% strict pass" in html
+        else:
+            assert "Direct evidence." in html
+
+
+def test_model_page_diagnoses_failure_and_retires_stale_links(tmp_path: Path, sample_fixtures_dir: Path) -> None:
+    (fixture,) = load_fixtures([sample_fixtures_dir])
+    run = _run(cases=(_failing_case(),), digest=fixtures_digest([fixture]))
+    out = tmp_path / "site"
+    results = _write(tmp_path, [run])
+    render_site(results, out, fixtures_dir=sample_fixtures_dir)
+    page = out / model_path(run.engine.name, run.engine.version, fixture.family, fixture.reference_model)
+    html = page.read_text(encoding="utf-8")
+    assert "expected_match" in html and "tool_calls[0].arguments differ" in html
+    assert "Scenarios and replay modes" in html and html.count("Parallel calls with reasoning") == 1
+    assert 'rel="canonical"' not in html
+    # A later build with unverifiable metadata must withdraw the previously valid page.
+    user_page = page.with_name("personal-abcdef012345.html")
+    user_page.write_text("Unrelated file", encoding="utf-8")
+    render_site(results, out, fixtures_dir=tmp_path / "absent")
+    assert not page.exists()
+    assert user_page.read_text(encoding="utf-8") == "Unrelated file"
+
+
+def test_model_paths_distinguish_sanitized_or_case_folded_ids() -> None:
+    models = ["a/B_c", "a_B/c", "a/b_c"]
+    paths = {model_path("eng", "pin", "family", m).casefold() for m in models}
+    assert len(paths) == len(models)
+    assert ".." not in Path(model_path("eng", "pin", "family", "../escaped")).parts
 
 
 def _doc_with_models() -> dict[str, object]:
@@ -990,3 +1364,68 @@ def test_cli_matrix_site_url(tmp_path: Path) -> None:
     )
     assert (out / "sitemap.xml").is_file()
     assert main(["matrix", "--results", str(results), "--out", str(out), "--site-url", "nope"]) == EXIT_ERROR
+
+
+def _report_links(page: Path) -> list[dict[str, str]]:
+    from urllib.parse import parse_qs, urlsplit
+
+    from canitoolcall.mismatch import PARAMS
+
+    links = []
+    for tag, attrs in _parse(page).tags:
+        href = attrs.get("href") or ""
+        if tag == "a" and href.startswith("https://github.com/redd34/canitoolcall/issues/new?"):
+            query = parse_qs(urlsplit(href).query, strict_parsing=True)
+            assert set(query) <= PARAMS and attrs.get("rel") == "nofollow"
+            links.append({k: v[0] for k, v in query.items()})
+    return links
+
+
+def test_report_links_carry_only_public_facts(tmp_path: Path, sample_fixtures_dir: Path) -> None:
+    (fixture,) = load_fixtures([sample_fixtures_dir])
+    run = _run(cases=(_failing_case(),), digest=fixtures_digest([fixture]))
+    out = tmp_path / "site"
+    base = "https://example.org/p/"
+    render_site(_write(tmp_path, [run]), out, fixtures_dir=sample_fixtures_dir, site_url=base)
+    rel = cell_path("vllm", "0.30.0", "qwen3-hermes")
+    facts = {
+        "template": "result_mismatch.yml",
+        "title": f"[mismatch] {SAMPLE_ID} on vllm 0.30.0 (abc123def4567890)",
+        "fixture": SAMPLE_ID,
+        "family": "qwen3-hermes",
+        "engine": "vllm",
+        "pin": "0.30.0 (abc123def4567890)",
+        "run_date": "2026-09-25",
+        "status": "fail",
+    }
+    cell_page = out / rel
+    assert _report_links(cell_page) == [{**facts, "scope": "fixture", "page": f"{base}{rel}#{anchor_for(SAMPLE_ID)}"}]
+    html = cell_page.read_text(encoding="utf-8")
+    assert f'Report a mismatch<span class="sr-only"> for {SAMPLE_ID}</span>' in html
+    assert "Nothing is sent until you review the draft" in html
+
+    model = "Qwen/Qwen3-0.6B"
+    model_page = model_path("vllm", "0.30.0", "qwen3-hermes", model)
+    by_model = {**facts, "model": model, "page": base + model_page}
+    links = _report_links(out / model_page)
+    overall = {k: v for k, v in by_model.items() if k != "fixture"}
+    overall.update(title=f"[mismatch] {model} on vllm 0.30.0 (abc123def4567890)", scope="model, direct evidence")
+    assert links == [overall, {**by_model, "scope": "fixture, direct"}]
+    # Nothing from the run beyond those facts: no raw output, observed parse or local path.
+    flat = json.dumps(links)
+    assert "tool_call" not in flat and "get_weather" not in flat and str(tmp_path) not in flat
+
+
+def test_report_links_without_site_url_or_model_pages(tmp_path: Path) -> None:
+    snapshot = Path(__file__).parents[2] / "results" / "2026-11-15"
+    out = tmp_path / "site"
+    render_site(snapshot, out)
+    assert not (out / "models").exists()
+    cells = json.loads((out / "matrix.json").read_text(encoding="utf-8"))["cells"]
+    reported = 0
+    for cell in cells:
+        for link in _report_links(out / cell["page"]):
+            assert link["page"].startswith(cell["page"] + "#f-")
+            assert link["engine"] == cell["engine"] and link["pin"].startswith(cell["engine_version"])
+            reported += 1
+    assert reported

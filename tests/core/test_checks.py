@@ -142,9 +142,9 @@ def test_canonical_arguments(a: str, b: str, equal: bool) -> None:
     assert (canonical_arguments(a) == canonical_arguments(b)) is equal
 
 
-def test_decode_arguments_rejects_non_json_constants() -> None:
-    assert decode_arguments('{"a": 1}') == {"a": 1}
-    for bad in ('{"a": NaN}', '{"a": Infinity}', "-Infinity", ""):
+def test_decode_arguments_rejects_non_finite_numbers() -> None:
+    assert decode_arguments('{"a": 1, "b": 1e308}') == {"a": 1, "b": 1e308}
+    for bad in ('{"a": NaN}', '{"a": Infinity}', "-Infinity", '{"a": [1e400]}', "-1e400", ""):
         with pytest.raises(ValueError):
             decode_arguments(bad)
 

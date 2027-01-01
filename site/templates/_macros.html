@@ -2,12 +2,29 @@
 <span class="badge s-{{ status|sv }}"><span aria-hidden="true">{{ status|icon }}</span> {{ status|label }}</span>
 {%- endmacro %}
 
-{% macro counts_line(counts) -%}
+{% macro headline(status, withheld) -%}
+{% if withheld %}<span class="badge s-disputed"><span aria-hidden="true">?</span> disputed</span>{% else %}{{ badge(status) }}{% endif %}
+{%- endmacro %}
+
+{% macro version_date(d) -%}
+{% if d %}{{ "released" if d.kind == "release" else "committed" }} <time datetime="{{ d.date }}">{{ d.date }}</time>{% endif %}
+{%- endmacro %}
+
+{% macro dispute_reasons(disputed) -%}
+<ul class="disputes">
+  {% for r in disputed.reasons %}
+  <li>{{ r.count }} case{{ "s" if r.count != 1 }}: {{ r.reason }} <a href="{{ r.url }}">Evidence<span class="sr-only"> for {{ r.id }}</span></a></li>
+  {% endfor %}
+</ul>
+{%- endmacro %}
+
+{% macro counts_line(counts, disputed=None, empty="no cases") -%}
 {% set parts = [] %}
-{% for s in ["pass", "soft_pass", "fail", "error", "unsupported"] if counts[s] %}
+{% for s in ["pass", "soft_pass", "fail", "error", "unsupported"] if counts.get(s) %}
 {% set _ = parts.append(counts[s] ~ " " ~ (s|label)) %}
 {% endfor %}
-{{ parts|join(" · ") if parts else "no cases" }}
+{% if disputed %}{% set _ = parts.append(disputed.counts.values()|sum ~ " disputed, not counted") %}{% endif %}
+{{ parts|join(" · ") if parts else empty }}
 {%- endmacro %}
 
 {% macro legend() -%}
@@ -16,6 +33,34 @@
   <li>{{ badge("soft_pass") }} only whitespace differs (normalization <code>soft-v1</code>), or streaming and non-streaming recover different text from malformed output</li>
   <li>{{ badge("fail") }} a check failed</li>
   <li>{{ badge("error") }} the harness failed, not the engine's parser</li>
-  <li>{{ badge("unsupported") }} the engine has no parser for this family or model</li>
+  <li>{{ badge("unsupported") }} no scored replay for this fixture or group</li>
+  <li>{{ headline("unsupported", true) }} not counted, because the result may not describe a real server. As a headline: no verdict, because such results would change the status</li>
 </ul>
+{%- endmacro %}
+
+{% macro freshness_flag(f) -%}
+{% if f and f.status != "fresh" %}<span class="fr fr-{{ f.status }}">{{ f.status }}</span>{% endif %}
+{%- endmacro %}
+
+{% macro freshness_note(engine, f, hours, generated_at) -%}
+{% if f and (f.status != "fresh" or f.last_attempt in ("failed", "withheld")) %}
+<p class="fr-note" role="note">
+{% if f.status == "stale" %}<strong>Stale evidence.</strong> {{ engine }} was last tested on
+<time datetime="{{ f.last_tested_at }}">{{ f.last_tested_at|date }}</time>, more than {{ hours }} hours before this page was built
+(<time datetime="{{ generated_at }}">{{ generated_at|date }}</time>).
+{% elif f.status == "unavailable" %}<strong>No evidence.</strong> {{ engine }} has no published results.
+{% endif %}
+{% if f.last_attempt == "failed" %}The latest attempt (<time datetime="{{ f.last_attempted_at }}">{{ f.last_attempted_at|date }}</time>) failed{% if f.last_tested_at %}, so the results shown are from the earlier run{% endif %}.
+{% elif f.last_attempt == "withheld" %}The latest attempt (<time datetime="{{ f.last_attempted_at }}">{{ f.last_attempted_at|date }}</time>) was not published because another engine failed or a status changed without an explanation{% if f.last_tested_at %}, so the results shown are from the earlier run{% endif %}.
+{% endif %}
+</p>
+{% endif %}
+{%- endmacro %}
+
+{% macro report_link(url, subject, text="Report a mismatch") -%}
+<a href="{{ url }}" rel="nofollow">{{ text }}<span class="sr-only">{% if text == "Report" %} a mismatch{% endif %} for {{ subject }}</span></a>
+{%- endmacro %}
+
+{% macro report_note() -%}
+<p class="muted">A <em>Report a mismatch</em> link opens a GitHub issue draft prefilled with the public facts on this page: the fixture or model, engine pin, run date, status and scope. Nothing is sent until you review the draft and submit it. Please leave out private server URLs, API keys and raw output from private prompts.</p>
 {%- endmacro %}

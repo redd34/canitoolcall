@@ -1,5 +1,11 @@
 # Proposal: a reviewed provider-observation pilot
 
+> **Status on 2026-12-22: still a proposal, with no recorded decision.** [#27](https://github.com/redd34/canitoolcall/issues/27) was closed on 2026-10-13 without a comment that approves or declines it. The text below is as first written. These facts have changed since:
+>
+> - **The probe is larger.** It has 10 scenarios and sends 11 requests per API and mode, so 22 by default. The text says nine scenarios and eighteen requests. It can also test the Responses API with `--api`.
+> - **A minimal report exists.** `probe --summary-json` writes only scenario outcomes and counts ([contract](../spec/README.md#probe-summary-json)). It omits the model, endpoint and settings, so it is not the public record proposed here, but a pilot could build on it.
+> - There is still no `probe --submit`, upload or provider catalogue.
+
 **Status: proposed, not implemented or approved.** This answers [#27](https://github.com/redd34/canitoolcall/issues/27).
 The decision requested is whether to prepare a small, manually reviewed report format, not permission to build a
 submission service. `probe --submit` does not exist today and this proposal does not add it.

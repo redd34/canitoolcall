@@ -76,6 +76,48 @@ def test_report_errors_are_runtime_errors() -> None:
     assert issubclass(replay_report.ReportError, RuntimeError)
 
 
+def test_expected_selection_respects_replay_directory_and_all_requested_families(
+    sample_fixtures_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = sample_fixtures_dir.parent
+    monkeypatch.setenv("CANITOOLCALL_FIXTURES", sample_fixtures_dir.name)
+    expected = {"qwen3-hermes/sample-parallel-reasoning"}
+    assert replay_report.expected_ids(root, []) == expected
+    assert replay_report.expected_ids(root, ["qwen3-hermes"]) == expected
+    with pytest.raises(replay_report.ReportError, match="typo"):
+        replay_report.expected_ids(root, ["qwen3-hermes", "typo"])
+
+
+@pytest.mark.parametrize("detail", [{"harness_error": "timeout"}, {"checks": [{"status": "error"}]}])
+def test_failure_cannot_mask_harness_error(tmp_path: Path, detail: dict) -> None:
+    write(tmp_path, document({"cases": [{"fixture_id": "fam/a", "status": "fail", **detail}]}))
+    base = replay_report.read_cases(tmp_path, 1)
+    with pytest.raises(replay_report.ReportError, match="harness error at base: fam/a"):
+        replay_report.compare(base, {"fam/a": "pass"}, {"fam/a"})
+
+
+def test_support_changes_name_all_affected_fixtures() -> None:
+    base = {"fam/a": "pass", "fam/b": "unsupported"}
+    head = {"fam/a": "unsupported", "fam/b": "fail"}
+    with pytest.raises(replay_report.ReportError, match="support coverage changed") as exc:
+        replay_report.compare(base, head, set(base))
+    assert "fam/a: pass -> unsupported" in str(exc.value)
+    assert "fam/b: unsupported -> fail" in str(exc.value)
+
+
+@pytest.mark.parametrize("checks", [None, [None], [{}], [{"status": []}], [{"status": "broken"}]])
+def test_invalid_nested_checks_stop_comparison(tmp_path: Path, checks: object) -> None:
+    write(tmp_path, document({"cases": [{"fixture_id": "fam/a", "status": "fail", "checks": checks}]}))
+    with pytest.raises(replay_report.ReportError, match="invalid checks"):
+        replay_report.read_cases(tmp_path, 1)
+
+
+def test_identical_extra_fixture_on_both_sides_is_rejected() -> None:
+    results = {"fam/a": "pass", "fam/b": "pass"}
+    with pytest.raises(replay_report.ReportError, match="unexpected at both revisions: fam/b"):
+        replay_report.compare(results, results, {"fam/a"})
+
+
 def test_matching_inventories_in_any_order_pass() -> None:
     replay_report.check_inventories({"a": "pass", "b": "fail"}, {"b": "pass", "a": "error"})
 

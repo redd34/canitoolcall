@@ -1,0 +1,51 @@
+<section aria-labelledby="breakdown-h">
+<h2 id="breakdown-h">Scenarios and replay modes</h2>
+<div class="scroll" role="region" aria-labelledby="breakdown-h" tabindex="0">
+<table class="checks">
+  <caption>Strict passes / fixtures with checks in each mode. Each fixture counts once per mode, using its worst check. A dash means no check applied.</caption>
+  <thead>
+    <tr>
+      <th scope="col">Scenario</th>
+      <th scope="col" class="num">Fixtures</th>
+      {% for column in breakdown.columns %}
+      <th scope="col" class="num">{{ column }}</th>
+      {% endfor %}
+    </tr>
+  </thead>
+  <tbody>
+    {% for label, row in breakdown.scenarios.items() %}
+    <tr>
+      <th scope="row">{{ label }}</th>
+      <td class="num">{{ row.fixtures }}</td>
+      {% for column in breakdown.columns %}
+      {% set counts = row.modes.get(column) %}
+      {% if counts %}
+      <td class="num{% if counts.fail %} bad{% elif counts.soft_pass %} soft{% endif %}">
+        {{ counts.pass }}/{{ counts.total() }}
+        {% for status in ("soft_pass", "fail", "error") if counts[status] %}
+        <span class="counts">{{ counts[status] }} {{ status|label }}</span>
+        {% endfor %}
+      </td>
+      {% else %}
+      <td class="num">—</td>
+      {% endif %}
+      {% endfor %}
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+<p class="muted">Scenarios use the expected calls and reasoning. Recovery rows keep truncated and malformed inputs separate.
+Cross-mode checks compare streaming with non-streaming and compare different stream splits.
+Synthetic stress and skipped strategies never affect the verdict.</p>
+{% if breakdown.skipped %}
+<details>
+  <summary>Skipped strategies</summary>
+  <ul>
+    {% for strategy, (n, reason) in breakdown.skipped.items() %}
+    <li><code>{{ strategy }}</code> skipped for {{ n }} fixture{{ "s" if n != 1 }}. First reason recorded &mdash; {{ reason }}</li>
+    {% endfor %}
+  </ul>
+</details>
+{% endif %}
+</section>

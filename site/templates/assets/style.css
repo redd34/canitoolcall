@@ -1,4 +1,4 @@
-/* CanIToolCall matrix. No framework, no JS. Light and dark follow the OS setting. */
+/* CanIToolCall matrix. No framework. Light and dark follow the OS setting. */
 :root {
   color-scheme: light dark;
   --bg: #ffffff;
@@ -13,6 +13,7 @@
   --fail-bg: #ffebe9; --fail-fg: #a40e26;
   --error-bg: #fff8c5; --error-fg: #7d4e00;
   --unsup-bg: #eaeef2; --unsup-fg: #424a53;
+  --disp-bg: #fbefff; --disp-fg: #6639ba;
   --add-bg: #dafbe1; --del-bg: #ffebe9;
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -31,6 +32,7 @@
     --fail-bg: #3c1618; --fail-fg: #ff7b72;
     --error-bg: #3a2a07; --error-fg: #e3b341;
     --unsup-bg: #21262d; --unsup-fg: #b1bac4;
+    --disp-bg: #2b1d45; --disp-fg: #d2a8ff;
     --add-bg: #12301c; --del-bg: #3c1618;
   }
 }
@@ -64,7 +66,7 @@ header.site .wrap { display: flex; gap: 1rem; align-items: baseline; flex-wrap: 
 .tagline { color: var(--muted); }
 footer.site { border-top: 1px solid var(--line); margin-top: 3rem; padding: 1rem 0; color: var(--muted); font-size: 0.875rem; }
 
-h1 { font-size: 1.75rem; line-height: 1.25; margin: 1.5rem 0 0.5rem; }
+h1 { overflow-wrap: anywhere; font-size: 1.75rem; line-height: 1.25; margin: 1.5rem 0 0.5rem; }
 h1 .on { color: var(--muted); font-weight: 400; }
 h2 { font-size: 1.25rem; margin: 2rem 0 0.5rem; }
 h3 { font-size: 1rem; margin: 1.25rem 0 0.25rem; }
@@ -85,6 +87,7 @@ h4 { font-size: 0.9375rem; margin: 1rem 0 0.25rem; }
 .badge.s-fail { background: var(--fail-bg); color: var(--fail-fg); }
 .badge.s-error { background: var(--error-bg); color: var(--error-fg); }
 .badge.s-unsupported { background: var(--unsup-bg); color: var(--unsup-fg); }
+.badge.s-disputed { background: var(--disp-bg); color: var(--disp-fg); border: 1px dashed var(--disp-fg); }
 
 .legend { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; font-size: 0.875rem; }
 
@@ -109,6 +112,7 @@ td.cell.s-pass { border-left-color: var(--pass-fg); }
 td.cell.s-soft_pass { border-left-color: var(--soft-fg); }
 td.cell.s-fail { border-left-color: var(--fail-fg); }
 td.cell.s-error { border-left-color: var(--error-fg); }
+td.cell.s-disputed { border-left: 4px dashed var(--disp-fg); }
 td.cell.s-unsupported, td.cell.s-none { border-left-color: var(--line); }
 .cell-link { display: flex; gap: 0.5rem; align-items: center; text-decoration: none; color: inherit; }
 .cell-link:hover .rate, .cell-link:focus-visible .rate { text-decoration: underline; }
@@ -117,7 +121,7 @@ td.cell.s-unsupported, td.cell.s-none { border-left-color: var(--line); }
 .weak { margin: 0.25rem 0 0; padding-left: 1rem; font-size: 0.8125rem; }
 .stress { display: block; font-size: 0.8125rem; color: var(--error-fg); }
 
-.crumbs ol { list-style: none; padding: 0; margin: 1rem 0 0; display: flex; flex-wrap: wrap; gap: 0.5rem; font-size: 0.875rem; }
+.crumbs ol { overflow-wrap: anywhere; list-style: none; padding: 0; margin: 1rem 0 0; display: flex; flex-wrap: wrap; gap: 0.5rem; font-size: 0.875rem; }
 .crumbs li + li::before { content: "/"; color: var(--muted); margin-right: 0.5rem; }
 .headline { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: baseline; }
 .headline .counts { display: inline; font-size: 0.875rem; }
@@ -127,6 +131,11 @@ dl.meta dt { font-weight: 600; }
 dl.meta dd { margin: 0; overflow-wrap: anywhere; }
 .ok-note { display: block; color: var(--pass-fg); font-size: 0.875rem; }
 .warn-note { display: block; color: var(--error-fg); font-size: 0.875rem; }
+.fr { display: inline-block; border-radius: 4px; padding: 0 0.375rem; font-size: 0.8125rem; font-weight: 600; }
+.fr-stale { background: var(--error-bg); color: var(--error-fg); }
+.fr-unavailable { background: var(--unsup-bg); color: var(--unsup-fg); }
+.fr-fresh { background: var(--pass-bg); color: var(--pass-fg); }
+.fr-note { border-left: 4px solid var(--error-fg); background: var(--panel); padding: 0.5rem 0.75rem; }
 
 pre {
   background: var(--panel);
@@ -155,8 +164,38 @@ details.case > summary .fid { font-weight: 600; margin-right: 0.5rem; }
 table.failing { margin: 0.5rem 0; font-size: 0.875rem; }
 details.record > summary { cursor: pointer; margin: 0.5rem 0; }
 .strats { margin: 0.5rem 0 0; font-size: 0.875rem; }
-ul.unsupported { font-size: 0.875rem; }
+ul.unsupported, ul.disputes { font-size: 0.875rem; }
 .empty { border: 1px dashed var(--line); border-radius: 6px; padding: 1rem; }
 
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
 @media print { .skip, footer.site { display: none; } details.case { break-inside: avoid; } }
+
+/* Model search enhances the static directory without changing the family grid. */
+.finder { margin: 1.25rem 0; border-block: 1px solid var(--line); padding: 1.25rem 0; }
+.finder h2 { margin: 0 0 0.875rem; }
+.filters { display: grid; gap: 1rem; grid-template-columns: 2fr 1fr 1.25fr; }
+.filters label { min-width: 0; font-size: 0.875rem; font-weight: 600; }
+.filters input, .filters select, .finder button {
+  font: 400 1rem/1.4 var(--sans); color: var(--fg); background: var(--bg);
+  border: 1px solid var(--line); padding: 0.5rem 0.75rem; border-radius: 5px;
+}
+.filters input, .filters select { width: 100%; display: block; margin-top: 0.25rem; height: 2.75rem; }
+.filters select:disabled { color: var(--muted); background: var(--panel); }
+.finder button { cursor: pointer; color: var(--link); font-size: 0.875rem; font-weight: 600; }
+.finder button:hover { border-color: currentColor; background: var(--panel); }
+.finder :is(input, select, button):focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+#answer:not(:empty) { margin-top: 1.25rem; overflow-wrap: anywhere; }
+#answer button { display: block; margin-top: 0.375rem; max-width: 100%; overflow-wrap: anywhere; text-align: left; }
+#answer p { margin: 0.25rem 0; }
+.tools { display: flex; align-items: baseline; gap: 0.5rem 1.25rem; flex-wrap: wrap; margin-top: 0.5rem; }
+#cli p { font-size: 0.875rem; margin-bottom: 0; }
+#command { background: var(--panel); padding: 0.5rem 0.75rem; overflow-wrap: anywhere; }
+#finder:not([hidden]) + .directory { margin-top: 1rem; }
+.directory summary { cursor: pointer; color: var(--link); width: fit-content; }
+.directory th[scope="row"] { overflow-wrap: anywhere; }
+.directory a { display: inline-block; margin-right: 1rem; }
+@media (max-width: 52rem) {
+  .filters { grid-template-columns: 1fr 1fr; }
+  .filters label:first-child { grid-column: 1 / -1; }
+}
+@media (max-width: 36rem) { .filters { grid-template-columns: 1fr; gap: 0.625rem; } }

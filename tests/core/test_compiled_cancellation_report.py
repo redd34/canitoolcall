@@ -34,6 +34,7 @@ def test_failure_reports_preserve_stage_and_never_claim_success(tmp_path, monkey
     monkeypatch.setattr(compiled.tempfile, "mkdtemp", lambda **kw: str(scratch))
     metadata = json.dumps({"base": {"sha": "a" * 40}, "head": {"sha": "b" * 40}})
     monkeypatch.setattr(compiled.subprocess, "run", lambda *a, **kw: SimpleNamespace(stdout=metadata))
+    monkeypatch.setattr(compiled, "expected_ids", lambda *_: {"one"})
     monkeypatch.setattr(compiled, "build", lambda *a: ({}, {}))
     monkeypatch.setattr(compiled, "replay", lambda *a: {"one": "pass"})
 

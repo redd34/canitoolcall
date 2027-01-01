@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -17,6 +19,8 @@ from typing import Any
 import pytest
 from core_corpus import OTHER_ID, SAMPLE_ID, SINGLE_ID, TRUNCATED_ID, write_corpus
 
+from canitoolcall.adapters.worker import dependencies_digest
+from canitoolcall.checks import ALL_CHECKS
 from canitoolcall.chunking import DEFAULT_STRATEGIES, ChunkStrategy, parse_strategies
 from canitoolcall.fixtures import load_fixtures, spec_dir
 from canitoolcall.results import RunResults, Status
@@ -26,11 +30,13 @@ from canitoolcall.runner import (
     WorkerClient,
     WorkerError,
     core_pythonpath,
+    engine_track,
     evaluate,
     family_for,
     run,
     run_and_write,
     select_fixtures,
+    suite_revision,
     worker_env,
 )
 
@@ -68,6 +74,14 @@ def test_run_reference_adapter(corpus: Path, reference_adapter_spec: str, refere
     assert results.run.python == ".".join(map(str, sys.version_info[:3]))
     assert results.run.fixtures_digest and len(results.run.fixtures_digest) == 64
     assert results.run.started_at <= results.run.finished_at
+    assert re.fullmatch(r"[0-9a-f]{32}", results.run.run_id or "")
+    assert results.run.track == "release"  # the reference adapter reports its pin
+    assert results.run.suite_commit is None or re.fullmatch(r"[0-9a-f]{40,64}", results.run.suite_commit)
+    assert results.run.suite_dirty is (None if results.run.suite_commit is None else results.run.suite_dirty)
+    assert results.run.dependencies_digest == dependencies_digest()
+    assert results.run.families_digest and len(results.run.families_digest) == 64
+    assert results.run.selection == {"families": (), "tags": (), "ids": ()}
+    assert results.run.checks == tuple(name for name, _ in ALL_CHECKS)
 
     cases = {c.fixture_id: c for c in results.cases}
     assert [c.fixture_id for c in results.cases] == [OTHER_ID, SINGLE_ID, TRUNCATED_ID, SAMPLE_ID]
@@ -112,6 +126,14 @@ def test_run_and_write(
     assert all(c.observed is not None for c in loaded.cases if c.status is not Status.UNSUPPORTED)
     assert [p.name for p in out.iterdir()] == ["reference-1.0.json"]  # no temp files left behind
 
+    again = run_and_write(config(corpus, reference_adapter_spec, reference_env, out_dir=out, track="development"))
+    assert again != path and again.name.startswith("reference-1.0-")  # the first run is kept
+    first, second = RunResults.load(path), RunResults.load(again)
+    assert first.run.run_id != second.run.run_id
+    assert (first.run.track, second.run.track) == ("release", "development")
+    assert second.run.fixtures_digest == first.run.fixtures_digest
+    assert second.run.families_digest == first.run.families_digest
+
 
 def test_parallel_jobs_give_identical_cases(
     corpus: Path, reference_adapter_spec: str, reference_env: dict[str, str]
@@ -129,6 +151,37 @@ def test_filters(corpus: Path, reference_adapter_spec: str, reference_env: dict[
     assert [c.fixture_id for c in by_tag.cases] == [TRUNCATED_ID]
     by_id = run(config(corpus, reference_adapter_spec, reference_env, ids=("qwen3-hermes/derived-*",)))
     assert [c.fixture_id for c in by_id.cases] == [SINGLE_ID, TRUNCATED_ID]
+    assert by_id.run.selection == {"families": (), "tags": (), "ids": ("qwen3-hermes/derived-*",)}
+    assert by_family.run.selection == {"families": ("other",), "tags": (), "ids": ()}
+    assert by_family.run.families_digest != by_id.run.families_digest
+
+
+def test_engine_track() -> None:
+    assert engine_track({"version": "0.34.0", "pinned_version": "0.34.0"}) == "release"
+    assert engine_track({"version": "a25c9865", "commit": "a25c" + "0" * 36, "pinned_version": "a25c" + "0" * 36}) == (
+        "release"
+    )
+    assert engine_track({"version": "0.35.0.dev12+g1234abc", "pinned_version": "0.34.0"}) == "development"
+    assert engine_track({"version": "0.33.0", "pinned_version": "0.34.0"}) is None  # another release, or not
+    assert engine_track({"version": "0.34.0+cpu", "pinned_version": None}) is None
+
+
+def test_suite_revision(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    commit, dirty = suite_revision()
+    if commit is not None:  # running from a git checkout
+        head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=Path(__file__).parent)
+        assert commit == head.stdout.strip() and isinstance(dirty, bool)
+    monkeypatch.setattr("canitoolcall.runner.repo_root", lambda: None)  # installed package
+    assert suite_revision() == (None, None)
+    monkeypatch.setattr("canitoolcall.runner.repo_root", lambda: tmp_path)  # source tree, not a checkout
+    assert suite_revision() == (None, None)
+    (tmp_path / ".git").mkdir()
+
+    def no_git(*a: object, **kw: object) -> None:
+        raise FileNotFoundError("git")
+
+    monkeypatch.setattr("canitoolcall.runner.subprocess.run", no_git)
+    assert suite_revision() == (None, None)
 
 
 def test_nothing_selected(corpus: Path, reference_adapter_spec: str, reference_env: dict[str, str]) -> None:

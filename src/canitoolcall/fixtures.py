@@ -449,6 +449,16 @@ def fixtures_digest(fixtures: Iterable[Fixture]) -> str:
     return h.hexdigest()
 
 
+def families_digest(families: Mapping[str, Family | None]) -> str:
+    """sha256 over sorted family slugs and their canonical family.json (null if missing); recorded in results."""
+    h = hashlib.sha256()
+    for slug in sorted(families):
+        fam = families[slug]
+        h.update(json.dumps([slug, fam and fam.to_dict()], sort_keys=True, ensure_ascii=False).encode("utf-8"))
+        h.update(b"\n")
+    return h.hexdigest()
+
+
 # --------------------------------------------------------------------------- validation
 
 

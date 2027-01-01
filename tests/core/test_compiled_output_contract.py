@@ -38,6 +38,7 @@ def setup_case(tmp_path, monkeypatch):
 
     monkeypatch.setattr(compiled.tempfile, "mkdtemp", temporary)
     monkeypatch.setattr(compiled.subprocess, "run", metadata)
+    monkeypatch.setattr(compiled, "expected_ids", lambda *_: {"one"})
     monkeypatch.setattr(compiled, "build", lambda *args: ({}, {"binary": "synthetic-build-hash"}))
     monkeypatch.setattr(compiled, "replay", lambda *args: {"one": "pass"})
     return root, scratch, pinned, calls
@@ -86,6 +87,30 @@ def test_alias_cannot_overwrite_pinned_binary(setup_case, tmp_path, link_type):
     assert compiled.verify(root, "ollama", 22, [], alias, 2) == 3
     assert pinned.read_bytes() == b"original synthetic pinned binary"
     assert not calls and not scratch.exists()
+
+
+@pytest.mark.parametrize(
+    ("expected", "base", "head", "diagnostic"),
+    [
+        ({"one", "two"}, "fail", "pass", "missing at both revisions: two"),
+        ({"two"}, "fail", "pass", "missing at both revisions: two"),
+        ({"one"}, "error", "pass", "harness error at base: one"),
+        ({"one"}, "pass", "error", "harness error at head: one"),
+        ({"one"}, "pass", "unsupported", "one: pass -> unsupported"),
+        ({"one"}, "unsupported", "unsupported", "no supported fixtures"),
+    ],
+)
+def test_unreliable_comparison_has_no_fix_claim(setup_case, monkeypatch, tmp_path, expected, base, head, diagnostic):
+    root, _, _, _ = setup_case
+    monkeypatch.setattr(compiled, "expected_ids", lambda *_: expected)
+    monkeypatch.setattr(
+        compiled, "replay", lambda root, families, dest, env: {"one": base if dest.name == "base" else head}
+    )
+    output = tmp_path / "report.json"
+    assert compiled.verify(root, "ollama", 22, [], output, 2) == 3
+    result = json.loads(output.read_text())
+    assert result["status"] == "unreplayable" and diagnostic in result["error"]
+    assert "fixed" not in result and "regressed" not in result
 
 
 @pytest.mark.parametrize(("status", "expected"), [("pass", 0), ("fail", 1), ("unsupported", 3)])

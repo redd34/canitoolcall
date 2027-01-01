@@ -71,6 +71,8 @@ def test_parser_table_only_names_mlx_lm_parsers() -> None:
         ("kimi", "moonshotai/Kimi-K2-Instruct-0905", "kimi_k2"),
         ("kimi", "moonshotai/Kimi-K3", "kimi_k3"),
         ("mistral", "mistralai/Mistral-7B-Instruct-v0.3", "mistral"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16", "qwen3_coder"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16", "qwen3_coder"),
     ],
 )
 def test_supports_mapped_models(family: str, model: str, parser: str) -> None:
@@ -84,6 +86,7 @@ def test_supports_mapped_models(family: str, model: str, parser: str) -> None:
         ("gpt-oss", "openai/gpt-oss-20b", "no tool parser"),
         ("deepseek", "deepseek-ai/DeepSeek-V3.1", "no tool parser"),
         ("llama", "meta-llama/Llama-3.3-70B-Instruct", "no tool parser"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-BF16", "not a reference model"),
         ("mistral", "mistralai/Mistral-Small-3.2-24B-Instruct-2506", "infers no tool parser"),
         ("qwen3-hermes", "Qwen/Qwen3-235B-A22B", "not a reference model"),
     ],
@@ -254,3 +257,27 @@ def test_family_corpus_replays_without_harness_errors(engine_python_for: Path, f
     finally:
         w.close()
     assert supported, f"no {family} fixture was supported"
+
+
+@pytest.mark.engine("mlx_lm")
+@pytest.mark.parametrize("fixture_id", ["nemotron/v3-single-call", "nemotron/v35-single-call"])
+def test_nemotron_call_replays_through_qwen3_coder(engine_python_for: Path, fixture_id: str) -> None:
+    # mlx-lm infers qwen3_coder from the Nemotron templates; thinking is on, so the reply starts in reasoning.
+    d = ROOT / "fixtures" / "nemotron"
+    rec = next(r for p in sorted(d.glob("*.jsonl")) for _, r in read_jsonl(p) if r["id"] == fixture_id)
+    fam = json.loads((d / "family.json").read_text(encoding="utf-8"))
+    w = Worker(engine_python_for)
+    try:
+        reply = w.ask({"op": "replay", "fixture": rec, "family": fam, "strategies": STRATEGIES})
+    finally:
+        w.close()
+    assert reply["ok"] and reply["supported"], reply
+    cfg = reply["parser_config"]
+    assert cfg["tool_parser"] == "qwen3_coder"
+    assert cfg["think"] == ["<think>", "</think>"]
+    assert cfg["initial_state"] == "reasoning"
+    # Markup whitespace around </think> and the calls is a soft difference; _decoded strips it.
+    want = {**rec["expected"], "exception": None}
+    assert _decoded(reply["nonstream"]) == want
+    for sid, got in reply["streams"].items():
+        assert _decoded(got) == want, (sid, got)

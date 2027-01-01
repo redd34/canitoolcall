@@ -17,13 +17,11 @@ import tempfile
 from pathlib import Path
 
 from compiled_process import VerificationInterrupted, run_logged
-from replay_report import check_inventories
+from replay_report import compare, expected_ids, print_comparison
 from replay_report import read_cases as read_report
 
 REPOSITORIES = {"ollama": "ollama/ollama", "llamacpp": "ggml-org/llama.cpp"}
 ADAPTERS = {"ollama": "ollama:OllamaAdapter", "llamacpp": "llamacpp:LlamaCppAdapter"}
-GOOD = {"pass", "soft_pass"}
-BAD = {"fail", "error"}
 
 DEFAULT_BUILD_TIMEOUT = 3600
 # Deliberately enumerate the offline replay overrides. CANITOOLCALL_API_KEY
@@ -160,19 +158,16 @@ def build(
 
 def read_cases(out: Path, exit_code: int) -> dict[str, str]:
     try:
-        cases = read_report(out, exit_code)
+        return read_report(out, exit_code)
     except RuntimeError as exc:
         raise RuntimeError(f"{exc}; see replay.log") from exc
-    if all(status == "unsupported" for status in cases.values()):
-        raise RuntimeError("no supported fixtures were replayed")
-    return cases
 
 
 def replay(root: Path, families: list[str], destination: Path, env: dict[str, str]) -> dict[str, str]:
     out = destination / "results"
     out.mkdir()
     command = [sys.executable, "-m", "canitoolcall", "run", "--engine", "ctc_revision_adapter:RevisionAdapter"]
-    command += ["--out", str(out), "--env", "HF_HUB_OFFLINE=1"]
+    command += ["--out", str(out), "--env", "HF_HUB_OFFLINE=1", "--track", "development"]
     for key, value in env.items():
         command += ["--env", f"{key}={value}"]
     for family in families:
@@ -183,23 +178,6 @@ def replay(root: Path, families: list[str], destination: Path, env: dict[str, st
     with (destination / "replay.log").open("w", encoding="utf-8") as log:
         result = run_logged(command, cwd=root, env=process_env, log=log)
     return read_cases(out, result.returncode)
-
-
-def compare(base: dict[str, str], head: dict[str, str]) -> dict[str, object]:
-    check_inventories(base, head)
-    if any((base[key] == "unsupported") != (head[key] == "unsupported") for key in base):
-        raise RuntimeError("support coverage changed; comparison is incomplete")
-    changed = sorted((key, base[key], head[key]) for key in base if base[key] != head[key])
-    fixed = sum(old in BAD and new in GOOD for _, old, new in changed)
-    regressed = sum(old in GOOD and new in BAD for _, old, new in changed)
-    unsupported = sum(status == "unsupported" for status in head.values())
-    return {
-        "fixtures": len(base),
-        "unsupported": unsupported,
-        "changed": changed,
-        "fixed": fixed,
-        "regressed": regressed,
-    }
 
 
 def report_destination(root: Path, output: Path | None) -> Path | None:
@@ -273,6 +251,7 @@ def verify(
     before = pinned_binaries(root, engine)
     code = 3
     try:
+        expected = expected_ids(root, families)
         proc = subprocess.run(
             ["gh", "api", f"repos/{repo}/pulls/{pr_number}"], check=True, capture_output=True, text=True, timeout=60
         )
@@ -286,7 +265,8 @@ def verify(
             overrides, builds[side] = build(root, engine, sha, destination, jobs, build_timeout)
             results[side] = replay(root, families, destination, overrides)
         report["binary_sha256"] = builds
-        report.update(compare(results["base"], results["head"]))
+        comparison = compare(results["base"], results["head"], expected)
+        report.update(comparison)
         report["status"] = "compared"
         code = 1 if report["regressed"] else 0
     except (KeyboardInterrupt, VerificationInterrupted) as exc:
@@ -309,12 +289,6 @@ def verify(
     else:
         print(f"{repo}#{pr_number}  base {base[:9]} -> head {head[:9]}")
         print("(two isolated full-source builds; pinned harness unchanged)")
-        other = len(report["changed"]) - report["fixed"] - report["regressed"]  # type: ignore[arg-type,operator]
-        print(
-            f"fixtures replayed: {report['fixtures']} ({report['unsupported']} unsupported)   "
-            f"fixed: {report['fixed']}   regressed: {report['regressed']}   other changes: {other}"
-        )
-        for key, old, new in report["changed"]:  # type: ignore[union-attr]
-            print(f"  {key}: {old} -> {new}")
+        print_comparison(comparison)
     print(f"verification logs: {work}", file=sys.stderr)
     return code

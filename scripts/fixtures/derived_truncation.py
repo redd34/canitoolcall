@@ -63,10 +63,10 @@ from typing import Any
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from _shared.core import REPO_ROOT, validate_records, write_jsonl  # noqa: E402
+from _shared.core import DERIVED_OUT_NAME, REPO_ROOT, validate_records, write_jsonl  # noqa: E402
 
 GENERATOR = "scripts/fixtures/derived_truncation.py"
-OUT_NAME = "derived-truncated.jsonl"
+OUT_NAME = DERIVED_OUT_NAME
 RULE = "docs/formats/recovery.md"
 ACCEPT_ALL = ["no_tool_calls", "content_passthrough", "exception"]
 

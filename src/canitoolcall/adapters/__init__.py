@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import importlib
 import os
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,6 +24,7 @@ from canitoolcall.adapters.base import Adapter, AdapterUnavailable, ReplayInput,
 
 ENGINES: dict[str, str] = {
     "vllm": "canitoolcall.adapters.vllm:VllmAdapter",
+    "vllm_rust": "canitoolcall.adapters.vllm_rust:VllmRustAdapter",
     "sglang": "canitoolcall.adapters.sglang:SglangAdapter",
     "llamacpp": "canitoolcall.adapters.llamacpp:LlamaCppAdapter",
     "ollama": "canitoolcall.adapters.ollama:OllamaAdapter",
@@ -30,6 +32,24 @@ ENGINES: dict[str, str] = {
     "mlx_lm": "canitoolcall.adapters.mlx_lm:MlxLmAdapter",
 }
 """Engine name -> ``module:Class``. Core-owned; adapter builders never edit it."""
+
+ENGINE_ALIASES: dict[str, str] = {
+    "mlx": "mlx_lm",
+    "hf": "transformers",
+    "huggingface": "transformers",
+    "vllmrs": "vllm_rust",
+}
+"""Common names (lowercase, punctuation removed) that are not just a respelling of a registry name."""
+
+
+def engine_name(name: str) -> str | None:
+    """The registry name for an engine name or common alias (``llama.cpp``, ``mlx-lm``, ``hf``), else None.
+
+    Case and punctuation are ignored, so ``llama-cpp``, ``llama_cpp`` and ``LlamaCpp`` are all ``llamacpp``.
+    """
+    key = re.sub(r"[^a-z0-9]", "", name.lower())
+    return ENGINE_ALIASES.get(key) or next((e for e in ENGINES if e.replace("_", "") == key), None)
+
 
 PYTHON_ENV = "CANITOOLCALL_{ENGINE}_PYTHON"
 """Per-engine interpreter override, e.g. ``CANITOOLCALL_VLLM_PYTHON``."""
@@ -80,6 +100,11 @@ class EngineSetup:
         return self.source != "current"
 
 
+def venv_python(venv: Path) -> Path:
+    """The interpreter of the virtual environment ``venv``: ``Scripts/python.exe`` on Windows, else ``bin/python``."""
+    return venv / "Scripts" / "python.exe" if os.name == "nt" else venv / "bin" / "python"
+
+
 def engine_setup(engine: str, repo_root: Path | None = None) -> EngineSetup:
     """Resolve the interpreter for ``engine`` like :func:`engine_python`, and say how."""
     if repo_root is None:
@@ -92,7 +117,7 @@ def engine_setup(engine: str, repo_root: Path | None = None) -> EngineSetup:
     if env:
         return EngineSetup(Path(env), "env")
     if repo_root is not None:
-        venv_py = repo_root / ".venvs" / engine / "bin" / "python"
+        venv_py = venv_python(repo_root / ".venvs" / engine)
         if venv_py.exists():
             return EngineSetup(venv_py, "venv")
     return EngineSetup(Path(sys.executable), "current")
@@ -102,8 +127,8 @@ def engine_python(engine: str, repo_root: Path | None = None) -> Path:
     """Interpreter that has ``engine`` installed.
 
     Resolution order: ``$CANITOOLCALL_<ENGINE>_PYTHON``, then
-    ``<repo>/.venvs/<engine>/bin/python`` (built by ``scripts/engines/<engine>.sh``),
-    then the current interpreter.
+    ``<repo>/.venvs/<engine>/bin/python`` (built by ``scripts/engines/<engine>.sh``;
+    ``Scripts/python.exe`` on Windows, see :func:`venv_python`), then the current interpreter.
     """
     if is_adapter_spec(engine):
         return Path(sys.executable)
@@ -111,7 +136,7 @@ def engine_python(engine: str, repo_root: Path | None = None) -> Path:
     if env:
         return Path(env)
     if repo_root is not None:
-        venv_py = repo_root / ".venvs" / engine / "bin" / "python"
+        venv_py = venv_python(repo_root / ".venvs" / engine)
         if venv_py.exists():
             return venv_py
     return Path(sys.executable)
@@ -119,6 +144,7 @@ def engine_python(engine: str, repo_root: Path | None = None) -> Path:
 
 __all__ = [
     "ENGINES",
+    "ENGINE_ALIASES",
     "PYTHON_ENV",
     "Adapter",
     "AdapterUnavailable",
@@ -126,8 +152,10 @@ __all__ = [
     "ReplayInput",
     "Support",
     "adapter_class",
+    "engine_name",
     "engine_python",
     "engine_setup",
     "is_adapter_spec",
     "load_adapter",
+    "venv_python",
 ]

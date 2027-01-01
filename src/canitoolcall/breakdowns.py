@@ -1,0 +1,73 @@
+"""Diagnostic slices of a model's verified fixtures. Never used to compute its verdict."""
+
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass, field
+
+from canitoolcall.fixtures import Fixture
+from canitoolcall.matrix import is_realistic, skipped_summary
+from canitoolcall.results import CaseResult, CheckResult, Status, worst_status
+
+_MODES: tuple[str, ...] = ("Non-streaming", "Realistic streaming", "Cross-mode")
+_STRESS = "Synthetic stress"
+
+
+def scenario_label(fixture: Fixture) -> str:
+    # Some broken outputs have a required parse, e.g. a complete call before
+    # a second, truncated one. Don't lump those in with ordinary single calls.
+    if fixture.truncated:
+        return "Recovery · truncated"
+    if "malformed" in fixture.tags:
+        return "Recovery · malformed"
+    if fixture.expected is None:
+        return "Recovery · expected error"
+    calls = len(fixture.expected.tool_calls)
+    label = ("No call", "Single call", "Parallel calls")[min(calls, 2)]
+    return f"{label} with reasoning" if fixture.expected.reasoning_content else label
+
+
+def _mode(check: CheckResult, synthetic: Collection[str]) -> str:
+    # Even a comparison against non-streaming can use a synthetic stream.
+    if not is_realistic(check.strategy, synthetic):
+        return _STRESS
+    if check.check in ("stream_equals_nonstream", "split_invariance"):
+        return "Cross-mode"
+    return "Non-streaming" if check.strategy == "nonstream" else "Realistic streaming"
+
+
+@dataclass
+class Scenario:
+    fixtures: int = 0
+    modes: dict[str, Counter[str]] = field(default_factory=dict)
+
+
+@dataclass
+class Breakdown:
+    scenarios: dict[str, Scenario]
+    columns: tuple[str, ...]
+    skipped: dict[str, tuple[int, str]]
+
+
+def model_breakdown(
+    cases: Sequence[CaseResult], fixtures: Mapping[str, Fixture], synthetic: Collection[str]
+) -> Breakdown:
+    """Count each matching fixture once per mode where at least one check applied."""
+    scenarios: dict[str, Scenario] = defaultdict(Scenario)
+    for case in cases:
+        row = scenarios[scenario_label(fixtures[case.fixture_id])]
+        row.fixtures += 1
+        if case.status is Status.UNSUPPORTED:
+            continue
+        by_mode: dict[str, list[Status]] = defaultdict(list)
+        for check in case.checks:
+            if check.status is not Status.UNSUPPORTED:
+                by_mode[_mode(check, synthetic)].append(check.status)
+        for mode, statuses in by_mode.items():
+            row.modes.setdefault(mode, Counter())[worst_status(statuses).value] += 1
+
+    columns = _MODES
+    if any(_STRESS in row.modes for row in scenarios.values()):
+        columns += (_STRESS,)
+    return Breakdown(dict(sorted(scenarios.items())), columns, skipped_summary(cases))

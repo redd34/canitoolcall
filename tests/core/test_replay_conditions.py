@@ -32,7 +32,7 @@ from canitoolcall.fixtures import (
 )
 from canitoolcall.results import CheckResult, ParseResult, Status
 
-ENGINES = ("vllm", "sglang", "llamacpp", "ollama", "transformers", "mlx_lm")
+ENGINES = ("vllm", "vllm_rust", "sglang", "llamacpp", "ollama", "transformers", "mlx_lm")
 MARKED = {"gpt-oss/vllm-sequential-calls", "gpt-oss/vllm-call-then-final"}
 
 
@@ -160,6 +160,7 @@ def test_refusal_happens_before_all_parse_work(sample: dict[str, Any]) -> None:
         "fixture_id": fixture.id,
         "supported": False,
         "reason": "replay assumption not implemented: stop_token_ignored",
+        "reason_code": "unsupported_assumption",
     }
     assert spy.seen == []
 

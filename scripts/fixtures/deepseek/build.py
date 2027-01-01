@@ -51,8 +51,10 @@ from transformers import AutoTokenizer
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent))
 
 import imported  # noqa: E402
+from _shared.core import emit_family  # noqa: E402
 
 REPO_ROOT = HERE.parents[2]
 SLUG = "deepseek"
@@ -184,6 +186,10 @@ class Renderer:
         self, history: list[dict[str, Any]], assistant: dict[str, Any], tools: list[dict[str, Any]], thinking: bool
     ) -> tuple[list[int], str]:
         kw: dict[str, Any] = {"thinking": thinking} if self.v.key == "v31" else {}
+        # transformers >= 5.23 drops None-valued message keys before rendering, and these templates index
+        # message['content'] unguarded. An empty string renders the same bytes as None did (--check proves it).
+        history = [{**m, "content": ""} if m.get("content") is None else m for m in history]
+        assistant = {**assistant, "content": ""} if assistant.get("content") is None else assistant
 
         def ids(msgs: list[dict[str, Any]], gen: bool) -> list[int]:
             out = self.tok.apply_chat_template(msgs, tools=tools, add_generation_prompt=gen, tokenize=True, **kw)
@@ -776,18 +782,7 @@ def build() -> dict[str, str]:
 
 def emit(outputs: dict[str, str], check: bool) -> int:
     """Write ``outputs`` (file name -> text) to OUT_DIR, or with ``check`` compare them to what is on disk."""
-    if check:
-        on_disk = {p.name: p.read_text(encoding="utf-8") for p in OUT_DIR.glob("*") if p.suffix in (".jsonl", ".json")}
-        stale = sorted(n for n in on_disk.keys() | outputs.keys() if on_disk.get(n) != outputs.get(n))
-        for name in stale:
-            print(f"out of date: {OUT_DIR.relative_to(REPO_ROOT) / name}")
-        return 1 if stale else 0
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    for old in OUT_DIR.glob("*.jsonl"):
-        old.unlink()
-    for name, text in outputs.items():
-        (OUT_DIR / name).write_text(text, encoding="utf-8")
-    return 0
+    return emit_family(OUT_DIR, outputs, check)
 
 
 def jsonl(records: list[dict[str, Any]]) -> str:

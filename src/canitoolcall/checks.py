@@ -109,6 +109,14 @@ def _reject_constant(name: str) -> Any:
     raise ValueError(f"{name} is not valid JSON")
 
 
+def _finite_float(text: str) -> float:
+    # parse_constant does not see numeric literals that overflow to infinity.
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError("number outside the finite float range")
+    return value
+
+
 def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for key, value in pairs:
@@ -121,13 +129,15 @@ def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 def decode_arguments(raw: object) -> Any:
     """Strictly decode ``arguments_raw``; raises ``ValueError`` if it is not JSON.
 
-    Unlike :func:`json.loads`, ``NaN``/``Infinity`` and objects with a
+    Unlike :func:`json.loads`, non-finite floats and objects with a
     duplicate key are rejected (clients may keep either value), and a
     non-string ``raw`` (e.g. ``None`` from an engine) is invalid too.
     """
     if not isinstance(raw, str):
         raise ValueError(f"arguments are {type(raw).__name__}, not JSON text")
-    return json.loads(raw, parse_constant=_reject_constant, object_pairs_hook=_reject_duplicate_keys)
+    return json.loads(
+        raw, parse_constant=_reject_constant, parse_float=_finite_float, object_pairs_hook=_reject_duplicate_keys
+    )
 
 
 def _canon_json(value: Any) -> Any:

@@ -1,0 +1,156 @@
+{
+  "generated_by": "uv run python scripts/coverage_facts.py",
+  "spec_version": "0.2",
+  "corpus": {
+    "fixtures": 616,
+    "families": [
+      "deepseek",
+      "gemma4",
+      "glm",
+      "gpt-oss",
+      "kimi",
+      "llama",
+      "minimax",
+      "mistral",
+      "nemotron",
+      "qwen3-hermes",
+      "qwen3-xml",
+      "seed-oss"
+    ],
+    "fixtures_digest": "874f7fa65aabc2fb100c529056a497e5708b737775063864df1cdc6ca0469dd3"
+  },
+  "snapshot": {
+    "date": "2026-12-17",
+    "path": "results/2026-12-17",
+    "fixtures": 588,
+    "families": 12,
+    "fixtures_digest": "2b2794c9d8872801342f465388cef8aa58469b3dfb5153116ccdd2f48f72aec1",
+    "matches_corpus": false,
+    "totals": {
+      "pass": 1441,
+      "soft_pass": 394,
+      "fail": 514,
+      "error": 0,
+      "unsupported": 1179
+    },
+    "disputed": 114
+  },
+  "engines": [
+    {
+      "name": "vllm",
+      "label": "vLLM",
+      "version": "0.34.0",
+      "commit": null,
+      "matches_pin": false,
+      "python": "3.12.16",
+      "platform": "linux-x86_64",
+      "finished_at": "2026-12-17T09:58:58Z",
+      "counts": {
+        "pass": 346,
+        "soft_pass": 102,
+        "fail": 138,
+        "error": 0,
+        "unsupported": 2
+      }
+    },
+    {
+      "name": "sglang",
+      "label": "SGLang",
+      "version": "1.0.0",
+      "commit": null,
+      "matches_pin": false,
+      "python": "3.12.16",
+      "platform": "linux-x86_64",
+      "finished_at": "2026-12-17T09:59:02Z",
+      "counts": {
+        "pass": 310,
+        "soft_pass": 94,
+        "fail": 152,
+        "error": 0,
+        "unsupported": 32
+      }
+    },
+    {
+      "name": "llamacpp",
+      "label": "llama.cpp",
+      "version": "a25c9865",
+      "commit": "a25c9865fe03c954c93fd755b5d79ae86ba99750",
+      "matches_pin": true,
+      "python": "3.12.16",
+      "platform": "linux-x86_64",
+      "finished_at": "2026-12-17T09:58:12Z",
+      "counts": {
+        "pass": 321,
+        "soft_pass": 67,
+        "fail": 141,
+        "error": 0,
+        "unsupported": 59
+      }
+    },
+    {
+      "name": "ollama",
+      "label": "Ollama",
+      "version": "7af39318",
+      "commit": "7af393188defd52d370464de0d2064649cab9b41",
+      "matches_pin": true,
+      "python": "3.12.3",
+      "platform": "linux-x86_64",
+      "finished_at": "2026-12-17T09:57:08Z",
+      "counts": {
+        "pass": 243,
+        "soft_pass": 31,
+        "fail": 32,
+        "error": 0,
+        "unsupported": 282
+      }
+    },
+    {
+      "name": "transformers",
+      "label": "HF transformers",
+      "version": "5.27.1",
+      "commit": null,
+      "matches_pin": true,
+      "python": "3.12.16",
+      "platform": "linux-x86_64",
+      "finished_at": "2026-12-17T09:56:54Z",
+      "counts": {
+        "pass": 34,
+        "soft_pass": 27,
+        "fail": 14,
+        "error": 0,
+        "unsupported": 513
+      }
+    },
+    {
+      "name": "mlx_lm",
+      "label": "mlx-lm",
+      "version": "0.32.2",
+      "commit": "93e6d4a6447b3080861985947f0820e76fcb957d",
+      "matches_pin": true,
+      "python": "3.12.16",
+      "platform": "linux-x86_64",
+      "finished_at": "2026-12-17T09:56:58Z",
+      "counts": {
+        "pass": 187,
+        "soft_pass": 73,
+        "fail": 37,
+        "error": 0,
+        "unsupported": 291
+      }
+    }
+  ],
+  "pins": {
+    "vllm": "0.35.0",
+    "vllm_rust": "0.35.0",
+    "sglang": "1.0.1",
+    "llamacpp": "a25c9865fe03c954c93fd755b5d79ae86ba99750",
+    "ollama": "7af393188defd52d370464de0d2064649cab9b41",
+    "transformers": "5.27.1",
+    "mlx_lm": "0.32.2"
+  },
+  "links": {
+    "site": "https://redd34.github.io/canitoolcall/",
+    "matrix_json": "https://redd34.github.io/canitoolcall/matrix.json",
+    "snapshot_readme": "results/2026-12-17/README.md"
+  }
+}

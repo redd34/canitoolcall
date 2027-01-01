@@ -1,0 +1,59 @@
+{% if finder %}
+<section aria-labelledby="find-h" class="finder">
+  <h2 id="find-h">Find a model</h2>
+  <div id="finder" hidden>
+    <div class="filters">
+      <label>Model repository
+        <input type="search" list="repos" id="model" placeholder="Type a model name" autocomplete="off" spellcheck="false">
+        <datalist id="repos">
+          {% for model in finder %}<option value="{{ model }}"></option>{% endfor %}
+        </datalist>
+      </label>
+      <label>Engine and pin
+        <select id="engine">
+          <option value="">Choose an engine</option>
+          {% for run in matrix.runs %}
+          <option value="{{ run.engine.name }} {{ run.engine.version }}">{{ run.engine.name }} {{ run.engine.version }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Scenario
+        <select id="scenario" disabled><option value="">All scenarios</option></select>
+      </label>
+    </div>
+    <div id="answer" role="status" aria-atomic="true"></div>
+    <div id="actions" hidden>
+      <div class="tools">
+        <a id="evidence">View model evidence</a>
+        <a id="share">Link to selection</a>
+      </div>
+      <div id="cli" hidden>
+        <p class="muted" id="source">Look up all scenarios at the latest pin in your local <a href="matrix.json" download>matrix.json</a></p>
+        <div class="tools"><code id="command"></code><button type="button" id="copy">Copy command</button></div>
+      </div>
+    </div>
+  </div>
+  <details class="directory">
+    <summary>Browse all {{ finder|length }} models</summary>
+    <div class="scroll" role="region" aria-label="Model directory" tabindex="0">
+      <table>
+        <caption>Verified model pages by tested engine and version. Check each page for shared evidence.</caption>
+        <thead><tr><th scope="col">Model repository</th><th scope="col">Replays</th></tr></thead>
+        <tbody>
+          {% for model, rows in finder.items() %}
+          <tr><th scope="row">{{ model }}</th>
+            <td>{% for row in rows %}
+              <a href="{{ row.page }}">{{ row.engine }} {{ row.pin }}{% if rows|selectattr('engine', 'equalto', row.engine)|selectattr('pin', 'equalto', row.pin)|list|length > 1 %} ({{ row.family }}){% endif %}</a>
+            {% endfor %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+  <script type="application/json" id="finder-data">{{ finder|tojson }}</script>
+  <script src="assets/finder.js" defer></script>
+</section>
+{% elif matrix.runs %}
+<p class="warn-note">This build has no verified model pages. Use the family grid below for family results only.</p>
+{% endif %}

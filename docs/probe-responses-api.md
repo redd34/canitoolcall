@@ -1,17 +1,6 @@
 # `probe --api responses`: the OpenAI Responses API
 
-`canitoolcall probe --api responses` sends the same scenarios as the default
-`/chat/completions` probe to `POST {base_url}/responses`, the OpenAI Responses
-API that agent CLIs such as Codex CLI use. `--api both` runs both APIs and adds
-an `api` column to the table. The default stays `--api chat`, so existing runs,
-reports and exit codes do not change.
-
-The judgments are the same as for chat: every call must name an offered tool,
-its arguments must be a JSON object that validates against the tool's
-`parameters` schema, no format marker may leak into the text, a tool name or an
-argument value, and the streamed result must have the same shape as the
-non-streamed one. Only the wire format differs. This page lists the shapes the
-probe sends and expects, and where each one comes from.
+Agent CLIs such as Codex CLI use the OpenAI Responses API. `canitoolcall probe --api responses` sends the [usual scenarios](probe.md#scenarios) to `POST {base_url}/responses` and judges them the same way. Only the wire format differs. This page lists the shapes the probe sends and expects, and their sources. For options and request counts, see the [probe guide](probe.md).
 
 ## Sources
 
@@ -39,7 +28,7 @@ Everything below was checked on 2026-11-19 against:
 
 | Chat Completions (`--api chat`) | Responses (`--api responses`) |
 |---|---|
-| `messages` | `input`: `{role: "user", content}` messages and, for the follow-up scenario, the earlier call as `{type: "function_call", call_id, name, arguments}` and its result as `{type: "function_call_output", call_id, output}` |
+| `messages` | `input`: `{role: "user", content}` messages and, for the follow-up scenarios, the earlier call as `{type: "function_call", call_id, name, arguments}` and its result as `{type: "function_call_output", call_id, output}` |
 | `tools: [{type: "function", function: {name, description, parameters}}]` | `tools: [{type: "function", name, description, parameters}]` |
 | `tool_choice: {type: "function", function: {name}}` | `tool_choice: {type: "function", name}` |
 | `parallel_tool_calls`, `temperature: 0`, `stream` | the same fields |
@@ -56,8 +45,13 @@ The probe reads the `output` list of the `response` object:
 Failures: `arguments` that are not a string, a call without a `name`, and a
 call without a `call_id`. The reference marks `call_id` as required, and a
 `function_call_output` can only refer to a call by its `call_id`. (In chat, a
-missing `id` is only a warning.) A `status` other than `completed` is a warning.
+missing `id` is only a warning.) A `status` of `incomplete` also fails, because
+the reply was cut off. Any other `status` except `completed` is a warning.
 An `error` object with no output is reported as an error.
+
+## Follow-up with the received call IDs
+
+The [probe guide](probe.md#call-ids) describes `call-id-roundtrip`. On the wire, the second request repeats the `input`, adds each received call as a `function_call` item with its `call_id`, `name` and `arguments` unchanged, and adds a `function_call_output` with a fixed result string under the same `call_id`. Chat sends the same sequence as an assistant message with `tool_calls` and one `role: "tool"` message per `tool_call_id`.
 
 ## Streaming response
 
@@ -70,7 +64,7 @@ snapshot:
 - `response.output_text.delta` is content. `response.reasoning_text.delta` is
   reasoning, with `response.reasoning_summary_text.delta` as the fallback.
 - `error` and `response.failed` are reported as errors.
-  `response.incomplete` is a warning.
+  `response.incomplete` fails, because the reply was cut off.
 
 It then checks the result against the final events:
 
@@ -96,9 +90,4 @@ report, so the marker checks treat it the same way as chat's `reasoning_content`
 
 ## Tests
 
-`tests/probe/conftest.py` serves `/v1/responses` from the same canned turns as
-`/v1/chat/completions`. It returns a `response` object, or the event sequence
-from the function-calling guide's "Output events" example. The quirk flags
-`done_arguments`, `omit_completed`, `omit_id`, `ignore_stream` and `error_event`
-produce the failures that `tests/probe/test_probe_responses.py` checks. The mock
-is hand-written test data, not a recording of a real server.
+`tests/probe/conftest.py` serves `/v1/responses` from the same canned turns as `/v1/chat/completions`, following the "Output events" example in the function-calling guide. Its quirk flags produce the failures that `tests/probe/test_probe_responses.py` checks. The mock is hand-written test data, not a recording of a real server. No run against a real Responses API server is recorded here.

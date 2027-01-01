@@ -34,6 +34,7 @@ CLASSIFICATIONS = {
     "intended_engine_behaviour",
     "uncertain_history_render",
     "contested_fixture",
+    "harness_config",
     "untriaged_discrepancy",
 }
 
@@ -58,3 +59,26 @@ def test_triage_matches_snapshot(snapshot: Path) -> None:
             assigned[(f["engine"], fid)] += 1
     assert set(assigned) == failing, sorted(failing - set(assigned))[:10]
     assert max(assigned.values()) == 1, [k for k, v in assigned.items() if v > 1][:10]
+
+
+def test_archived_reports_match_original_hashes() -> None:
+    """The checksum is over the original artifact bytes, independent of gzip headers."""
+    import gzip
+    import hashlib
+
+    for manifest in (ROOT / "results").glob("*/SHA256SUMS"):
+        paths = sorted(manifest.parent.glob("*.json.gz"))
+        assert paths
+        lines = [f"{hashlib.sha256(gzip.decompress(p.read_bytes())).hexdigest()}  {p.stem}" for p in paths]
+        assert lines == manifest.read_text(encoding="utf-8").splitlines()
+
+
+@pytest.mark.parametrize("snapshot", sorted((ROOT / "results").glob("20*")), ids=lambda p: p.name)
+def test_pre_identity_snapshots_read_identity_as_unknown(snapshot: Path) -> None:
+    """Schema 0.1 reports predate the run identity: every identity field loads as unknown."""
+    runs = load_results(snapshot)
+    assert runs
+    for run in runs:
+        r = run.run
+        assert (r.run_id, r.track, r.suite_commit, r.suite_dirty, r.dependencies_digest) == (None,) * 5
+        assert (r.families_digest, r.selection, r.checks) == (None,) * 3

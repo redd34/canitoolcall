@@ -3,7 +3,8 @@
 Engine tests: mark a test ``@pytest.mark.engine("vllm")`` and use the
 ``engine_python`` fixture. The test is skipped unless that engine's isolated
 interpreter exists (``$CANITOOLCALL_<ENGINE>_PYTHON`` or ``.venvs/<engine>``),
-so ``uv run pytest`` stays green on a fresh checkout.
+so ``uv run pytest`` stays green on a fresh checkout. ``--engine vllm`` runs
+only that engine's marked tests (the nightly warm jobs do this).
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from canitoolcall.adapters import PYTHON_ENV, engine_python
+from canitoolcall.adapters import ENGINES, PYTHON_ENV, engine_python
 from canitoolcall.fixtures import repo_root
 
 DATA = Path(__file__).parent / "core" / "data"
@@ -37,7 +38,22 @@ def _engine_interpreter(engine: str) -> Path | None:
     return py if py.exists() else None
 
 
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--engine",
+        choices=sorted(ENGINES),
+        help="run only the tests marked @pytest.mark.engine(<this engine>) (nightly warm jobs use this)",
+    )
+
+
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    if only := config.getoption("engine"):
+        keep, drop = [], []
+        for item in items:
+            marker = item.get_closest_marker("engine")
+            (keep if marker is not None and marker.args[0] == only else drop).append(item)
+        config.hook.pytest_deselected(items=drop)
+        items[:] = keep
     for item in items:
         marker = item.get_closest_marker("engine")
         if marker is None:

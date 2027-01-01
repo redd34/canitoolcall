@@ -75,6 +75,70 @@ def _run() -> RunResults:
     )
 
 
+def _identified() -> RunResults:
+    import dataclasses
+
+    run = _run()
+    return dataclasses.replace(
+        run,
+        run=dataclasses.replace(
+            run.run,
+            run_id="0123456789abcdef0123456789abcdef",
+            track="release",
+            suite_commit="a" * 40,
+            suite_dirty=False,
+            dependencies_digest="1" * 64,
+            families_digest="2" * 64,
+            selection={"families": ("fam",), "tags": (), "ids": ("fam/*",)},
+            checks=("expected_match", "arguments_json"),
+        ),
+    )
+
+
+def test_identity_roundtrip_and_schema(tmp_path: Path) -> None:
+    import jsonschema
+
+    from canitoolcall.fixtures import spec_dir
+
+    run = _identified()
+    d = run.to_dict()
+    assert d["schema_version"] == "0.2"
+    assert d["run"]["selection"] == {"families": ["fam"], "tags": [], "ids": ["fam/*"]}
+    schema = json.loads((spec_dir() / "results.schema.json").read_text(encoding="utf-8"))
+    jsonschema.Draft202012Validator(schema).validate(d)
+    assert RunResults.load(run.write(tmp_path / "x.json")) == run
+
+
+def test_old_report_reads_identity_as_unknown(tmp_path: Path) -> None:
+    import jsonschema
+
+    from canitoolcall.fixtures import spec_dir
+
+    d = _run().to_dict()
+    d["schema_version"] = "0.1"
+    for key in ("run_id", "track", "suite_commit", "suite_dirty", "dependencies_digest", "families_digest"):
+        del d["run"][key]
+    del d["run"]["selection"], d["run"]["checks"]
+    schema = json.loads((spec_dir() / "results.schema.json").read_text(encoding="utf-8"))
+    jsonschema.Draft202012Validator(schema).validate(d)
+    run = RunResults.from_dict(d)
+    assert (run.run.run_id, run.run.track, run.run.suite_commit, run.run.selection, run.run.checks) == (None,) * 5
+    assert run == _run()
+
+
+def test_output_path_keeps_an_earlier_run_of_the_same_version(tmp_path: Path) -> None:
+    first, second = _identified(), _run()
+    assert first.output_path(tmp_path) == tmp_path / "vllm-0.30.0.json"
+    first.write(first.output_path(tmp_path))
+    import dataclasses
+
+    second = dataclasses.replace(second, run=dataclasses.replace(second.run, run_id="fedcba9876543210" * 2))
+    assert second.output_path(tmp_path) == tmp_path / "vllm-0.30.0-fedcba987654.json"
+    second.write(second.output_path(tmp_path))
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["vllm-0.30.0-fedcba987654.json", "vllm-0.30.0.json"]
+    assert RunResults.load(tmp_path / "vllm-0.30.0.json") == first
+
+
 def test_summary_counts() -> None:
     s = _run().summary()
     assert s["totals"] == {"pass": 1, "soft_pass": 0, "fail": 1, "error": 1, "unsupported": 1}

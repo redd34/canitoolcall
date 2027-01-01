@@ -1,136 +1,97 @@
-# Verify compiled engine fixes
+# Verify upstream fix PRs
 
-The compiled route of `scripts/verify_upstream_pr.py` builds Ollama or llama.cpp
-from the complete, immutable base/head SHAs returned for the selected pull
-request. The Python-engine overlay route is unchanged.
+`scripts/verify_upstream_pr.py` replays the fixtures at an engine PR's base and head commits and prints what changed. Use it to check whether an upstream fix works before or after it merges.
+
+| Engine | What is replayed |
+|---|---|
+| vLLM, SGLang, transformers | **Hybrid:** the pinned release plus the PR's changed Python files |
+| Ollama, llama.cpp | Two complete source builds, one at each commit |
+
+mlx-lm is not supported. You need the GitHub CLI (`gh`), signed in, to read the PR.
+
+**The script runs code from the PR, and for compiled engines it also builds it.** Read the source first. For code you do not trust, use a disposable, low-privilege container or VM without personal credentials. Temporary directories and process cleanup are not a sandbox.
+
+## Read the result
+
+`fixtures replayed` counts every selected fixture. `(N unsupported)` counts those that were not tested at the head commit, for one of the [unsupported reasons](../spec/README.md#unsupported-reason-codes). The real denominator is replayed minus unsupported. Give both numbers and both SHAs when you report.
+
+| Exit | Meaning |
+|---|---|
+| 0 | A complete comparison with no regression |
+| 1 | At least one fixture went from `pass` or `soft_pass` to `fail`. A Python traceback also exits 1, for example when `gh` cannot read the PR of a Python engine. That is not a regression |
+| 2 | Bad arguments, or a Python-engine PR that changes no Python file of the engine package |
+| 3 | No reliable comparison. This says nothing about the PR |
+| 130, 143 | Interrupted by Ctrl-C or SIGTERM |
+
+A fix is a change from `fail` to `pass` or `soft_pass`. A change between `pass` and `soft_pass` counts as an other change.
+
+Both routes share `scripts/replay_report.py`, which lists the requested fixture IDs before either side runs. Exit 3 follows if:
+
+- a case is missing, unexpected, malformed or duplicated on either side
+- a case or check has status `error`, or a `harness_error` is recorded
+- a fixture is supported on one side only (the message lists the IDs and statuses)
+- every selected fixture is unsupported
+
+Put the diagnostic in the tracking issue when a comparison stops.
+
+The base side is the PR's base branch commit as GitHub reports it, not the merge base. If the PR branch is behind its base, unrelated commits on the base branch can show up as differences. Check this before you call something a regression.
+
+A comparison covers the selected families only. It says nothing about other models, server settings or sampled model behaviour.
+
+## Python engines (vLLM, SGLang, transformers)
+
+```sh
+bash scripts/engines/sglang.sh
+uv run python scripts/verify_upstream_pr.py --engine sglang --pr 41319 --family gemma4 --json report.json
+```
+
+The script copies the pinned package to a temporary directory for each side, overlays the PR's Python files as they are at that commit, and replays with the copy first on the import path. Say "hybrid" when you report the result: it is not a build of the PR's whole tree, and a PR that needs other unreleased changes can fail to import.
+
+Example output, run on 2026-09-27 with the SGLang pin of that time. The corpus and the pin have changed since, so expect other totals:
+
+```text
+sgl-project/sglang#41319  base 3ed56a341 -> head 941d0d2bb
+fixtures replayed: 48   fixed: 3   regressed: 0   other changes: 0
+  gemma4/edge-values-key-with-space: fail -> pass
+  gemma4/nested-objects-and-arrays: fail -> pass
+  gemma4/numeric-arguments: fail -> pass
+```
+
+Current runs also print the unsupported count and a line that starts `(hybrid build: N PR file(s) overlaid on a copy of the pinned <engine> <version>`.
+
+- **The installed engine is never written to.** Its files are checked against their install record (the wheel `RECORD` hashes) before the run and on exit, including after Ctrl-C or SIGTERM. If they already differ, reinstall the engine with its setup script.
+- **A file that cannot be downloaded stops the run** with exit 3. It is never treated as deleted.
+- **Files the pin no longer has.** If the PR modifies, deletes or renames a file that the pinned engine has already moved or deleted, the run stops with exit 3 before any replay and lists every such file. Report that the PR could not be replayed on the pin, not that it changed nothing.
+- **Identical replays.** If both sides replay identically although the PR's files differ, the output ends with a `note:` line and the exit code is unchanged. The selected fixtures may not reach the changed code, so report the result with that caveat.
+- **`--json`** writes the comparison with `build: "hybrid"`, the pinned `version`, the `unsupported` count, and the SHA-256 of each overlaid file at base and head (`null` where the file does not exist on that side). It overwrites an existing file.
+- **`--env KEY=VALUE`** sets worker variables. SGLang workers start with `CUDA_VISIBLE_DEVICES=-1`; pass another value to opt out.
+
+## Compiled engines (Ollama, llama.cpp)
 
 ```sh
 uv sync
 uv run python scripts/verify_upstream_pr.py --engine ollama --pr 18663 --family glm --build-jobs 2 --json report.json
 ```
 
-A POSIX build environment with GitHub CLI, git, bash, Go (for Ollama), CMake
-and a C++ compiler is needed. Build the normal vocabulary-only GGUF assets
-for the selected families first, as described by `scripts/engines/gguf_vocab.sh`.
-No weights, inference server or live probe is required. Missing assets or an
-incompatible build do not establish an improvement.
+You need a POSIX system (WSL on Windows) with git, bash, a C++ compiler, CMake, and Go for Ollama. Build the vocabulary-only GGUFs for the selected families first with `scripts/engines/gguf_vocab.sh`. No weights or inference server are needed.
 
-## Running upstream code
+The harness sources in this checkout are written for the pinned commits. On 2026-12-22 the llama.cpp harness failed a compile check against b13598 because upstream had changed the chat parser API. Until the harness is ported, PRs based on current llama.cpp master cannot be verified.
 
-This command **compiles and executes upstream pull-request code**, including
-build-time smoke tests. Read the source first and use a disposable, low-privilege
-container or VM without personal credentials for code you do not trust.
-Temporary build directories and process-group cleanup are not a security sandbox.
+### Isolation
 
-The parent uses GitHub CLI authentication only to read PR metadata. Build, smoke
-and replay children receive an allowlisted environment: PATH/HOME, locale and
-temporary-directory settings, named compiler/CMake/macOS/Go settings, UV_CACHE_DIR,
-and the known offline CANITOOLCALL fixture, vocabulary and compiled-adapter paths.
-The exact list is `CHILD_ENVIRONMENT_KEYS` in `verify_compiled_pr.py`. It excludes
-GH_TOKEN, GITHUB_TOKEN, HF_TOKEN, CANITOOLCALL_API_KEY and unrelated variables;
-it does not permit every variable merely because it starts with CANITOOLCALL_.
-The per-side revision and binary paths override inherited values.
+- Each side gets a new temporary project with this checkout's build recipes and harness source, and its own `.engines` tree. The engine source is fetched by full SHA, and the checkout is verified before replay.
+- A temporary adapter subclass declares that side's commit, so the normal adapter's pin and version check stay as they are. The pinned harness binaries are hashed before and after the run.
+- Both sides read the usual vocabulary directory, or `CANITOOLCALL_GGUF_DIR`.
+- Build and replay processes get an allowlisted environment, `CHILD_ENVIRONMENT_KEYS` in `scripts/verify_compiled_pr.py`. It leaves out tokens such as `GH_TOKEN`, `HF_TOKEN` and `CANITOOLCALL_API_KEY`. `HOME`, `PATH`, files on disk and the network stay accessible to the code being built. `--env` is rejected on this route.
 
-HOME, PATH, allowed toolchain settings and files on disk remain accessible.
-An allowed value can itself contain sensitive data. Filtering the environment
-does not block malicious code from reading files or using the network. Arbitrary
-`--env` forwarding is Python-engine-only and is rejected on the compiled route,
-rather than silently ignored or used to bypass the allowlist.
+### Time limits and cancellation
 
-## Isolation and source identity
+`--build-jobs` defaults to 2. `--build-timeout SECONDS` limits each side's whole build, smoke test included, and defaults to 3600. Replay has its own 900-second limit. A timed-out build returns exit 3 and names the build log. Both flags are rejected for Python engines.
 
-Each side receives a new temporary project containing the trusted build
-recipes and harness source from this checkout. Its `.engines` tree lives
-inside that project. Engine source files are fetched by full SHA, and the
-resolved checkout is checked before replay. Base and head are not overlays
-onto the normal pinned engine.
+Build and replay run in a private process group. On a timeout, Ctrl-C or SIGTERM, the script sends TERM to that group only, waits briefly, then sends KILL. Processes that move to another session, or a KILL of the script itself, escape this cleanup.
 
-A small, temporary adapter subclass declares that side's expected commit.
-The existing adapter's version check still runs. This avoids relaxing the
-normal adapter's pin, modifying its installed source, or changing the default
-engine for other work. Parser provenance uses the side's declared revision.
+### Reports
 
-The usual vocabulary directory is read by both sides, or use the existing
-`CANITOOLCALL_GGUF_DIR` override. No worker venv is created by either isolated
-build. Compilation defaults to two parallel jobs; `--build-jobs` is explicit.
-`--build-timeout SECONDS` sets a positive time limit for each side's complete
-build command, including its smoke test; the default is 3600 seconds (one hour).
-Replay retains its separate 900-second limit. A timed-out build reports its
-engine, elapsed budget and build-log path, and returns exit 3 after cleanup.
-`--build-jobs` and `--build-timeout` are rejected for Python engines.
-The builders accept full SHA overrides through `OLLAMA_REF` and `LLAMACPP_REF`,
-while their defaults stay at the original pins.
-
-## Results and failure handling
-
-The optional JSON report must use a new file outside `.engines`, `.venvs` and
-`.git`. Existing files are not overwritten. The destination is resolved and
-checked before builds start, and report publication never replaces a target. This
-also avoids following an existing report alias into a pinned binary. It is
-not a guarantee against an adversary changing parent directories concurrently.
-
-The command prints the per-fixture differences and writes source SHAs,
-binary SHA-256 values and the work directory to its JSON report. Build and
-replay logs are retained in that directory, even after a failed build.
-The normal pinned harness files are hashed before and after the operation.
-The hashes distinguish an absent pre-existing build from a preserved one.
-
-Exit 0 means no regression in a complete, comparable replay; exit 1 means a
-previously passing fixture failed; exit 3 means no reliable comparison was
-obtained. Missing, malformed or duplicate case records and build failures return
-3 instead of a misleading success; these report checks live in `scripts/replay_report.py`, shared
-with the Python path. A valid per-fixture `error` (including a
-recorded `harness_error`) is retained, just as on the Python path: error-to-pass
-is a fix, pass-to-error a regression, and a pre-existing error alone does not
-invalidate the comparison. The summary includes the same `other changes` count.
-
-Two stricter coverage checks are intentional: an all-unsupported compiled
-replay, or a fixture switching between supported and unsupported, returns 3.
-No compiled parser behavior was exercised in the former case; changed support
-cannot establish a like-for-like revision comparison in the latter. The Python
-path retains its existing policy. Likewise, compiled `--json` refuses to replace
-an existing export; the Python path's existing overwrite behavior is unchanged.
-
-Reports are completely written in a temporary file in the destination directory
-before publication. The optional export uses a no-clobber hard link, requiring
-filesystem hard-link support; lack of support is an explicit report error.
-Partial writes are not published as the requested export. This is visibility
-and error-handling behavior, not a power-loss durability guarantee.
-
-Report I/O failure returns 3 with `status=report_error` and preserves the prior
-comparison exit as `operation_exit_code`. The internal receipt is corrected
-when possible. If that write also fails, stderr emits a complete JSON record
-prefixed `VERIFICATION_REPORT_JSON `. That terminal record and process exit
-are authoritative: an older internal receipt may remain if correction failed.
-No saved-receipt guarantee is made if both storage and stderr are unavailable.
-
-This compares the chosen fixture families, not every model, tokenizer, server
-configuration or arbitrary inference behavior. A compiling harness and a
-successful parser comparison are separate milestones. Do not describe
-mocked orchestration tests as real upstream compilation or fixture replay.
-
-The Windows host should run compilation inside its Linux/WSL environment;
-only the Python orchestration tests are intended to be host-independent.
-
-## Cancellation and process lifetime
-
-Build and replay commands run in a private POSIX session whose small Python
-supervisor retains the process-group ID until cleanup is complete. Only that
-group is signalled; unrelated processes are not enumerated or terminated.
-On timeout, SIGINT or SIGTERM, cleanup sends TERM, allows a short grace period,
-then sends KILL to remaining group members. The direct supervisor is reaped.
-Normal completion also cleans descendants left behind by the foreground tool.
-The same mechanism supports Linux and macOS without waitid/WNOWAIT.
-
-Timeout is an explicit incomplete comparison (exit 3). Handled SIGINT and
-SIGTERM are recorded as interruption (exit 130 or 143); a report-write failure
-can still yield exit 3 with the original operation code retained. These
-semantics apply while a managed build or replay is running. The subprocess
-runner requires the POSIX main thread; use WSL from Windows.
-
-Tests use expiring, owned local child/grandchild processes, including a child
-that ignores TERM, and confirm that an unrelated test process survives.
-Descendants that deliberately detach into another session, an uncatchable
-kill of the supervising Python process, uninterruptible kernel waits and
-OS failure are outside this process-group contract. This is not a general
-service supervisor or a guarantee of cleanup after power loss.
+- The JSON report has the source SHAs, binary SHA-256 values, the work directory, the per-fixture changes, and any diagnostic under `error`. The work directory keeps the build and replay logs, also after a failure.
+- `--json` must name a new file outside `.engines`, `.venvs` and `.git`. It is never overwritten, and it appears only once fully written. The destination must support hard links.
+- If a report cannot be written, the run returns exit 3 with `status: report_error` and keeps the comparison's own exit code as `operation_exit_code`. If the copy in the work directory cannot be corrected either, stderr gets the full record on a line that starts `VERIFICATION_REPORT_JSON`. Trust that line and the exit code over an older file.

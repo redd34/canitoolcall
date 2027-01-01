@@ -1,0 +1,28 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.redd34/canitoolcall",
+  "title": "CanIToolCall",
+  "description": "Look up tool-call and reasoning parser results by model and inference engine.",
+  "repository": {
+    "url": "https://github.com/redd34/canitoolcall",
+    "source": "github"
+  },
+  "websiteUrl": "https://redd34.github.io/canitoolcall/",
+  "version": "0.5.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "canitoolcall",
+      "version": "0.5.0",
+      "transport": {"type": "stdio"},
+      "runtimeHint": "uvx",
+      "runtimeArguments": [
+        {"type": "named", "name": "--with", "value": "canitoolcall[mcp]==0.5.0"}
+      ],
+      "packageArguments": [
+        {"type": "positional", "value": "mcp"},
+        {"type": "positional", "value": "--lookup-only"}
+      ]
+    }
+  ]
+}

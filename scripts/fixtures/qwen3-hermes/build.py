@@ -37,8 +37,10 @@ from transformers import AutoTokenizer
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent))
 
 import imported  # noqa: E402
+from _shared.core import emit_family  # noqa: E402
 
 REPO_ROOT = HERE.parents[2]
 SLUG = "qwen3-hermes"
@@ -880,18 +882,7 @@ def build() -> dict[str, str]:
 
 def emit(outputs: dict[str, str], check: bool) -> int:
     """Write ``outputs`` (file name -> text) to OUT_DIR, or with ``check`` compare them to what is on disk."""
-    if check:
-        on_disk = {p.name: p.read_text(encoding="utf-8") for p in OUT_DIR.glob("*") if p.suffix in (".jsonl", ".json")}
-        stale = sorted(n for n in on_disk.keys() | outputs.keys() if on_disk.get(n) != outputs.get(n))
-        for name in stale:
-            print(f"out of date: {OUT_DIR.relative_to(REPO_ROOT) / name}")
-        return 1 if stale else 0
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    for old in OUT_DIR.glob("*.jsonl"):
-        old.unlink()
-    for name, text in outputs.items():
-        (OUT_DIR / name).write_text(text, encoding="utf-8")
-    return 0
+    return emit_family(OUT_DIR, outputs, check)
 
 
 def jsonl(records: list[dict[str, Any]]) -> str:

@@ -22,6 +22,7 @@ The nightly workflow runs `uv run canitoolcall run --engine <engine> --out resul
 - **Derived-cut fixtures** (#42, 31 fixtures). Cuts that return the unfinished call are `*-truncated-call-returned` (`truncation_policy`), which now also covers `expected` fixtures where some mode returns more calls than expected. Cuts after a complete call where non-streaming drops that call are `*-truncated-drops-complete-call`, and a kept call with the tail returned as content is `sglang-truncated-tail-as-content`, both `engine_bug` under section 2. Each `*-truncated-drops-complete-call` finding sits just before its engine's catch-all, so a more specific root cause (for example `llamacpp-deepseek-v3-preserved-tokens`) wins.
 - No vLLM case is left untriaged. 28 cases remained `untriaged_discrepancy` at release (SGLang 14, llama.cpp 7, Ollama 6, transformers 1). None are from #42 or #43.
 - Since release (#23): the transformers case, `gemma4/sglang-text-around-call`, is now `transformers-gemma4-content-overwritten` (`engine_bug`). 27 cases remain `untriaged_discrepancy` (SGLang 14, llama.cpp 7, Ollama 6).
+- Since release (#24): the 14 `sglang-other` cases are in nine findings. Six are engine findings (four `engine_bug`: `sglang-pythonic-underscore-identifier`, `sglang-kimi-k2-text-after-section`, `sglang-qwen3-coder-bare-function`, `sglang-mistral-think-text-not-separated`; two `engine_bug_known_upstream`: `sglang-llama3-leading-json-deleted`, `sglang-qwen3-coder-text-after-call`). Two are `strict_grammar_variant` (`sglang-glm47-newline-variant`, `sglang-mistral-v3-no-space-variant`). One is the new `harness_config` (`sglang-ministral3-reasoning-parser-not-selected`). No SGLang case is left untriaged, and 13 cases remain `untriaged_discrepancy` (llama.cpp 7, Ollama 6). The 14 fixtures were re-run at this snapshot's commit `aa13524` with SGLang 0.5.20 (`git worktree add <dir> aa13524`, then `bash scripts/engines/sglang.sh` and `uv run canitoolcall run --engine sglang --id <fixture> --observed all --env HF_HUB_OFFLINE=1` there; macOS arm64, 2026-12-21). Their observed parses and check details match this snapshot's. On `main`, the `repro` commands run the current SGLang pin, not 0.5.20.
 
 ## Triage
 
@@ -39,8 +40,17 @@ The nightly workflow runs `uv run canitoolcall run --engine <engine> --out resul
 | `not_applicable_stop_applied` | The fixture contains an interior stop token that a server applying the stop token never passes on. |
 | `intended_engine_behaviour` | The engine's own test asserts this behaviour; the fixture disagrees. |
 | `uncertain_history_render` / `contested_fixture` | The expected parse depends on a history render or on a disputed format. Not counted as a bug. |
+| `harness_config` | The harness replayed the case with a parser configuration that a deployment of that model would not use, for example without the reasoning parser it needs. Not evidence about the engine. |
 | `untriaged_discrepancy` | A failing case that is not yet assigned to a root cause. |
 
 Every finding has a `repro` command that replays one of its fixtures through the harness. Four findings also have `direct_repro` scripts in `repro/`, which call the engine's own API with no canitoolcall code. Run each one with that engine's interpreter, for example `HF_HUB_OFFLINE=1 .venvs/sglang/bin/python results/2026-11-15/repro/sglang_qwen25_one_delta.py`.
 
-Upstream reports filed by this project are listed in the main [README](../../README.md#reported-upstream); since then it has also posted a patch on ollama/ollama#18663 (#37). Findings classified `engine_bug_known_upstream` match an issue someone else already filed, linked in `upstream`. Draft reports for the other findings are in `RELEASE_CHECKLIST.md` §7. Re-check each finding against the engine's latest release before filing it.
+Upstream reports filed by this project are listed in [upstream reports](../../docs/upstream-reports.md), with their current state. Findings classified `engine_bug_known_upstream` match an issue someone else already filed, linked in `upstream`. Draft reports for the other findings are in section 7 of [`v0.4.0:RELEASE_CHECKLIST.md`](https://github.com/redd34/canitoolcall/blob/v0.4.0/RELEASE_CHECKLIST.md). Re-check each finding against the engine's latest release before filing it.
+
+**Corrections, 2026-12-22:**
+
+- `triage.jsonl` does not record this project's own reports. Findings such as `vllm-llama3-json-content-swallowed` have `upstream: null` although they were reported on 2026-09-26. Use the upstream reports page instead.
+- `llamacpp-mistral-bos-rejects-calls` named the wrong cause. Its summary was corrected on 2026-12-23, and the id is unchanged. For Mistral-Small-3.2 the trigger is the EOS token, not BOS, and a live server probably returns correct calls. For Mistral-7B-v0.3 neither token matters.
+- `llamacpp-deepseek-v3-preserved-tokens` describes only the parse error. The tool grammar that llama.cpp generates for these templates also rejects a real call, so a live server may show a different symptom.
+
+The last two come from replays with a modified harness and no model weights. See the llama.cpp findings in [upstream reports](../../docs/upstream-reports.md#llamacpp) and the [known fidelity limits](../../docs/DESIGN.md#known-fidelity-limits).

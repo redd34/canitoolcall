@@ -7,6 +7,7 @@ core install; only :func:`build_server` and :func:`serve` import ``mcp``.
 Tools: ``lookup``, ``list_families``, ``list_engines`` (all read ``matrix.json``,
 chosen once at startup with ``--matrix``, never by the caller) and ``probe``
 (sends requests only to endpoints the OPERATOR allowed at startup; see :class:`ProbePolicy`).
+With ``--lookup-only`` the server never registers ``probe``.
 """
 
 from __future__ import annotations
@@ -16,14 +17,16 @@ import http.client
 import ipaddress
 import os
 import socket
+import threading
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from typing import Any
-from urllib.parse import urljoin, urlsplit
+from typing import Any, Literal
+from urllib.parse import urlsplit
 
-from canitoolcall.lookup import DEFAULT_MATRIX, DEFAULT_SITE, LookupFailure, clean, load_matrix
+from canitoolcall.lookup import DEFAULT_MATRIX, LookupFailure, clean, load_matrix, page_base
 from canitoolcall.lookup import lookup as lookup_matrix
+from canitoolcall.probe_redaction import redact_report
 
 MAX_TIMEOUT_S = 120.0
 MAX_CONCURRENCY = 8
@@ -40,15 +43,11 @@ MAX_PARALLEL_PROBES = 2
 MCP_MISSING_HINT = "the MCP server needs the optional extra: pip install 'canitoolcall[mcp]'"
 
 
-def _site_base(source: str) -> str:
-    return urljoin(source, ".") if source.startswith(("http://", "https://")) else DEFAULT_SITE
-
-
 def _scrub_source(message: str, source: str) -> str:
     """``message`` with the operator's matrix source shown without userinfo, query or fragment."""
     from canitoolcall.probe import safe_url
 
-    if not source.startswith(("http://", "https://")):
+    if not source.lower().startswith(("http://", "https://")):
         return message
     p = urlsplit(source)
     try:
@@ -73,7 +72,7 @@ def _load(source: str) -> dict[str, Any]:
 def tool_lookup(source: str, name: str, engine: str | None = None) -> dict[str, Any]:
     """Same answer as ``canitoolcall lookup NAME --engine E --json``; raises ``ValueError`` on a bad question."""
     try:
-        return lookup_matrix(load_matrix(source), name, engine or None, _site_base(source))
+        return lookup_matrix(load_matrix(source), name, engine or None, page_base(source))
     except LookupFailure as e:
         raise ValueError(_scrub_source(str(e), source)) from None
 
@@ -264,62 +263,6 @@ def _hostport(base_url: str) -> tuple[str, int]:
     return p.hostname or "", p.port if p.port is not None else (443 if p.scheme == "https" else 80)
 
 
-def _key_forms(key: str) -> list[str]:
-    from canitoolcall.probe import key_forms
-
-    return key_forms(key)
-
-
-_KEY_TAIL_MIN = 4
-"""Shortest trailing key fragment that is dropped (characters of the key itself, after any scheme word)."""
-
-
-def _scheme_lead(form: str) -> int:
-    """Length of a leading ``Bearer``/``Basic`` word and its separator (space, ``+`` or ``%20``), else 0."""
-    for word in ("Bearer", "Basic"):
-        if form.startswith(word):
-            for sep in (" ", "+", "%20"):
-                if form.startswith(word + sep):
-                    return len(word) + len(sep)
-    return 0
-
-
-def _drop_key_tail(text: str, forms: list[str]) -> str:
-    """Remove a trailing run that is the start of a key form: what is left when a cut lands inside the key.
-
-    For ``Bearer <key>`` and ``Basic <key>`` forms (and their encoded spellings) the fragment must reach at least
-    4 characters into the key, so text that merely ends in "Bearer" is left alone.
-    """
-    changed = True
-    while changed:
-        changed = False
-        for form in forms:
-            lead = _scheme_lead(form)
-            for k in range(min(len(form) - 1, len(text)), lead + _KEY_TAIL_MIN - 1, -1):
-                if text.endswith(form[:k]):
-                    text, changed = text[:-k] + "***", True
-                    break
-            if changed:
-                break
-    return text
-
-
-def _redact_tree(value: Any, forms: list[str]) -> Any:
-    """Every string (and dict key) in ``value``, recursively, with each form of the key replaced.
-
-    A trailing fragment of a key form (left by an earlier truncation) is replaced too.
-    """
-    if isinstance(value, str):
-        for form in forms:
-            value = value.replace(form, "***")
-        return _drop_key_tail(value, forms)
-    if isinstance(value, dict):
-        return {_redact_tree(k, forms): _redact_tree(v, forms) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_redact_tree(v, forms) for v in value]
-    return value
-
-
 def _trim_errors(result: dict[str, Any]) -> None:
     """Cap the detail of errored requests (HTTP status line, body snippet, redirect target)."""
     for o in result.get("outcomes", ()):
@@ -335,10 +278,16 @@ def tool_probe(
     stream: bool = True,
     timeout_s: float = 60.0,
     concurrency: int = 4,
+    api: str = "chat",
     *,
     policy: ProbePolicy | None = None,
+    cancelled: threading.Event | None = None,
 ) -> dict[str, Any]:
-    """Run ``canitoolcall probe`` against ``base_url`` if the operator's ``policy`` allows it; never returns the key.
+    """Run ``canitoolcall probe --api API`` against ``base_url`` if the operator's ``policy`` allows it; never
+    returns the key.
+
+    The policy is checked against ``base_url`` itself, so ``api`` (which only changes the path appended to it)
+    cannot widen or narrow what is reachable. Once ``cancelled`` is set no new request starts.
 
     The key (raw, ``Bearer`` form, base64 and percent-encoded) is removed from every string of the returned
     report, and keys shorter than 8 characters are never sent. Responses are capped at 8 MB and
@@ -346,6 +295,7 @@ def tool_probe(
     200 bytes.
     """
     from canitoolcall.probe import (
+        API_MODES,
         ProbeRequestError,
         ResponseLimits,
         check_base_url,
@@ -362,6 +312,8 @@ def tool_probe(
         raise ValueError(f"timeout_s must be in (0, {MAX_TIMEOUT_S:g}]")
     if not 1 <= concurrency <= MAX_CONCURRENCY:
         raise ValueError(f"concurrency must be in [1, {MAX_CONCURRENCY}]")
+    if api not in API_MODES:
+        raise ValueError(f"api must be one of {', '.join(API_MODES)}")
     if not policy.target_allowed(base_url):
         raise ValueError(DENIED)
     api_key: str | None = None
@@ -389,12 +341,14 @@ def tool_probe(
             stream_modes=(False, True) if stream else (False,),
             timeout_s=timeout_s,
             concurrency=concurrency,
+            apis=API_MODES[api],
             opener=guarded_opener(connect),
             limits=ResponseLimits(
                 max_bytes=MAX_RESPONSE_BYTES,
                 deadline_s=2 * timeout_s,
                 error_bytes=MAX_ERROR_DETAIL,
                 ends_at=time.monotonic() + MAX_PROBE_S,
+                cancelled=cancelled,
             ),
         )
     except (ProbeRequestError, ValueError, http.client.HTTPException):
@@ -402,15 +356,15 @@ def tool_probe(
     result = report.to_dict()
     result["ok"] = not any(o.status in ("fail", "error") for o in report.outcomes)
     # Trim first, then redact: every cut (here and the probe's own 300-character error snippets) happens before
-    # redaction, and _redact_tree also drops a trailing fragment of the key that a cut left behind.
+    # redaction, and redact_report also drops a trailing fragment of the key that a cut left behind.
     _trim_errors(result)
     if api_key:
         # The whole report, not just error strings: a bound endpoint may echo the Authorization header anywhere.
-        result = _redact_tree(result, _key_forms(api_key))
+        result = redact_report(result, api_key)
     return result
 
 
-def build_server(matrix: str | None = None, policy: ProbePolicy | None = None) -> Any:
+def build_server(matrix: str | None = None, policy: ProbePolicy | None = None, *, lookup_only: bool = False) -> Any:
     """Build the ``MCPServer``; raises ``ImportError`` (with a hint) if the extra is missing."""
     try:
         from mcp.server.mcpserver import MCPServer
@@ -422,16 +376,13 @@ def build_server(matrix: str | None = None, policy: ProbePolicy | None = None) -
     from canitoolcall import __version__
 
     source = matrix or DEFAULT_MATRIX
-    probe_policy = policy or ProbePolicy()
-    server = MCPServer(
-        "canitoolcall",
-        version=__version__,
-        instructions=(
-            "CanIToolCall: does a model family's tool-call/reasoning output parse on an inference engine "
-            "(vLLM, SGLang, llama.cpp, Ollama, transformers)? Use lookup for the published matrix and probe "
-            "to test a live OpenAI-compatible server."
-        ),
+    instructions = (
+        "CanIToolCall: does a model family's tool-call/reasoning output parse on an inference engine? "
+        "Use lookup for the configured matrix, list_families for model names and list_engines for versions."
     )
+    if not lookup_only:
+        instructions += " Use probe to test a live OpenAI-compatible server."
+    server = MCPServer("canitoolcall", version=__version__, instructions=instructions)
 
     async def run(fn: Callable[..., dict[str, Any]], *args: Any, **kwargs: Any) -> dict[str, Any]:
         # Our own ValueErrors carry user-safe messages; anything else stays server-side (the SDK hides it).
@@ -440,14 +391,27 @@ def build_server(matrix: str | None = None, policy: ProbePolicy | None = None) -
         except ValueError as e:
             raise ToolError(str(e)) from None
 
-    probe_slots = asyncio.Semaphore(MAX_PARALLEL_PROBES)
     read_only = ToolAnnotations(read_only_hint=True, open_world_hint=True)
 
     @server.tool(annotations=read_only)
     async def lookup(name: str, engine: str | None = None) -> dict[str, Any]:
         """Does a model family parse on an engine? `name` is a family slug, family name or model name
-        (e.g. "qwen3-hermes" or "Qwen/Qwen3.5-9B"); `engine` optionally limits to one engine.
-        Reads the matrix.json the server was started with (the published one by default)."""
+        (e.g. "qwen3-hermes" or "Qwen/Qwen3.5-9B"); `engine` optionally limits to one engine and accepts
+        aliases such as "llama.cpp", "mlx-lm" or "hf" (engine_alias then says which engine was used).
+        Results are keyed by Hugging Face repo ID: `model` is the exact repo a name resolved to. An
+        ambiguous name, an Ollama tag ("qwen3:8b") or a quantized build ("...-GGUF", "Q4_K_M") is an
+        error that may list candidate repo IDs; they are candidates, not an answer.
+        Check scope before quoting a verdict. Family rows cover the entire format. For a model row,
+        evidence.basis distinguishes direct, shared, mixed or unscored cases. Null evidence means unknown.
+        page_scope describes the linked page, which can be broader on older matrices.
+        disputed lists parser verdicts left out of status, counts and pass_rate because they may not
+        describe a real server, each with a reason and link. Report it with the counts. When its
+        headline_withheld is true there is no verdict: status then reads "unsupported", which here
+        does not mean the parser is missing.
+        unsupported_reasons says why cases were not replayed: a code (missing_parser, unmapped_route,
+        unavailable_assets, unsupported_assumption or unknown) with the adapter's recorded reason.
+        report_url opens a GitHub issue draft prefilled with the row's public facts; only the user may
+        review and submit it."""
         return await run(tool_lookup, source, name, engine)
 
     @server.tool(annotations=read_only)
@@ -460,6 +424,12 @@ def build_server(matrix: str | None = None, policy: ProbePolicy | None = None) -
         """List the engines in the matrix with the versions that were tested."""
         return await run(tool_list_engines, source)
 
+    if lookup_only:
+        return server
+
+    probe_policy = policy or ProbePolicy()
+    probe_slots = asyncio.Semaphore(MAX_PARALLEL_PROBES)
+
     @server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=True))
     async def probe(
         base_url: str,
@@ -468,19 +438,25 @@ def build_server(matrix: str | None = None, policy: ProbePolicy | None = None) -
         stream: bool = True,
         timeout_s: float = 60.0,
         concurrency: int = 4,
+        api: Literal["chat", "responses", "both"] = "chat",
     ) -> dict[str, Any]:
-        """Run the canitoolcall live probe. THIS SENDS REQUESTS to `base_url`: the 9 built-in scripted
-        chat/completions calls with tool definitions (twice each when `stream` is true) to the
-        OpenAI-compatible server at `base_url` (e.g. http://localhost:8000/v1) using `model`.
-        Only call it for an endpoint the user named. The server's operator decides which targets are
-        reachable (loopback by default); anything else is refused. `api_key_env` is the NAME of an
-        environment variable the operator bound to exactly this `base_url`; it is sent only as the
-        Authorization header to it, never logged or returned. Omit it for no key. Returns
-        per-scenario outcomes."""
+        """Run the canitoolcall live probe. THIS SENDS REQUESTS to `base_url`: the 10 built-in scripted
+        scenarios with tool definitions, 11 requests per API because call-id-roundtrip sends inert scripted
+        tool results back in a second request, to the OpenAI-compatible server at `base_url`
+        (e.g. http://localhost:8000/v1) using `model`. `api` picks the endpoint: "chat" (default) POSTs to
+        `base_url`/chat/completions, "responses" to `base_url`/responses (OpenAI Responses API), "both" to
+        each. At most 11 requests for one API, 22 for "both"; twice that when `stream` is true (up to 44),
+        and the whole call stops after 5 minutes. Only call it for an endpoint the user named. The server's
+        operator decides which targets are reachable (loopback by default); anything else is refused.
+        `api_key_env` is the NAME of an environment variable the operator bound to exactly this `base_url`;
+        it is sent only as the Authorization header to it, never logged or returned. Omit it for no key.
+        Returns per-scenario outcomes, each with its `api`."""
         if probe_slots.locked():
             raise ToolError(f"{MAX_PARALLEL_PROBES} probes are already running; try again when one finishes")
-        async with probe_slots:
-            return await run(
+        await probe_slots.acquire()
+        cancelled = threading.Event()
+        work = asyncio.ensure_future(
+            run(
                 tool_probe,
                 base_url,
                 model,
@@ -488,12 +464,29 @@ def build_server(matrix: str | None = None, policy: ProbePolicy | None = None) -
                 stream,
                 timeout_s,
                 concurrency,
+                api,
                 policy=probe_policy,
+                cancelled=cancelled,
             )
+        )
+
+        def finished(task: asyncio.Future[dict[str, Any]]) -> None:
+            probe_slots.release()
+            if not task.cancelled():
+                task.exception()  # retrieved, so a call nobody awaits any more logs no warning
+
+        # A cancelled call starts no new request, and keeps its slot until its running requests have ended
+        # (each within its deadline), so cancelling and calling again cannot exceed MAX_PARALLEL_PROBES.
+        work.add_done_callback(finished)
+        try:
+            return await asyncio.shield(work)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
 
     return server
 
 
-def serve(matrix: str | None = None, policy: ProbePolicy | None = None) -> None:
+def serve(matrix: str | None = None, policy: ProbePolicy | None = None, *, lookup_only: bool = False) -> None:
     """Run the server on stdio until the client disconnects."""
-    build_server(matrix, policy).run("stdio")
+    build_server(matrix, policy, lookup_only=lookup_only).run("stdio")

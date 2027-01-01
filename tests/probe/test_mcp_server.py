@@ -1,4 +1,4 @@
-"""In-process MCP client <-> `canitoolcall mcp` server tests.
+"""Stdio and in-process MCP client <-> `canitoolcall mcp` server tests.
 
 The matrix is a tiny hand-written file in a tmp dir (mock data, not results) and the probe talks to the mock
 OpenAI-compatible server from ``conftest.py``. No real network and no real key.
@@ -7,6 +7,7 @@ OpenAI-compatible server from ``conftest.py``. No real network and no real key.
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -16,13 +17,16 @@ import pytest
 
 pytest.importorskip("mcp")
 
-from mcp import Client
+from mcp import Client, StdioServerParameters
 
 from canitoolcall.cli import EXIT_ERROR, main
 from canitoolcall.mcp_server import DENIED, MAX_ERROR_DETAIL, ProbePolicy, build_server
-from canitoolcall.probe import BUILTIN_SCENARIOS
+from canitoolcall.probe import API_MODES, BUILTIN_SCENARIOS
 
 from .conftest import MockOpenAI
+
+APIS = tuple(API_MODES)
+"""Every ``api`` value of the probe tool; the hardening tests below run once per value."""
 
 MATRIX = {
     "schema_version": "1.0",
@@ -95,19 +99,58 @@ def test_lists_the_four_tools(matrix_path: Path) -> None:
             desc = probe_tool.description or ""
             assert "SENDS REQUESTS" in desc
             assert f"the {len(BUILTIN_SCENARIOS)} built-in" in desc and "about 10" not in desc
+            assert "11 requests" in desc and "22" in desc and "44" in desc
+            api = probe_tool.input_schema["properties"]["api"]
+            assert api["enum"] == list(API_MODES) and api["default"] == "chat"
 
     anyio.run(go)
     assert sorted(names) == ["list_engines", "list_families", "lookup", "probe"]
 
 
-def test_lookup_matches_the_cli_answer(matrix_path: Path) -> None:
-    from canitoolcall.lookup import lookup as lookup_matrix
+def test_lookup_only_stdio(matrix_path: Path, mock_openai: MockOpenAI) -> None:
+    server = StdioServerParameters(
+        command=sys.executable,
+        args=["-m", "canitoolcall", "mcp", "--lookup-only", "--matrix", str(matrix_path)],
+    )
 
+    async def go() -> None:
+        async with Client(server, read_timeout_seconds=15) as client:
+            assert "probe" not in (client.instructions or "")
+            tools = (await client.list_tools()).tools
+            assert sorted(t.name for t in tools) == ["list_engines", "list_families", "lookup"]
+            assert all(t.annotations and t.annotations.read_only_hint for t in tools)
+            # Even a caller that cached the default tool list cannot invoke probe by name.
+            denied = await client.call_tool("probe", {"base_url": mock_openai.base_url, "model": "mock-model"})
+            assert denied.is_error
+            assert "Unknown tool: probe" in " ".join(getattr(c, "text", "") for c in denied.content)
+            families = await client.call_tool("list_families", {})
+            engines = await client.call_tool("list_engines", {})
+            row = await client.call_tool("lookup", {"name": "alpha", "engine": "vllm"})
+            assert families.structured_content["families"][0]["slug"] == "alpha"
+            assert engines.structured_content["engines"][0]["name"] == "sglang"
+            assert row.structured_content["cells"][0]["status"] == "pass"
+
+    anyio.run(go)
+    assert not mock_openai.requests
+
+
+@pytest.mark.parametrize(
+    "policy", [["--allow-base-url", "http://localhost"], ["--allow-api-key-env", "KEY=http://localhost"]]
+)
+def test_lookup_only_rejects_probe_configuration(policy: list[str], capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["mcp", "--lookup-only", *policy]) == EXIT_ERROR
+    assert "--lookup-only cannot be combined" in capsys.readouterr().err
+
+
+def test_lookup_matches_the_cli_answer(matrix_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     err, data, _ = call("lookup", {"name": "acme/alpha-7b", "engine": "VLLM"}, matrix=matrix_path)
     assert not err
     assert data["family"] == "alpha" and data["matched_by"] == "model name"
     assert [c["engine"] for c in data["cells"]] == ["vllm"]
-    assert data == lookup_matrix(MATRIX, "acme/alpha-7b", "VLLM")
+    assert main(["lookup", "acme/alpha-7b", "--engine", "VLLM", "--matrix", str(matrix_path), "--json"]) == 0
+    # The two lookups can fall on either side of a second.
+    result = json.loads(capsys.readouterr().out)
+    assert data | {"freshness_checked_at": result["freshness_checked_at"]} == result
 
     err, data, _ = call("lookup", {"name": "alpha"}, matrix=matrix_path)
     assert not err and [c["status"] for c in data["cells"]] == ["fail", "pass"]  # sglang, vllm
@@ -132,6 +175,24 @@ def test_lookup_errors_are_tool_errors(matrix_path: Path) -> None:
     assert err and "unknown family or model" in text
     err, _, text = call("lookup", {"name": "beta"}, matrix=matrix_path)
     assert err and "no cell" in text
+
+
+def test_lookup_resolves_aliases_and_refuses_tags(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    matrix = json.loads(json.dumps(MATRIX).replace('"sglang"', '"mlx_lm"').replace("/sglang/", "/mlx_lm/"))
+    p = tmp_path / "matrix.json"
+    p.write_text(json.dumps(matrix), encoding="utf-8")
+
+    err, data, _ = call("lookup", {"name": "alpha-7b", "engine": "mlx-lm"}, matrix=p)
+    assert not err and data["model"] == "acme/Alpha-7B"
+    assert data["engine_alias"] == {"query": "mlx-lm", "engine": "mlx_lm"}
+    assert main(["lookup", "alpha-7b", "--engine", "mlx-lm", "--matrix", str(p), "--json"]) == 0
+    # The two lookups can fall on either side of a second.
+    result = json.loads(capsys.readouterr().out)
+    assert data | {"freshness_checked_at": result["freshness_checked_at"]} == result
+
+    for name in ("alpha:7b", "someone/Alpha-7B-GGUF"):
+        err, _, text = call("lookup", {"name": name}, matrix=p)
+        assert err and "keyed by Hugging Face repo ID" in text and "not an answer: acme/Alpha-7B" in text
 
 
 def test_bad_matrix_is_a_tool_error(tmp_path: Path) -> None:
@@ -172,14 +233,22 @@ def _bind(mock: MockOpenAI, var: str = "MCP_TEST_KEY") -> ProbePolicy:
     return ProbePolicy.parse(allow_api_key_envs=[f"{var}={mock.base_url}"])
 
 
+def apis_sent(mock: MockOpenAI) -> set[str]:
+    """The APIs the mock received requests for (a Responses body has ``input``, a chat body ``messages``)."""
+    return {"responses" if "input" in body else "chat" for _, body in mock.requests}
+
+
+@pytest.mark.parametrize("api", APIS)
 def test_probe_sends_a_bound_key_but_never_returns_it(
-    matrix_path: Path, mock_openai: MockOpenAI, monkeypatch: pytest.MonkeyPatch
+    matrix_path: Path, mock_openai: MockOpenAI, monkeypatch: pytest.MonkeyPatch, api: str
 ) -> None:
     monkeypatch.setenv("MCP_TEST_KEY", SECRET)
-    args = {"base_url": mock_openai.base_url, "model": "m", "api_key_env": "MCP_TEST_KEY", "stream": False}
+    args = {"base_url": mock_openai.base_url, "model": "m", "api_key_env": "MCP_TEST_KEY", "stream": False, "api": api}
     err, data, text = call("probe", args, matrix=matrix_path, policy=_bind(mock_openai))
     assert not err
-    assert any(h.get("Authorization") == f"Bearer {SECRET}" for h, _ in mock_openai.requests)
+    # The key is bound to the base URL, so it reaches /chat/completions and /responses below it alike.
+    assert all(h.get("Authorization") == f"Bearer {SECRET}" for h, _ in mock_openai.requests)
+    assert apis_sent(mock_openai) == set(API_MODES[api])
     assert SECRET not in json.dumps(data) and SECRET not in text
 
 
@@ -197,22 +266,24 @@ def test_probe_sends_no_key_by_default(
     assert not err and mock_openai.requests and all("Authorization" not in h for h, _ in mock_openai.requests)
 
 
+@pytest.mark.parametrize("api", APIS)
 def test_probe_refuses_unbound_env_vars(
-    matrix_path: Path, mock_openai: MockOpenAI, monkeypatch: pytest.MonkeyPatch
+    matrix_path: Path, mock_openai: MockOpenAI, monkeypatch: pytest.MonkeyPatch, api: str
 ) -> None:
     monkeypatch.setenv("SOME_OTHER_SECRET", "hunter2")
-    args = {"base_url": mock_openai.base_url, "model": "m", "api_key_env": "SOME_OTHER_SECRET"}
+    args = {"base_url": mock_openai.base_url, "model": "m", "api_key_env": "SOME_OTHER_SECRET", "api": api}
     err, _, text = call("probe", args, matrix=matrix_path, policy=_bind(mock_openai))
     assert err and DENIED in text and "hunter2" not in text
     assert not mock_openai.requests
 
 
+@pytest.mark.parametrize("api", APIS)
 def test_probe_refuses_a_key_bound_to_another_url(
-    matrix_path: Path, mock_openai: MockOpenAI, monkeypatch: pytest.MonkeyPatch
+    matrix_path: Path, mock_openai: MockOpenAI, monkeypatch: pytest.MonkeyPatch, api: str
 ) -> None:
     monkeypatch.setenv("MCP_TEST_KEY", SECRET)
     policy = ProbePolicy.parse(allow_api_key_envs=["MCP_TEST_KEY=https://api.example.com/v1"])
-    args = {"base_url": mock_openai.base_url, "model": "m", "api_key_env": "MCP_TEST_KEY"}
+    args = {"base_url": mock_openai.base_url, "model": "m", "api_key_env": "MCP_TEST_KEY", "api": api}
     err, _, text = call("probe", args, matrix=matrix_path, policy=policy)
     assert err and DENIED in text and SECRET not in text
     assert not mock_openai.requests
@@ -223,12 +294,13 @@ def test_probe_refuses_a_key_bound_to_another_url(
     assert policy.key_for("MCP_TEST_KEY", "https://API.example.com/v1/")
 
 
+@pytest.mark.parametrize("api", APIS)
 @pytest.mark.parametrize(
     "base_url",
     ["http://example.invalid/v1", "https://10.0.0.5/v1", "http://169.254.169.254/latest", "http://[fd00:ec2::254]/v1"],
 )
 def test_probe_refuses_non_loopback_targets_without_resolving(
-    matrix_path: Path, monkeypatch: pytest.MonkeyPatch, base_url: str
+    matrix_path: Path, monkeypatch: pytest.MonkeyPatch, base_url: str, api: str
 ) -> None:
     import socket
 
@@ -237,7 +309,7 @@ def test_probe_refuses_non_loopback_targets_without_resolving(
 
     monkeypatch.setattr(socket, "getaddrinfo", boom)
     monkeypatch.setattr(socket, "create_connection", boom)
-    err, _, text = call("probe", {"base_url": base_url, "model": "m"}, matrix=matrix_path)
+    err, _, text = call("probe", {"base_url": base_url, "model": "m", "api": api}, matrix=matrix_path)
     assert err and DENIED in text
 
 
@@ -305,20 +377,22 @@ def fake_dns(monkeypatch: pytest.MonkeyPatch, mock_openai: MockOpenAI) -> Callab
         "::",
     ],
 )
+@pytest.mark.parametrize("api", APIS)
 def test_probe_refuses_hostnames_that_resolve_to_internal_addresses(
-    matrix_path: Path, mock_openai: MockOpenAI, fake_dns: Callable[[str], list[str]], ip: str
+    matrix_path: Path, mock_openai: MockOpenAI, fake_dns: Callable[[str], list[str]], ip: str, api: str
 ) -> None:
     connected = fake_dns(ip)
     policy = ProbePolicy.parse(allow_base_urls=["http://models.example:8000/v1"])
-    args = {"base_url": "http://models.example:8000/v1", "model": "m"}
+    args = {"base_url": "http://models.example:8000/v1", "model": "m", "api": api}
     err, _, text = call("probe", args, matrix=matrix_path, policy=policy)
     assert err and DENIED in text
     assert ip not in text
     assert not connected and not mock_openai.requests
 
 
+@pytest.mark.parametrize("api", APIS)
 def test_probe_allows_an_allowlisted_hostname_with_a_public_address(
-    matrix_path: Path, mock_openai: MockOpenAI, fake_dns: Callable[[str], list[str]]
+    matrix_path: Path, mock_openai: MockOpenAI, fake_dns: Callable[[str], list[str]], api: str
 ) -> None:
     connected = fake_dns(PUBLIC_IP)
     policy = ProbePolicy.parse(allow_base_urls=["http://models.example:8000/v1"])
@@ -332,10 +406,26 @@ def test_probe_allows_an_allowlisted_hostname_with_a_public_address(
         ("https://models.example:8000/v1", False),
     ]:
         assert policy.target_allowed(url) is ok, url
-    args = {"base_url": "http://models.example:8000/v1", "model": "m", "stream": False}
+    args = {"base_url": "http://models.example:8000/v1", "model": "m", "stream": False, "api": api}
     err, data, text = call("probe", args, matrix=matrix_path, policy=policy)
     assert not err and data["ok"] is True, text
     assert set(connected) == {PUBLIC_IP}  # connected to the vetted address, not the name
+    # The allowlist covers the base URL; /chat/completions and /responses under it are both reachable.
+    assert apis_sent(mock_openai) == set(API_MODES[api])
+
+
+@pytest.mark.parametrize("api", APIS)
+def test_the_policy_judges_the_base_url_not_the_endpoint_path(
+    matrix_path: Path, mock_openai: MockOpenAI, fake_dns: Callable[[str], list[str]], api: str
+) -> None:
+    connected = fake_dns(PUBLIC_IP)
+    # Allowing an endpoint's own path does not allow the base URL above it, whichever API would be appended.
+    for endpoint in ("/v1/chat/completions", "/v1/responses"):
+        policy = ProbePolicy.parse(allow_base_urls=["http://models.example:8000" + endpoint])
+        args = {"base_url": "http://models.example:8000/v1", "model": "m", "api": api}
+        err, _, text = call("probe", args, matrix=matrix_path, policy=policy)
+        assert err and DENIED in text
+    assert not connected and not mock_openai.requests
 
 
 def test_probe_trusts_an_allowlisted_ip_literal(
@@ -418,6 +508,8 @@ def test_cli_rejects_a_malformed_policy_flag(capsys: pytest.CaptureFixture[str])
         {"base_url": "http://127.0.0.1:1/v1", "model": " "},
         {"base_url": "http://127.0.0.1:1/v1", "model": "m", "timeout_s": 10_000},
         {"base_url": "http://127.0.0.1:1/v1", "model": "m", "concurrency": 100},
+        {"base_url": "http://127.0.0.1:1/v1", "model": "m", "api": "completions"},
+        {"base_url": "http://127.0.0.1:1/v1", "model": "m", "api": "Chat"},
     ],
 )
 def test_probe_validates_arguments(matrix_path: Path, args: dict[str, Any]) -> None:
@@ -477,7 +569,12 @@ class RawServer:
                 except (BrokenPipeError, ConnectionResetError):
                     self.close_connection = True
 
-        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        class Server(ThreadingHTTPServer):
+            # The default backlog of 5 overflows when 8 probe requests connect at once; on Linux a connection can
+            # then stall until its socket timeout, which these tests would misread as a missed overall deadline.
+            request_queue_size = 64
+
+        self.srv = Server(("127.0.0.1", 0), H)
         self.srv.daemon_threads = True
         self.base_url = f"http://127.0.0.1:{self.srv.server_address[1]}/v1"
         threading.Thread(target=self.srv.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
@@ -513,8 +610,19 @@ def raw_server() -> Any:
         m.close()
 
 
+def reply_text(h: Any, content: str) -> None:
+    """A 200 answer with ``content`` as its text, shaped for the API the request was sent to."""
+    if not h.path.endswith("/responses"):
+        send_json(h, 200, completion(content))
+        return
+    part = {"type": "output_text", "text": content, "annotations": []}
+    item = {"type": "message", "id": "msg_0", "role": "assistant", "status": "completed", "content": [part]}
+    send_json(h, 200, {"id": "resp_raw", "object": "response", "status": "completed", "error": None, "output": [item]})
+
+
+@pytest.mark.parametrize("api", APIS)
 def test_key_echoed_in_response_content_is_redacted_everywhere(
-    matrix_path: Path, raw_server: Any, monkeypatch: pytest.MonkeyPatch
+    matrix_path: Path, raw_server: Any, monkeypatch: pytest.MonkeyPatch, api: str
 ) -> None:
     import base64
     from urllib.parse import quote
@@ -527,18 +635,21 @@ def test_key_echoed_in_response_content_is_redacted_everywhere(
         base64.b64encode(f"Bearer {key}".encode()).decode(),
         quote(key, safe=""),
         quote(f"Bearer {key}", safe=""),
+        quote(key, safe="").replace("%2B", "%2b").replace("%2F", "%2f").replace("%3D", "%3d"),
+        base64.b64encode(f"user:{key}".encode()).decode(),
     ]
 
     def respond(h: Any, headers: dict[str, str]) -> None:
         assert headers["Authorization"] == f"Bearer {key}"
-        send_json(h, 200, completion(" | ".join(forms) + " " + headers["Authorization"]))
+        reply_text(h, " | ".join(forms) + " " + headers["Authorization"])
 
     srv = raw_server(respond)
     monkeypatch.setenv("MCP_TEST_KEY", key)
     policy = ProbePolicy.parse(allow_api_key_envs=[f"MCP_TEST_KEY={srv.base_url}"])
-    args = {"base_url": srv.base_url, "model": "m", "api_key_env": "MCP_TEST_KEY", "stream": False}
+    args = {"base_url": srv.base_url, "model": "m", "api_key_env": "MCP_TEST_KEY", "stream": False, "api": api}
     err, data, text = call("probe", args, matrix=matrix_path, policy=policy)
     assert not err and data["outcomes"]
+    assert {o["api"] for o in data["outcomes"]} == set(API_MODES[api])
     blob = json.dumps(data) + text
     for f in forms:
         assert f not in blob
@@ -546,9 +657,12 @@ def test_key_echoed_in_response_content_is_redacted_everywhere(
     assert "***" in blob  # the echo really reached the report and was redacted
 
 
-def test_short_keys_are_never_sent(matrix_path: Path, mock_openai: MockOpenAI, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("api", APIS)
+def test_short_keys_are_never_sent(
+    matrix_path: Path, mock_openai: MockOpenAI, monkeypatch: pytest.MonkeyPatch, api: str
+) -> None:
     monkeypatch.setenv("MCP_TEST_KEY", "short7!")
-    args = {"base_url": mock_openai.base_url, "model": "m", "api_key_env": "MCP_TEST_KEY", "stream": False}
+    args = {"base_url": mock_openai.base_url, "model": "m", "api_key_env": "MCP_TEST_KEY", "stream": False, "api": api}
     err, _, text = call("probe", args, matrix=matrix_path, policy=_bind(mock_openai))
     assert err and DENIED in text and "short7!" not in text
     assert not mock_openai.requests
@@ -679,21 +793,28 @@ def test_invalid_url_from_the_worker_becomes_a_generic_error(
         )
 
 
-def test_oversized_responses_are_cut_off(matrix_path: Path, raw_server: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("api", APIS)
+def test_oversized_responses_are_cut_off(
+    matrix_path: Path, raw_server: Any, monkeypatch: pytest.MonkeyPatch, api: str
+) -> None:
     import canitoolcall.mcp_server as mod
 
     monkeypatch.setattr(mod, "MAX_RESPONSE_BYTES", 20_000)
 
     def respond(h: Any, headers: dict[str, str]) -> None:
-        send_json(h, 200, completion("x" * 200_000))
+        reply_text(h, "x" * 200_000)
 
     srv = raw_server(respond)
-    err, data, _ = call("probe", {"base_url": srv.base_url, "model": "m", "stream": False}, matrix=matrix_path)
+    args = {"base_url": srv.base_url, "model": "m", "stream": False, "api": api}
+    err, data, _ = call("probe", args, matrix=matrix_path)
     assert not err and data["ok"] is False
     assert all(o["status"] == "error" and "larger than 20000 bytes" in o["detail"] for o in data["outcomes"])
 
 
-def test_oversized_sse_streams_are_cut_off(matrix_path: Path, raw_server: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("api", APIS)
+def test_oversized_sse_streams_are_cut_off(
+    matrix_path: Path, raw_server: Any, monkeypatch: pytest.MonkeyPatch, api: str
+) -> None:
     import canitoolcall.mcp_server as mod
 
     monkeypatch.setattr(mod, "MAX_RESPONSE_BYTES", 20_000)
@@ -703,19 +824,25 @@ def test_oversized_sse_streams_are_cut_off(matrix_path: Path, raw_server: Any, m
         h.send_header("Content-Type", "text/event-stream")
         h.send_header("Connection", "close")
         h.end_headers()
-        chunk = {"choices": [{"index": 0, "delta": {"content": "y" * 1000}}]}
+        if h.path.endswith("/responses"):
+            delta = {"type": "response.output_text.delta", "output_index": 0, "content_index": 0, "delta": "y" * 1000}
+            event = f"event: {delta['type']}\ndata: {json.dumps(delta)}\n\n"
+        else:
+            event = f"data: {json.dumps({'choices': [{'index': 0, 'delta': {'content': 'y' * 1000}}]})}\n\n"
         for _ in range(200):
-            h.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
+            h.wfile.write(event.encode())
         h.close_connection = True
 
     srv = raw_server(respond)
-    err, data, _ = call("probe", {"base_url": srv.base_url, "model": "m", "stream": True}, matrix=matrix_path)
+    args = {"base_url": srv.base_url, "model": "m", "stream": True, "api": api}
+    err, data, _ = call("probe", args, matrix=matrix_path)
     assert not err
     streamed = [o for o in data["outcomes"] if o["stream"] and o["status"] == "error"]
     assert streamed and all("larger than" in o["detail"] for o in streamed)
 
 
-def test_a_dripping_stream_hits_the_overall_deadline(matrix_path: Path, raw_server: Any) -> None:
+@pytest.mark.parametrize("api", APIS)
+def test_a_dripping_stream_hits_the_overall_deadline(matrix_path: Path, raw_server: Any, api: str) -> None:
     import time
 
     def respond(h: Any, headers: dict[str, str]) -> None:
@@ -732,7 +859,7 @@ def test_a_dripping_stream_hits_the_overall_deadline(matrix_path: Path, raw_serv
 
     srv = raw_server(respond)
     t0 = time.monotonic()
-    args = {"base_url": srv.base_url, "model": "m", "stream": False, "timeout_s": 0.4, "concurrency": 8}
+    args = {"base_url": srv.base_url, "model": "m", "stream": False, "timeout_s": 0.4, "concurrency": 8, "api": api}
     err, data, _ = call("probe", args, matrix=matrix_path)
     assert not err
     assert time.monotonic() - t0 < 15
@@ -742,8 +869,9 @@ def test_a_dripping_stream_hits_the_overall_deadline(matrix_path: Path, raw_serv
     )
 
 
+@pytest.mark.parametrize("api", APIS)
 def test_http_error_detail_is_trimmed_and_redacted(
-    matrix_path: Path, raw_server: Any, monkeypatch: pytest.MonkeyPatch
+    matrix_path: Path, raw_server: Any, monkeypatch: pytest.MonkeyPatch, api: str
 ) -> None:
     def respond(h: Any, headers: dict[str, str]) -> None:
         body = (headers["Authorization"] + " " + "z" * 5000).encode()
@@ -752,9 +880,10 @@ def test_http_error_detail_is_trimmed_and_redacted(
     srv = raw_server(respond)
     monkeypatch.setenv("MCP_TEST_KEY", SECRET)
     policy = ProbePolicy.parse(allow_api_key_envs=[f"MCP_TEST_KEY={srv.base_url}"])
-    args = {"base_url": srv.base_url, "model": "m", "api_key_env": "MCP_TEST_KEY", "stream": False}
+    args = {"base_url": srv.base_url, "model": "m", "api_key_env": "MCP_TEST_KEY", "stream": False, "api": api}
     err, data, text = call("probe", args, matrix=matrix_path, policy=policy)
     assert not err
+    assert {o["api"] for o in data["outcomes"]} == set(API_MODES[api])
     for o in data["outcomes"]:
         assert o["detail"].startswith("HTTP 500") and len(o["detail"]) <= 240
     assert SECRET not in json.dumps(data) + text
@@ -816,10 +945,12 @@ def _assert_all_error_by_deadline(data: dict[str, Any], elapsed: float, bound: f
     assert elapsed < bound, elapsed
     assert data["outcomes"]
     assert all(o["status"] == "error" for o in data["outcomes"])
-    assert all("overall deadline" in (o.get("detail") or "") for o in data["outcomes"])
+    details = [o.get("detail") for o in data["outcomes"]]
+    assert all("overall deadline" in (d or "") for d in details), details
 
 
-def test_dripped_response_headers_hit_the_deadline(matrix_path: Path, raw_server: Any) -> None:
+@pytest.mark.parametrize("api", APIS)
+def test_dripped_response_headers_hit_the_deadline(matrix_path: Path, raw_server: Any, api: str) -> None:
     import time
 
     def respond(h: Any, headers: dict[str, str]) -> None:
@@ -832,13 +963,14 @@ def test_dripped_response_headers_hit_the_deadline(matrix_path: Path, raw_server
 
     srv = raw_server(respond)
     t0 = time.monotonic()
-    args = {"base_url": srv.base_url, "model": "m", "stream": False, "timeout_s": 0.4, "concurrency": 8}
+    args = {"base_url": srv.base_url, "model": "m", "stream": False, "timeout_s": 0.4, "concurrency": 8, "api": api}
     err, data, _ = call("probe", args, matrix=matrix_path)
     assert not err
     _assert_all_error_by_deadline(data, time.monotonic() - t0, 8)
 
 
-def test_dripped_error_body_hits_the_deadline(matrix_path: Path, raw_server: Any) -> None:
+@pytest.mark.parametrize("api", APIS)
+def test_dripped_error_body_hits_the_deadline(matrix_path: Path, raw_server: Any, api: str) -> None:
     import time
 
     def respond(h: Any, headers: dict[str, str]) -> None:
@@ -854,14 +986,15 @@ def test_dripped_error_body_hits_the_deadline(matrix_path: Path, raw_server: Any
 
     srv = raw_server(respond)
     t0 = time.monotonic()
-    args = {"base_url": srv.base_url, "model": "m", "stream": False, "timeout_s": 0.4, "concurrency": 8}
+    args = {"base_url": srv.base_url, "model": "m", "stream": False, "timeout_s": 0.4, "concurrency": 8, "api": api}
     err, data, _ = call("probe", args, matrix=matrix_path)
     assert not err
     _assert_all_error_by_deadline(data, time.monotonic() - t0, 8)
 
 
+@pytest.mark.parametrize("api", APIS)
 def test_key_straddling_the_error_boundary_is_redacted(
-    matrix_path: Path, raw_server: Any, monkeypatch: pytest.MonkeyPatch
+    matrix_path: Path, raw_server: Any, monkeypatch: pytest.MonkeyPatch, api: str
 ) -> None:
     from canitoolcall.mcp_server import MAX_ERROR_DETAIL
 
@@ -872,7 +1005,7 @@ def test_key_straddling_the_error_boundary_is_redacted(
     srv = raw_server(respond)
     monkeypatch.setenv("MCP_TEST_KEY", SECRET)
     policy = ProbePolicy.parse(allow_api_key_envs=[f"MCP_TEST_KEY={srv.base_url}"])
-    args = {"base_url": srv.base_url, "model": "m", "api_key_env": "MCP_TEST_KEY", "stream": False}
+    args = {"base_url": srv.base_url, "model": "m", "api_key_env": "MCP_TEST_KEY", "stream": False, "api": api}
     err, data, text = call("probe", args, matrix=matrix_path, policy=policy)
     assert not err
     for o in data["outcomes"]:
@@ -919,17 +1052,18 @@ def test_key_cut_by_the_error_payload_snippet_is_redacted(
 
 
 def test_drop_key_tail_leaves_ordinary_text_alone() -> None:
-    from canitoolcall.mcp_server import _drop_key_tail, _key_forms
+    from canitoolcall.probe_redaction import _drop_key_tail, key_forms
 
-    forms = _key_forms("sk-SnippetKey0123456789")
+    forms = key_forms("sk-SnippetKey0123456789")
     assert _drop_key_tail("send it as Bearer", forms) == "send it as Bearer"
     assert _drop_key_tail("ends with sk-S", forms) == "ends with ***"
     assert _drop_key_tail("auth: Bearer sk-Sni", forms) == "auth: ***"
     assert _drop_key_tail("ends with sk-", forms) == "ends with sk-"
 
 
+@pytest.mark.parametrize("api", APIS)
 def test_a_probe_call_has_an_overall_time_cap(
-    matrix_path: Path, raw_server: Any, monkeypatch: pytest.MonkeyPatch
+    matrix_path: Path, raw_server: Any, monkeypatch: pytest.MonkeyPatch, api: str
 ) -> None:
     import time
 
@@ -943,25 +1077,27 @@ def test_a_probe_call_has_an_overall_time_cap(
     monkeypatch.setattr(ms, "MAX_PROBE_S", 1.0)
     srv = raw_server(respond)
     t0 = time.monotonic()
-    args = {"base_url": srv.base_url, "model": "m", "stream": False, "timeout_s": 5, "concurrency": 1}
+    args = {"base_url": srv.base_url, "model": "m", "stream": False, "timeout_s": 5, "concurrency": 1, "api": api}
     err, data, _ = call("probe", args, matrix=matrix_path)
-    assert time.monotonic() - t0 < 6  # 9 requests x 3 s without the cap
+    assert time.monotonic() - t0 < 6  # 10 or 20 requests x 3 s without the cap
     assert not err and data["ok"] is False
+    assert len(data["outcomes"]) == len(BUILTIN_SCENARIOS) * len(API_MODES[api])
     assert all(o["status"] == "error" for o in data["outcomes"])
     assert len(srv.requests) == 1  # nothing new is started once the cap has passed
 
 
-def test_concurrent_probe_calls_are_bounded(matrix_path: Path, raw_server: Any) -> None:
+@pytest.mark.parametrize("api", APIS)
+def test_concurrent_probe_calls_are_bounded(matrix_path: Path, raw_server: Any, api: str) -> None:
     import time
 
     from canitoolcall.mcp_server import MAX_PARALLEL_PROBES
 
     def respond(h: Any, headers: dict[str, str]) -> None:
         time.sleep(1)
-        send_json(h, 200, completion("ok"))
+        reply_text(h, "ok")
 
     srv = raw_server(respond)
-    args = {"base_url": srv.base_url, "model": "m", "stream": False, "timeout_s": 5, "concurrency": 8}
+    args = {"base_url": srv.base_url, "model": "m", "stream": False, "timeout_s": 5, "concurrency": 8, "api": api}
     results: list[tuple[bool, str]] = []
 
     async def go() -> None:
@@ -979,3 +1115,121 @@ def test_concurrent_probe_calls_are_bounded(matrix_path: Path, raw_server: Any) 
     refused = [text for is_err, text in results if is_err]
     assert len(results) == MAX_PARALLEL_PROBES + 1
     assert len(refused) == 1 and "already running" in refused[0]
+
+
+# ------------------------------------------------------------- api selection: budgets, cancellation, CLI parity
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("api", [None, *APIS])
+def test_request_budget_per_api(matrix_path: Path, mock_openai: MockOpenAI, api: str | None, stream: bool) -> None:
+    """11 requests per API and mode (call-id-roundtrip sends a follow-up): 11/22 for one API, 22/44 for both."""
+    args: dict[str, Any] = {"base_url": mock_openai.base_url, "model": "m", "stream": stream}
+    if api is not None:
+        args["api"] = api
+    err, data, text = call("probe", args, matrix=matrix_path)
+    assert not err and data["ok"] is True, text
+    apis = API_MODES[api or "chat"]  # omitted means chat: existing clients send exactly what they sent before
+    sent: dict[tuple[str, bool], int] = {}
+    for _, body in mock_openai.requests:
+        key = ("responses" if "input" in body else "chat", bool(body.get("stream")))
+        sent[key] = sent.get(key, 0) + 1
+    modes = (False, True) if stream else (False,)
+    assert sent == {(a, m): len(BUILTIN_SCENARIOS) + 1 for a in apis for m in modes}
+    assert len(mock_openai.requests) == 11 * len(apis) * len(modes)
+    rows_per_api = len(BUILTIN_SCENARIOS) * (3 if stream else 1)  # non-stream, stream, equivalence
+    assert [o["api"] for o in data["outcomes"]] == [a for a in apis for _ in range(rows_per_api)]
+
+
+def test_default_result_is_the_chat_result(matrix_path: Path, mock_openai: MockOpenAI) -> None:
+    base = {"base_url": mock_openai.base_url, "model": "m"}
+    _, default, _ = call("probe", base, matrix=matrix_path)
+    default_requests = [body for _, body in mock_openai.requests]
+    mock_openai.requests.clear()
+    _, chat, _ = call("probe", {**base, "api": "chat"}, matrix=matrix_path)
+
+    def strip(report: dict[str, Any]) -> dict[str, Any]:
+        return {
+            k: [{f: v for f, v in o.items() if f != "latency_s"} for o in report["outcomes"]] if k == "outcomes" else v
+            for k, v in report.items()
+            if k not in ("started_at", "finished_at")
+        }
+
+    assert strip(default) == strip(chat)
+    key = json.dumps
+    assert sorted(map(key, default_requests)) == sorted(key(body) for _, body in mock_openai.requests)
+
+
+@pytest.mark.parametrize("api", APIS)
+def test_a_cancelled_probe_starts_no_new_request_and_keeps_its_slot(
+    matrix_path: Path, raw_server: Any, monkeypatch: pytest.MonkeyPatch, api: str
+) -> None:
+    import time
+
+    import canitoolcall.mcp_server as ms
+
+    monkeypatch.setattr(ms, "MAX_PARALLEL_PROBES", 1)
+    paths: list[str] = []
+
+    def respond(h: Any, headers: dict[str, str]) -> None:
+        paths.append(h.path)
+        time.sleep(0.5)
+        reply_text(h, "ok")
+
+    srv = raw_server(respond)
+    args = {"base_url": srv.base_url, "model": "m", "stream": False, "timeout_s": 5, "concurrency": 1, "api": api}
+    seen: dict[str, Any] = {}
+
+    async def go() -> None:
+        async with Client(build_server(str(matrix_path))) as client:
+            with anyio.move_on_after(0.2):  # the client gives up: notifications/cancelled
+                await client.call_tool("probe", args)
+            seen["early"] = await client.call_tool("probe", args)  # its first request is still running
+            await anyio.sleep(1.0)  # that request ends; nothing new may start
+            seen["sent_by_cancelled"] = len(paths)
+            seen["later"] = await client.call_tool("probe", {**args, "concurrency": 8})
+
+    anyio.run(go)
+    early = seen["early"]
+    assert early.is_error and "already running" in " ".join(getattr(c, "text", "") for c in early.content)
+    assert seen["sent_by_cancelled"] == 1
+    later = seen["later"]
+    assert not later.is_error  # the slot came back once the cancelled call's request had ended
+    # A content-only answer fails call-id-roundtrip's first request, so no follow-up: 10 requests per API.
+    endpoints = {"chat": "/v1/chat/completions", "responses": "/v1/responses"}
+    assert sorted(paths[1:]) == sorted(endpoints[a] for a in API_MODES[api] for _ in BUILTIN_SCENARIOS)
+
+
+@pytest.mark.parametrize("api", APIS)
+def test_mcp_probe_outcomes_match_the_cli(
+    matrix_path: Path, mock_openai: MockOpenAI, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, api: str
+) -> None:
+    monkeypatch.delenv("CANITOOLCALL_API_KEY", raising=False)
+    mock_openai.override("single-call", tool_calls=())  # fails in both modes
+    mock_openai.override("nested-args", stream=True, status=500)  # an error row and a skipped equivalence row
+    mock_openai.override("call-id-roundtrip", call_ids=("dup", "dup"))  # fails before the follow-up
+    out = tmp_path / "cli.json"
+    code = main(["probe", "--base-url", mock_openai.base_url, "--model", "m", "--api", api, "--json", str(out)])
+    cli_requests = sorted(json.dumps(body) for _, body in mock_openai.requests)
+    mock_openai.requests.clear()
+
+    err, data, text = call("probe", {"base_url": mock_openai.base_url, "model": "m", "api": api}, matrix=matrix_path)
+    assert not err, text
+    cli = json.loads(out.read_text(encoding="utf-8"))
+
+    def rows(report: dict[str, Any]) -> list[dict[str, Any]]:
+        # Error details differ by design: the MCP server drops the HTTP reason phrase and caps the body snippet.
+        out = []
+        for o in report["outcomes"]:
+            row = {k: v for k, v in o.items() if k != "latency_s"}
+            if row["status"] == "error":
+                row["detail"] = row["detail"].split(":")[0].removesuffix(" Internal Server Error")  # "HTTP 500"
+            out.append(row)
+        return out
+
+    assert rows(data) == rows(cli)
+    assert data["summary"] == cli["summary"]
+    assert data["ok"] is False and code != 0
+    assert {o["status"] for o in data["outcomes"]} >= {"pass", "fail", "error", "skip"}
+    assert {o["api"] for o in data["outcomes"]} == set(API_MODES[api])
+    assert sorted(json.dumps(body) for _, body in mock_openai.requests) == cli_requests

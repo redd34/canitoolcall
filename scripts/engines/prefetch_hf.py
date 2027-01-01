@@ -1,9 +1,11 @@
 """Warm the Hugging Face cache with every tokenizer/config/template file the fixtures pin.
 
 Downloads, at the pinned revisions, the files adapters read (never weights) for
-every ``family.json`` reference model, its declared mirror, and every fixture
-``tokenizer`` pin. Afterwards replays can run with ``HF_HUB_OFFLINE=1`` (DESIGN.md
-adapter rule 10), so bulk runs never hit Hub rate limits. Repository code
+every ``family.json`` reference model, its declared mirror, every fixture
+``tokenizer`` pin, and the transformers adapter's ``PINNED_REPOS`` (the revisions
+it reads ``response_template`` from), the reviewed remote-code pins and the adapter tests' own
+render pins. Afterwards replays can run with ``HF_HUB_OFFLINE=1`` (DESIGN.md adapter rule 10),
+so bulk runs never hit Hub rate limits. Repository code
 (``tokenization_*.py``, ``configuration_*.py`` and the sibling modules they import
 relatively, as transformers loads them) is fetched only for the reviewed pins in
 ``canitoolcall.adapters.base.REMOTE_CODE_ALLOWLIST``. Set ``HF_TOKEN`` to raise
@@ -24,7 +26,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
+from canitoolcall.adapters import transformers as transformers_adapter  # noqa: E402  (stdlib-only import)
 from canitoolcall.adapters.base import (  # noqa: E402
+    REMOTE_CODE_ALLOWLIST,
     REMOTE_CODE_PATTERNS,
     missing_relative_imports,
     trusts_remote_code,
@@ -49,6 +53,12 @@ ALLOW = [
     "*.jinja",
     "encoding/*.py",
 ]
+ADAPTER_TEST_PINS = [
+    # tests/adapters/test_sglang.py and test_vllm.py render a tool-call turn through these templates
+    # at test time; no family.json reference model or fixture tokenizer pin names them
+    # (Kimi-K2-Instruct is in REMOTE_CODE_ALLOWLIST).
+    ("zai-org/GLM-4.5-Air", "a24ceef6ce4f3536971efe9b778bdaa1bab18daa"),
+]
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
 
 
@@ -64,6 +74,9 @@ def pins(root: Path = ROOT) -> dict[tuple[str, str], None]:
             tok = json.loads(line).get("tokenizer") if line.strip() else None
             if tok:
                 out[(tok["repo"], tok["revision"])] = None
+    out.update(dict.fromkeys(transformers_adapter.PINNED_REPOS.items()))
+    out.update(dict.fromkeys(sorted(REMOTE_CODE_ALLOWLIST)))  # reviewed pins the adapter tests load too
+    out.update(dict.fromkeys(ADAPTER_TEST_PINS))
     return out
 
 

@@ -1,0 +1,4 @@
+interface:
+  display_name: "CanIToolCall Diagnostics"
+  short_description: "Explain local tool-call failures using parser evidence"
+  default_prompt: "Use $canitoolcall-diagnose to check my model and engine against the matrix and interpret my probe summary."

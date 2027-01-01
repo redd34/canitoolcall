@@ -57,6 +57,7 @@ FAMILY_SLUGS = (
     "llama",
     "mistral",
     "gemma4",
+    "nemotron",
     "seed-oss",
 )
 
@@ -100,6 +101,11 @@ FAMILY_SLUGS = (
         ("mistral", "mistralai/Magistral-Small-2506", "mistral", "mistral"),
         ("mistral", "mistralai/Devstral-Small-2507", "mistral", None),
         ("gemma4", "google/gemma-4-31B-it", "gemma4", "gemma4"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16", "qwen3_coder", "nemotron_v3"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-BF16", "qwen3_coder", "nemotron_v3"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16", "qwen3_coder", "nemotron_v3"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16", "qwen3_coder", "nemotron_v3"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16", "qwen3_coder", "nemotron_v3"),
         ("seed-oss", "ByteDance-Seed/Seed-OSS-36B-Instruct", "seed_oss", "seed_oss"),
     ],
 )
@@ -120,6 +126,14 @@ def test_parser_map_covers_known_families_only() -> None:
         ("no-such-family", "Qwen/Qwen3-0.6B"),
         ("llama", "meta-llama/Llama-2-7b-chat-hf"),
         ("gemma4", "google/gemma-3-27b-it"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-BF16"),
+        # Unverified Nemotron 3/3.5 repos: the rules name only the five checked templates.
+        ("nemotron", "nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-Base-BF16"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-GenRM"),
+        # The repo name is anchored at its start too (start of the id or after the org).
+        ("nemotron", "evil/XNVIDIA-Nemotron-3-Nano-4B-BF16"),
         ("minimax", "MiniMaxAI/MiniMax-M20"),
         ("minimax", "MiniMaxAI/MiniMax-M30"),
         ("minimax", "MiniMaxAI/MiniMax-M1-80k"),
@@ -128,7 +142,7 @@ def test_parser_map_covers_known_families_only() -> None:
 def test_unsupported_is_honest(family: str, model: str) -> None:
     sup = VllmAdapter().supports(family, model)
     assert not sup
-    assert sup.reason and "vLLM 0.34.0" in sup.reason
+    assert sup.reason and f"vLLM {VllmAdapter.pinned_version}" in sup.reason
 
 
 def test_module_does_not_import_vllm() -> None:
@@ -241,7 +255,7 @@ def _fake_engine(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_adjust_request_gets_prompt_ids_first(monkeypatch: pytest.MonkeyPatch) -> None:
-    """vLLM 0.34 OnlineRenderer.preprocess_chat: set_prompt_token_ids(prompt) before adjust_request."""
+    """vLLM 0.34+ OnlineRenderer.preprocess_chat: set_prompt_token_ids(prompt) before adjust_request."""
     _fake_engine(monkeypatch)
     cls = type("P", (_FakeParser,), {"calls": [], "reasoning_parser_cls": object})
     VllmAdapter()._request_and_parser(_fake_setup(cls), stream=False)
@@ -262,7 +276,7 @@ def test_always_adjust_request(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_nonstream_parse_gets_prompt_ids(monkeypatch: pytest.MonkeyPatch) -> None:
-    """vLLM 0.34 chat_completion_full_generator: parser.set_prompt_token_ids(prompt) before parse."""
+    """vLLM 0.34+ chat_completion_full_generator: parser.set_prompt_token_ids(prompt) before parse."""
     cls = type("P", (_FakeParser,), {"calls": []})
     setup = _fake_setup(cls)
     adapter = VllmAdapter()
@@ -277,7 +291,7 @@ def test_nonstream_parse_gets_prompt_ids(monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 def test_get_parser_validates_against_tokenizer(monkeypatch: pytest.MonkeyPatch) -> None:
-    """vLLM 0.34 OpenAIServingChat passes ``tokenizer=`` to ParserManager.get_parser (startup check)."""
+    """vLLM 0.34+ OpenAIServingChat passes ``tokenizer=`` to ParserManager.get_parser (startup check)."""
     import canitoolcall.adapters.vllm as vllm_adapter
 
     seen: dict[str, Any] = {}
@@ -302,7 +316,7 @@ def test_get_parser_validates_against_tokenizer(monkeypatch: pytest.MonkeyPatch)
 
 
 def test_engine_details_records_oss_harmony(monkeypatch: pytest.MonkeyPatch) -> None:
-    """vLLM 0.34 depends on ``oss-harmony`` (vllm#55128), which provides the ``openai_harmony`` module."""
+    """vLLM 0.34+ depends on ``oss-harmony`` (vllm#55128), which provides the ``openai_harmony`` module."""
     import canitoolcall.adapters.vllm as vllm_adapter
 
     monkeypatch.setattr(vllm_adapter, "_dist_version", lambda dist: f"v-{dist}")
@@ -310,6 +324,41 @@ def test_engine_details_records_oss_harmony(monkeypatch: pytest.MonkeyPatch) -> 
     details = VllmAdapter().engine_details()
     assert details["oss-harmony"] == "v-oss-harmony"
     assert "openai-harmony" not in details
+
+
+def test_kimi_k3_prompt_gets_text_parts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """vLLM 0.35 KimiK3Renderer.render_messages parses with content_format="openai" (text parts)."""
+    import canitoolcall.adapters.vllm as vllm_adapter
+
+    seen: dict[str, Any] = {}
+    params = SimpleNamespace(get_apply_chat_template_kwargs=dict)
+    params.with_defaults = lambda defaults: params
+    request = SimpleNamespace(tools=None, add_special_tokens=False, build_chat_params=lambda *a: params)
+
+    def keep_parts(messages: Any, conversation: Any) -> None:
+        seen["kept"] = (messages, conversation)
+
+    def apply(fake_self: Any, conversation: Any, chat_params: Any) -> list[int]:
+        seen["conversation"] = conversation
+        return [5, 6]
+
+    modules = {
+        "vllm.entrypoints.openai.chat_completion.protocol": SimpleNamespace(ChatCompletionRequest=lambda **kw: request),
+        "vllm.renderers.kimi_k3": SimpleNamespace(
+            _K3_THINKING_EFFORTS=("low", "high", "max"),
+            _K31_THINKING_EFFORTS=("low", "medium", "high", "max"),
+            _keep_k3_content_parts=keep_parts,
+            _normalize_k3_tool_messages=lambda conversation: conversation,
+            KimiK3Renderer=SimpleNamespace(_apply_chat_template=apply),
+        ),
+    }
+    monkeypatch.setattr(vllm_adapter, "_imp", modules.__getitem__)
+    setup = _fake_setup(_FakeParser)
+    setup.renderer = "kimi_k3"
+    assert VllmAdapter()._render_prompt(setup) == [5, 6]
+    text = vllm_adapter.PLACEHOLDER_USER_MESSAGE
+    assert seen["conversation"] == [{"role": "user", "content": [{"type": "text", "text": text}]}]
+    assert seen["kept"][0] == [{"role": "user", "content": text}]
 
 
 def _delta(content: str | None = None, reasoning: str | None = None, calls: list[Any] | None = None) -> Any:

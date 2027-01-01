@@ -28,6 +28,7 @@ def study(tmp_path, monkeypatch):
     monkeypatch.setattr(compiled.tempfile, "mkdtemp", lambda **kwargs: str(scratch))
     metadata = json.dumps({"base": {"sha": "a" * 40}, "head": {"sha": "b" * 40}})
     monkeypatch.setattr(compiled.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(stdout=metadata))
+    monkeypatch.setattr(compiled, "expected_ids", lambda *_: {"one"})
     monkeypatch.setattr(compiled, "build", lambda *args: ({}, {"binary": "synthetic-hash"}))
     monkeypatch.setattr(compiled, "replay", lambda *args: {"one": "pass"})
     return root, scratch, pinned, tmp_path / "export/report.json"

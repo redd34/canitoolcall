@@ -9,6 +9,8 @@ The 31B and 12B templates are byte-identical.
 
 **Gemma 3** (2025-03) repos are gated (`gated: manual`), so its official template was **not fetched or verified** here. Engines have no dedicated Gemma 3 tool parser. vLLM ships only a *community* `examples/tool_chat_template_gemma3_pythonic.jinja` that prompts for pythonic calls, parsed with `pythonic`. Gemma 3 should be marked **unverified** until its template is checked with HF access. If it is covered, map it to the pythonic format with provenance "vLLM example template". FunctionGemma is a separate model with its own parser, `functiongemma`.
 
+See [how three parallel Gemma 4 calls became one streamed call on SGLang 1.0.0](../gemma4-streaming.md) for the exact input, parsed results and an offline reproduction.
+
 ## Format
 
 Gemma 4 uses a **custom, non-JSON object notation** inside dedicated tokens:
@@ -81,8 +83,8 @@ The asymmetric `<|x>` / `<x|>` open/close style is unique to Gemma 4. **The stri
 
 | Engine | Tool parser | Reasoning parser |
 |---|---|---|
-| vLLM v0.34.0 | `gemma4` (`Gemma4EngineToolParser`, grammar `vllm/parser/gemma4.py`: `TOOL_CALL_START = "<\|tool_call>"`, `STRING_DELIM = '<\|"\|>'`) | `gemma4` (`Gemma4ParserReasoningAdapter`) |
-| SGLang v0.5.20 | `gemma4` (`Gemma4Detector`) | `gemma4` |
+| vLLM v0.35.0 | `gemma4` (`Gemma4EngineToolParser`, grammar `vllm/parser/gemma4.py`: `TOOL_CALL_START = "<\|tool_call>"`, `STRING_DELIM = '<\|"\|>'`) | `gemma4` (`Gemma4ParserReasoningAdapter`) |
+| SGLang v1.0.1 | `gemma4` (`Gemma4Detector`). v1.0.1 fixed `null` and exponent numbers, text after a call without streaming, and the index of streamed parallel calls | `gemma4` |
 | llama.cpp v0.5.0 | dedicated `COMMON_CHAT_FORMAT_PEG_GEMMA4`. Test templates: `google-gemma-4-31B-it.jinja`, `google-gemma-4-31B-it-interleaved.jinja` | same |
 | Ollama v0.34.4 | `gemma4`, `gemma4-no-thinking` | built in |
 

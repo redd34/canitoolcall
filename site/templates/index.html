@@ -1,16 +1,19 @@
 {% extends "base.html" %}
-{% from "_macros.html" import badge, counts_line, legend %}
+{% from "_macros.html" import counts_line, freshness_flag, headline, legend, version_date %}
+{% set fe = freshness.engines %}
+{% set attention = fe|dictsort|selectattr("1.status", "ne", "fresh")|list + fe|dictsort|selectattr("1.status", "eq", "fresh")|selectattr("1.last_attempt", "in", ["failed", "withheld"])|list %}
 {% block main %}
 <h1>Tool-call parser conformance matrix</h1>
-<p class="lede">Each cell shows how one inference engine's own tool-call and reasoning parsers handle one model
-family's recorded outputs, parsed once without streaming and once per token-chunking strategy. Pass rates are
-strict; whitespace-only differences, and malformed output whose recovered text differs between streaming and
-non-streaming, are counted separately as soft passes.
-{% if latest %}Latest run: <time datetime="{{ latest }}">{{ latest|date }}</time>.{% endif %}</p>
-<p class="lede"><strong>This is not a ranking.</strong> Engines support different subsets of the fixtures (a cell
-marked <em>unsupported</em> means the engine has no parser for that family), and some fails come from a deliberate
-policy, such as output cut off by <code>max_tokens</code>, rather than a mis-parse. Select a cell for the failing
-fixtures, their expected parse and a repro command.</p>
+<p class="lede">Explore offline replays of recorded tool calls and reasoning.
+{% if latest %}Latest run · <time datetime="{{ latest }}">{{ latest|date }}</time> · {% endif %}Built <time datetime="{{ generated_at }}">{{ generated_at|date }}</time>{% if latest %} ·
+<a href="#freshness-h">Freshness</a> · <a href="#grid-h">Jump to family grid</a>{% endif %}</p>
+{% if attention %}
+<p class="fr-note" role="note"><strong>Check the dates before citing.</strong>
+{% for name, f in attention %}{{ name }}: {% if f.status == "unavailable" %}no evidence{% elif f.status == "stale" %}stale, last tested <time datetime="{{ f.last_tested_at }}">{{ f.last_tested_at|date }}</time>{% else %}last tested <time datetime="{{ f.last_tested_at }}">{{ f.last_tested_at|date }}</time>{% endif %}{% if f.last_attempt in ["failed", "withheld", "unavailable"] %} (latest attempt {{ f.last_attempt }}){% endif %}{{ "; " if not loop.last else "." }}
+{% endfor %}
+See <a href="#freshness-h">Freshness</a>.</p>
+{% endif %}
+{% include "_finder.html" %}
 
 {% if not matrix.runs %}
 <section class="empty" aria-labelledby="empty-h">
@@ -19,6 +22,9 @@ fixtures, their expected parse and a repro command.</p>
   <code>canitoolcall matrix</code>. This site never shows data that did not come from a real run.</p>
 </section>
 {% else %}
+<p class="lede"><strong>This is not a ranking.</strong> Engines cover different subsets of fixtures.
+A failure can reflect a deliberate policy, such as how to handle output cut off by <code>max_tokens</code>.
+Select a cell for fixture evidence, expected parses and replay commands.</p>
 {{ legend() }}
 
 <section aria-labelledby="grid-h">
@@ -34,7 +40,9 @@ fixtures, their expected parse and a repro command.</p>
       <th scope="col" class="eng">
         <span class="eng-name">{{ run.engine.name }}</span>
         <span class="eng-ver">{{ run.engine.version }}</span>
-        <span class="eng-date">run <time datetime="{{ run.run.finished_at }}">{{ run.run.finished_at|date }}</time></span>
+        {% if version_dates[(run.engine.name, run.engine.version)] %}<span class="eng-date">{{ version_date(version_dates[(run.engine.name, run.engine.version)]) }}</span>{% endif %}
+        <span class="eng-date">tested <time datetime="{{ run.run.finished_at }}">{{ run.run.finished_at|date }}</time></span>
+        {% if fe.get(run.engine.name, {}).get("last_tested_at") == run.run.finished_at %}{{ freshness_flag(fe[run.engine.name]) }}{% endif %}
       </th>
       {% endfor %}
     </tr>
@@ -51,13 +59,13 @@ fixtures, their expected parse and a repro command.</p>
       {% if c is none %}
       <td class="cell s-none"><span class="muted">not run</span></td>
       {% else %}
-      <td class="cell s-{{ c.status|sv }}">
+      <td class="cell s-{{ "disputed" if c.withheld else c.status|sv }}">
         <a class="cell-link" href="{{ cell_path(c.engine, c.engine_version, c.family) }}"
-           aria-label="{{ family_names.get(fam, fam) }} on {{ c.engine }} {{ c.engine_version }}: {{ c.status|label }}{% if c.pass_rate is not none %}, {{ c.pass_rate|pct }} strict pass{% endif %}">
-          {{ badge(c.status) }}
+           aria-label="{{ family_names.get(fam, fam) }} on {{ c.engine }} {{ c.engine_version }}: {{ "disputed, no verdict" if c.withheld else c.status|label }}{% if c.pass_rate is not none %}, {{ c.pass_rate|pct }} strict pass{% endif %}">
+          {{ headline(c.status, c.withheld) }}
           {% if c.pass_rate is not none %}<span class="rate">{{ c.pass_rate|pct }}</span>{% endif %}
         </a>
-        <span class="counts">{{ counts_line(c.counts) }}</span>
+        <span class="counts">{{ counts_line(c.counts, c.disputed) }}</span>
         {% if c.weak_checks %}
         <ul class="weak" aria-label="Checks below 100%">
           {% for k in c.weak_checks %}
@@ -78,7 +86,7 @@ fixtures, their expected parse and a repro command.</p>
 
 <section aria-labelledby="checks-h">
 <h2 id="checks-h">Pass rate by check</h2>
-<p>Over all supported fixtures of each run. A fixture counts once per check: its worst result over the
+<p>Over all supported fixtures of each run, without <a href="{{ disputed_url }}">disputed results</a>. A fixture counts once per check: its worst result over the
 non-streaming parse and every realistic chunking strategy.</p>
 <div class="scroll" role="region" aria-labelledby="checks-h" tabindex="0">
 <table class="checks">
@@ -110,6 +118,33 @@ non-streaming parse and every realistic chunking strategy.</p>
 </div>
 </section>
 
+<section aria-labelledby="freshness-h" id="freshness">
+<h2 id="freshness-h">Freshness</h2>
+<p>An engine is <strong>stale</strong> when its newest results are more than {{ freshness.stale_after_hours }} hours older
+than this build (<time datetime="{{ generated_at }}">{{ generated_at }}</time>), and <strong>unavailable</strong> when it has none.
+A failed attempt never changes when an engine was last tested.{% if freshness.get("attempt_url") %}
+<a href="{{ freshness.get("attempt_url") }}">Latest attempt's workflow run</a>.{% endif %}</p>
+<div class="scroll" role="region" aria-labelledby="freshness-h" tabindex="0">
+<table class="freshness">
+  <caption>Last tested is when the newest published run finished. Last attempted is the latest nightly attempt, if this build recorded one.</caption>
+  <thead>
+    <tr><th scope="col">Engine</th><th scope="col">Status</th><th scope="col">Last tested</th><th scope="col">Last attempted</th><th scope="col">Latest attempt</th></tr>
+  </thead>
+  <tbody>
+    {% for name, f in fe|dictsort %}
+    <tr>
+      <th scope="row">{{ name }}</th>
+      <td><span class="fr fr-{{ f.status }}">{{ f.status }}</span></td>
+      <td>{% if f.last_tested_at %}<time datetime="{{ f.last_tested_at }}">{{ f.last_tested_at }}</time>{% else %}<span class="muted">never</span>{% endif %}</td>
+      <td>{% if f.last_attempted_at %}<time datetime="{{ f.last_attempted_at }}">{{ f.last_attempted_at }}</time>{% else %}<span class="muted">unknown</span>{% endif %}</td>
+      <td>{{ f.last_attempt or "unknown" }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+</section>
+
 <section aria-labelledby="runs-h" id="runs">
 <h2 id="runs-h">Runs</h2>
 <div class="scroll" role="region" aria-labelledby="runs-h" tabindex="0">
@@ -117,7 +152,7 @@ non-streaming parse and every realistic chunking strategy.</p>
   <caption>The run behind each column. When an engine version was run more than once, the latest run is shown.</caption>
   <thead>
     <tr>
-      <th scope="col">Engine</th><th scope="col">Version</th><th scope="col">Commit</th>
+      <th scope="col">Engine</th><th scope="col">Version</th><th scope="col">Version date</th><th scope="col">Commit</th>
       <th scope="col">Finished</th><th scope="col">Platform</th><th scope="col">Python</th>
       <th scope="col">canitoolcall</th><th scope="col">Fixtures digest</th><th scope="col">Strategies</th>
       <th scope="col">Results</th>
@@ -128,12 +163,17 @@ non-streaming parse and every realistic chunking strategy.</p>
     <tr>
       <th scope="row">{{ run.engine.name }}</th>
       <td>{{ run.engine.version }}</td>
+      <td>{{ version_date(version_dates[(run.engine.name, run.engine.version)]) or "unknown" }}</td>
       <td>{% if run.engine.commit %}<code title="{{ run.engine.commit }}">{{ run.engine.commit|short }}</code>{% else %}<span class="muted">n/a</span>{% endif %}</td>
       <td><time datetime="{{ run.run.finished_at }}">{{ run.run.finished_at }}</time></td>
       <td>{{ run.run.platform }}</td>
       <td>{{ run.run.python }}</td>
       <td>{{ run.canitoolcall_version }}</td>
-      <td><code title="{{ run.run.fixtures_digest }}">{{ run.run.fixtures_digest|short }}</code></td>
+      <td><code title="{{ run.run.fixtures_digest }}">{{ run.run.fixtures_digest|short }}</code>
+        {% if (run.engine.name, run.engine.version) not in verified_runs %}
+        <br><span class="warn-note">Unverified fixtures. Family results only.</span>
+        {% endif %}
+      </td>
       <td>{{ run.run.strategies|join(", ") }}{% if run.run.synthetic_strategies %}<br><span class="muted">not counted: {{ run.run.synthetic_strategies|join(", ") }}</span>{% endif %}</td>
       <td>{% set f = data_files.get((run.engine.name, run.engine.version)) %}{% if f %}<a href="{{ f }}">JSON</a>{% endif %}</td>
     </tr>

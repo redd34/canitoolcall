@@ -2,8 +2,8 @@
 (``common/chat.h``) via a small compiled C++ harness, the way ``llama-server``
 drives it.
 
-Owner: llama.cpp adapter builder (see docs/DESIGN.md). The harness source lives
-in ``harnesses/llamacpp/`` and is built by ``scripts/engines/llamacpp.sh``
+It follows the adapter contract in docs/DESIGN.md. The harness source lives in
+``harnesses/llamacpp/`` and is built by ``scripts/engines/llamacpp.sh``
 against llama.cpp pinned at :attr:`LlamaCppAdapter.pinned_version` into
 ``.engines/llamacpp/`` (gitignored). No model weights are involved: the parser
 comes from the chat template, and text comes from a vocab-only GGUF made by
@@ -33,7 +33,7 @@ JSON lines over stdin/stdout, see ``harnesses/llamacpp/replay.cpp``):
   ``compute_diffs``; the final response re-parses with ``is_partial=false``.
   The deltas are accumulated OpenAI-client style here (:func:`accumulate`).
 
-Template source (contract rule 7). ``llama-server`` uses the template embedded
+Template source (DESIGN.md adapter rule 7). ``llama-server`` uses the template embedded
 in the GGUF, which ``convert_hf_to_gguf.py`` copies from the HF repo at the
 converted revision: source ``gguf`` (the default). llama.cpp also ships
 curated copies in ``models/templates/`` that users pass with
@@ -102,6 +102,7 @@ FAMILIES: Mapping[str, str] = {
     "llama": "autoparser (from the chat template)",
     "mistral": "specialized handler 'Ministral/Magistral Large 3', autoparser otherwise",
     "gemma4": "specialized handler (format peg-gemma4)",
+    "nemotron": "specialized handler 'Qwen3-Coder' (its comment names Nemotron Nano 3)",
     "seed-oss": "autoparser (from the chat template)",
 }
 """Family slug -> how llama.cpp (at the pin) builds that family's parser."""
@@ -343,7 +344,8 @@ class LlamaCppAdapter(Adapter):
 
     def supports(self, family: str, model: str) -> Support:
         if family not in FAMILIES:
-            return Support(False, f"no llama.cpp configuration for family {family!r}")
+            # llama.cpp derives a parser from any chat template; the adapter has no entry for this family.
+            return Support(False, f"no llama.cpp configuration for family {family!r}", "unmapped_route")
         if family == "llama" and "Llama-4" in model:
             # llama.cpp derives its parser from the chat template. The only ungated Llama 4
             # tokenizer (the fixtures' pin) ships a chat template that is not Meta's, and
@@ -352,6 +354,7 @@ class LlamaCppAdapter(Adapter):
                 False,
                 "no authoritative Llama 4 chat template: meta-llama repos are gated and the ungated "
                 "mirror's template is not Meta's; llama.cpp derives its parser from the template",
+                "unavailable_assets",
             )
         err = self.gguf_dir / f"{gguf_stem(model)}.vocab.error.json"
         if err.is_file():
@@ -361,7 +364,8 @@ class LlamaCppAdapter(Adapter):
                 info = {}
             if info.get("stage") == "convert":
                 first = str(info.get("error", "")).strip().splitlines()[-1:] or ["unknown error"]
-                return Support(False, f"llama.cpp convert_hf_to_gguf.py cannot convert {model}: {first[0]}")
+                reason = f"llama.cpp convert_hf_to_gguf.py cannot convert {model}: {first[0]}"
+                return Support(False, reason, "unavailable_assets")  # no vocab GGUF
         return Support(True)
 
     def _vocab(self, raw: ReplayInput) -> _Vocab:

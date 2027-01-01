@@ -11,6 +11,11 @@ on:
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
+    inputs:
+      skip_comparison:
+        description: "Publish WITHOUT comparing with the live site. Only when it has no usable results (docs/PUBLISHING.md)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -31,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [vllm, sglang, llamacpp, transformers, ollama, mlx_lm]
+        engine: [vllm, vllm_rust, sglang, llamacpp, transformers, ollama, mlx_lm]
     env:
       ENGINE: ${{ matrix.engine }}
     steps:
@@ -75,49 +80,78 @@ jobs:
         id: setup
         run: |
           script="scripts/engines/${ENGINE}.sh"
-          if [ ! -f "$script" ]; then
-            echo "::notice title=${ENGINE} not run::no setup script ($script); this engine gets no column tonight"
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # Exit code 3: the engine cannot run on this platform (mlx_lm.sh when mlx does not import).
+          mkdir nightly-results
+          # Only mlx_lm has a documented platform skip. Missing scripts fail setup.
           code=0
           bash "$script" || code=$?
-          if [ "$code" -eq 3 ]; then
+          if [ "$ENGINE" = mlx_lm ] && [ "$code" -eq 3 ]; then
             echo "::notice title=${ENGINE} not run::$script says ${ENGINE} cannot run on $(uname -s) $(uname -m); this engine gets no column tonight"
+            echo "3" > nightly-results/mlx_lm.setup-exit
             echo "ready=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           [ "$code" -eq 0 ] || exit "$code"
           echo "ready=true" >> "$GITHUB_OUTPUT"
       - name: Make vocab-only GGUFs for Ollama (llama.cpp converter only)
+        id: vocab
         if: matrix.engine == 'ollama' && steps.setup.outputs.ready == 'true' && steps.gguf-cache.outputs.cache-hit != 'true'
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: bash scripts/engines/llamacpp.sh --no-harness
       - name: Prefetch pinned tokenizer and template files
+        id: prefetch
         if: steps.setup.outputs.ready == 'true'
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: uv run --no-project --with huggingface-hub==1.33.0 python scripts/engines/prefetch_hf.py
       - name: Replay the fixtures
+        id: replay
         if: steps.setup.outputs.ready == 'true'
         run: |
           set +e
-          uv run canitoolcall run --engine "$ENGINE" --out results --env HF_HUB_OFFLINE=1
+          uv run canitoolcall run --engine "$ENGINE" --out nightly-results --env HF_HUB_OFFLINE=1
           code=$?
           set -e
           # 0: everything passed. 1: conformance failures, which are the data this
           # workflow exists to publish. 2: usage or harness error, which fails the job.
           if [ "$code" -gt 1 ]; then exit "$code"; fi
-      - name: Upload results
-        if: ${{ !cancelled() && steps.setup.outputs.ready == 'true' }}
+      # The engine env and HF cache are warm here, so this engine's
+      # @pytest.mark.engine tests (always skipped in ci) run cheaply. Counts go to the
+      # job summary and to engine-tests/<engine>.json in the results artifact (a
+      # subdirectory: the site reads every top-level *.json as a results file).
+      # Zero executed tests fails the step. Rollout pilot: only transformers blocks
+      # publication on a failure here; the others report it and carry on. To make
+      # every engine block, set continue-on-error to false.
+      - name: Run ${{ matrix.engine }} engine tests offline
+        id: engine_tests
+        if: steps.setup.outputs.ready == 'true'
+        continue-on-error: ${{ matrix.engine != 'transformers' }}
+        env:
+          HF_HUB_OFFLINE: "1"
+        run: |
+          code=0
+          uv run pytest -q -p no:cacheprovider --engine "$ENGINE" --junitxml="$RUNNER_TEMP/engine-tests.xml" || code=$?
+          uv run python scripts/engine_tests_summary.py --engine "$ENGINE" --junit "$RUNNER_TEMP/engine-tests.xml" \
+            --pytest-exit "$code" --json "nightly-results/engine-tests/$ENGINE.json" --summary "$GITHUB_STEP_SUMMARY"
+      - name: Keep reports even after replay failure, or record the platform skip
+        id: reports
+        if: ${{ !cancelled() && (steps.replay.outcome != 'skipped' || steps.setup.outputs.ready == 'false') }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: results-${{ matrix.engine }}
-          path: results/*.json
-          if-no-files-found: warn
+          path: nightly-results/
+          if-no-files-found: error
           retention-days: 90
+      - name: Report failed engine stage
+        if: failure()
+        env:
+          STAGE: >-
+            ${{ steps.vocab.outcome == 'failure' && 'vocabulary build' ||
+                steps.prefetch.outcome == 'failure' && 'prefetch' ||
+                steps.replay.outcome == 'failure' && 'replay' ||
+                steps.engine_tests.conclusion == 'failure' && 'engine tests' ||
+                steps.reports.outcome == 'failure' && 'report upload' || 'setup' }}
+        run: echo "**$ENGINE** failed during $STAGE. See the job log for details." >> "$GITHUB_STEP_SUMMARY"
 
   site:
     name: build matrix site
@@ -125,6 +159,13 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      # Why status changes are not checked tonight; empty means they are. A fork has its
+      # own site or none, so comparing it with this project's site would be wrong. If the
+      # project moves, update this name and the site URLs below, or no night is compared.
+      NOT_COMPARED: >-
+        ${{ github.repository != 'redd34/canitoolcall' && 'this repository is not redd34/canitoolcall' ||
+            inputs.skip_comparison && 'a maintainer started this run with skip_comparison' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -132,26 +173,73 @@ jobs:
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
       - run: uv sync
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        id: download
         with:
           pattern: results-*
-          path: results
+          path: nightly-results
           merge-multiple: true
-      - name: Refuse to publish an empty matrix
+      # Fails closed: without verified published results nothing is validated or
+      # published, and the previous site stays. docs/PUBLISHING.md says how to recover.
+      - name: Fetch the published results to compare with
+        id: baseline
+        if: env.NOT_COMPARED == ''
+        shell: bash
         run: |
-          mkdir -p results
-          if ! compgen -G "results/*.json" > /dev/null; then
-            echo "::error::no engine produced a results file; keeping the previously deployed site"
+          uv run python scripts/carry_forward.py --site https://redd34.github.io/canitoolcall/ --out published-results 2>&1 |
+            tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Require complete reports, explained status changes and successful engine jobs
+        id: validate
+        env:
+          ENGINE_JOBS: ${{ needs.run.result }}
+        shell: bash
+        run: |
+          args=(--results nightly-results)
+          if [ -f nightly-results/mlx_lm.setup-exit ]; then
+            if [ "$(cat nightly-results/mlx_lm.setup-exit)" != 3 ]; then
+              echo "::error::invalid mlx_lm platform skip"
+              exit 1
+            fi
+            args+=(--skip mlx_lm)
+          fi
+          if [ -z "$NOT_COMPARED" ]; then
+            args+=(--previous published-results)
+          else
+            echo "**Status changes are not checked: $NOT_COMPARED.**" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          # Problems go to stderr; pipefail (shell: bash) keeps the validator's exit code.
+          uv run python scripts/validate_nightly.py "${args[@]}" 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$ENGINE_JOBS" != success ]; then
+            echo "::error::engine jobs did not succeed ($ENGINE_JOBS)"
             exit 1
           fi
-          ls -l results
       - name: Build the site from the results files
-        run: uv run canitoolcall matrix --results results --out site/_build --site-url https://redd34.github.io/canitoolcall/
+        id: build
+        run: uv run canitoolcall matrix --results nightly-results --out site/_build --site-url https://redd34.github.io/canitoolcall/
       - name: Publish the agent-facing files next to the matrix
         # llms.txt at the site root is where agents look for it (https://llmstxt.org).
         run: cp llms.txt AGENTS.md site/_build/
+      - name: Keep published links to retired result pages working
+        run: cp -R --update=none site/redirects/. site/_build/
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        id: upload
         with:
           path: site/_build
+      - name: Explain why publication stopped
+        if: failure()
+        env:
+          STAGE: >-
+            ${{ steps.download.outcome == 'failure' && 'artifact download' ||
+                steps.baseline.outcome == 'failure' && 'published results download (status changes could not be checked)' ||
+                needs.run.result != 'success' && 'engine jobs' ||
+                steps.validate.outcome == 'failure' && 'report validation or the status change check' ||
+                steps.upload.outcome == 'failure' && 'Pages artifact upload' ||
+                steps.build.outcome != 'skipped' && 'site build' || 'site setup' }}
+        run: |
+          {
+            echo "**Publication stopped during $STAGE.** Previous site, badges and timestamps are unchanged."
+            echo "Inspect the job logs and available engine artifacts for this run."
+            echo "Next steps: 'Troubleshoot a stopped nightly' and 'Unexplained status changes' in docs/PUBLISHING.md."
+          } >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
     name: deploy to GitHub Pages

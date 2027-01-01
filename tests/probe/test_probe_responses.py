@@ -72,7 +72,7 @@ def test_conforming_responses_server_passes_everything(mock_openai: Any) -> None
     assert all(not o.warnings for o in report.outcomes)
     assert {o.api for o in report.outcomes} == {"responses"}
     assert all("input" in b and "messages" not in b for _, b in mock_openai.requests)
-    assert len(mock_openai.requests) == 2 * n
+    assert len(mock_openai.requests) == 2 * (n + 1)  # call-id-roundtrip sends a follow-up request
 
 
 def test_responses_stream_accumulation_matches_nonstream(mock_openai: Any) -> None:
@@ -110,7 +110,8 @@ def test_both_apis_run_and_render_an_api_column(mock_openai: Any) -> None:
         "scenario",
         "non-stream",
         "stream",
-        "stream=non-stream",
+        "structural",
+        "match",
     ]
     assert [line.split() for line in lines if "single-call" in line] == [
         ["chat", "single-call", "pass", "pass", "pass"],

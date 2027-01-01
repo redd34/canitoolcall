@@ -100,13 +100,20 @@ FAMILY_PARSERS: dict[str, dict[str, str]] = {
         "mistralai/Mistral-Medium-3.5-128B": "mistral",
         "mistralai/Devstral-Small-2-24B-Instruct-2512": "mistral",
     },
+    "nemotron": {
+        "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16": "qwen3_coder",
+        "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-BF16": "qwen3_coder",
+        "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16": "qwen3_coder",
+        "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16": "qwen3_coder",
+        "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16": "qwen3_coder",
+    },
 }
 """Family -> reference model -> the parser mlx-lm 0.32.2 selects for it.
 
 Found on 2026-11-19 by running ``mlx_lm.utils.load_tokenizer`` on each
 ``family.json`` reference model at its pinned revision (Llama: the fixtures'
-unsloth mirrors). The adapter re-checks the selection at load time and fails
-as a harness error if it differs."""
+unsloth mirrors; Nemotron: 2026-12-21). The adapter re-checks the selection at
+load time and fails as a harness error if it differs."""
 
 NO_TEMPLATE: frozenset[str] = frozenset(
     {
@@ -305,17 +312,20 @@ class MlxLmAdapter(Adapter):
                 False,
                 f"mlx-lm 0.32.2 infers no tool parser for {model}: the repo ships no HF chat template "
                 "(mlx_lm.tokenizer_utils._infer_tool_parser), so mlx_lm.server returns calls as content",
+                "missing_parser",
             )
         if models is None:
             return Support(
                 False,
                 f"mlx-lm 0.32.2 has no tool parser for the {family} format "
                 "(mlx_lm/tool_parsers/; none is selected for its reference models)",
+                "missing_parser",
             )
         return Support(
             False,
             f"{model} is not a reference model whose mlx-lm parser was verified "
             f"(verified: {', '.join(sorted(models))})",
+            "unmapped_route",
         )
 
     # -- loading -------------------------------------------------------------

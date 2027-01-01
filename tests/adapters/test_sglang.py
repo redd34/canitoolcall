@@ -71,7 +71,7 @@ STRATEGIES = [s.id for s in DEFAULT_STRATEGIES]
 def test_registered_and_pinned() -> None:
     cls = adapter_class("sglang")
     assert cls is SglangAdapter
-    assert cls.pinned_version == "0.5.20"
+    assert cls.pinned_version == "1.0.1"
     assert cls.supports_text_deltas
 
 
@@ -79,6 +79,107 @@ def test_setup_smoke_test_hides_gpus() -> None:
     # sglang.sh's import smoke test failed with "No module named 'flashinfer'" on a host with a visible GPU.
     script = (ROOT / "scripts" / "engines" / "sglang.sh").read_text(encoding="utf-8")
     assert re.search(r'^CUDA_VISIBLE_DEVICES=-1 "\$PY" ', script, re.MULTILINE)
+
+
+def test_setup_reunpacks_when_the_pin_changes() -> None:
+    # An env built at the old pin kept its unpacked source: the guard only checked that sglang/ existed.
+    script = (ROOT / "scripts" / "engines" / "sglang.sh").read_text(encoding="utf-8")
+    assert 'if [ ! -d "$SRC_DIR/sglang-$SGLANG_VERSION.dist-info" ]; then' in script
+
+
+def _smoke_test_source() -> str:
+    script = (ROOT / "scripts" / "engines" / "sglang.sh").read_text(encoding="utf-8")
+    return script.split("<<'EOF'\n", 1)[1].split("\nEOF\n", 1)[0]
+
+
+def test_setup_smoke_test_checks_the_pin_and_deepseek_recipe() -> None:
+    script = (ROOT / "scripts" / "engines" / "sglang.sh").read_text(encoding="utf-8")
+    assert re.search(r'^CUDA_VISIBLE_DEVICES=-1 "\$PY" .* "\$SRC_DIR" "\$SGLANG_VERSION" <<', script, re.MULTILINE)
+    smoke = _smoke_test_source()
+    compile(smoke, "sglang.sh smoke test", "exec")
+    # SGLang imports deepseek-recipe lazily, so the serving_chat import does not prove it is installed.
+    assert re.search(r"^import deepseek_recipe\b", smoke, re.MULTILINE)
+    assert "if sglang.__version__ != sys.argv[2]:" in smoke
+
+
+def test_setup_pin_drift_regex_reads_pins_with_environment_markers() -> None:
+    # The regex ended in "$" and skipped SGLang 0.5.23's 'deepseek-recipe==0.2.0; (sys_platform == ...'.
+    found = re.search(r're\.match\(r"(Requires-Dist: [^"]+)", line\)', _smoke_test_source())
+    assert found
+    pin = re.compile(found.group(1))
+
+    def groups(line: str) -> tuple[str | None, ...] | None:
+        m = pin.match(line)
+        return m.groups() if m else None
+
+    assert groups("Requires-Dist: transformers==5.19.0") == ("transformers", "5.19.0", None)
+    marker = '(sys_platform == "linux" and platform_machine == "x86_64") or sys_platform == "darwin"'
+    assert groups(f"Requires-Dist: deepseek-recipe==0.2.0; {marker}") == ("deepseek-recipe", "0.2.0", marker)
+    # Extras keep their marker in group 3; the script skips lines whose marker names an extra.
+    assert groups('Requires-Dist: PyYAML==6.0.1; extra == "diffusion"') == ("PyYAML", "6.0.1", 'extra == "diffusion"')
+    assert '"extra ==" in (m.group(3) or "")' in _smoke_test_source()
+    assert groups("Requires-Dist: mistral-common>=1.11.5") is None
+    assert groups("Requires-Dist: requests") is None
+
+
+def test_engine_details_records_the_recipe_version(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The recipe package is the DeepSeek-V4/V4.1 parser since 0.5.23, so results record its version.
+    # 1.0.1 replaced deepseek-recipe with SGLang's own build of it.
+    import importlib.metadata
+    from types import SimpleNamespace
+
+    import canitoolcall.adapters.sglang as mod
+
+    fake = SimpleNamespace(
+        __file__=str(ROOT / "sglang" / "__init__.py"),
+        FunctionCallParser=SimpleNamespace(ToolCallParserEnum={}),
+        ReasoningParser=SimpleNamespace(DetectorMap={}),
+    )
+    monkeypatch.setattr(mod, "_mod", lambda name: fake)
+    monkeypatch.setattr(importlib.metadata, "version", lambda dist: f"{dist}-version")
+    assert SglangAdapter().engine_details()["deps"]["sgl-deepseek-recipe"] == "sgl-deepseek-recipe-version"
+
+
+def test_char_strategy_is_not_applicable_with_an_output_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
+    """DeepSeek-V4/V4.1 output is parsed from token ids: ``char:<seed>`` is refused, not given a result."""
+    from types import SimpleNamespace
+
+    adapter = SglangAdapter()
+    rp = SimpleNamespace(serving=SimpleNamespace(_encoding_output=lambda: object()))
+    monkeypatch.setattr(adapter, "_replay", lambda raw, tools, stream: rp)
+    with pytest.raises(NotImplementedError, match="token ids"):
+        adapter.parse_stream_text(None, ["a"], [])  # type: ignore[arg-type]
+
+
+def test_stream_passes_the_finish_reason_to_the_tool_parser() -> None:
+    # Since 1.0.1 the server raises for a call its detector dropped, but only when it gets the finish reason.
+    import asyncio
+    from types import SimpleNamespace
+
+    from canitoolcall.adapters.sglang import _StopPlan
+
+    seen: list[Any] = []
+
+    async def process(*args: Any, finish_reason: Any, stop_token_ids: Any, **kwargs: Any) -> Any:
+        seen.append((kwargs["flush"], finish_reason, stop_token_ids))
+        for chunk in ():
+            yield chunk
+
+    serving = SimpleNamespace(
+        reasoning_parser=None,
+        chat_wire=SimpleNamespace(new_response=lambda req, created: SimpleNamespace(observe=lambda i, c: None)),
+        _encoding_output=lambda: None,
+        _tool_call_parsing_active=lambda req: True,
+        _answer_started=lambda parser: False,
+        _process_tool_call_stream=process,
+    )
+    rp = SimpleNamespace(
+        serving=serving,
+        request=SimpleNamespace(stop_token_ids=None, separate_reasoning=True),
+        stop=_StopPlan("<|im_end|>", 7, appended=True, rule="test"),
+    )
+    asyncio.run(SglangAdapter._stream(rp, ["a", "b"], StreamAccumulator()))  # type: ignore[arg-type]
+    assert seen == [(False, None, None), (True, {"type": "stop", "matched": 7}, None)]
 
 
 def test_module_does_not_import_sglang() -> None:
@@ -99,27 +200,37 @@ def test_module_does_not_import_sglang() -> None:
 @pytest.mark.parametrize(
     ("family", "model", "tool_parser", "reasoning_parser"),
     [
-        ("qwen3-hermes", "Qwen/Qwen3-8B", "qwen25", "qwen3"),
-        ("qwen3-hermes", "Qwen/Qwen3-4B-Thinking-2507", "qwen25", "qwen3"),
-        ("qwen3-hermes", "Qwen/Qwen3-4B-Instruct-2507", "qwen25", None),
-        ("qwen3-hermes", "Qwen/Qwen2.5-7B-Instruct", "qwen25", None),
+        ("qwen3-hermes", "Qwen/Qwen3-8B", "qwen", "qwen3"),
+        ("qwen3-hermes", "Qwen/Qwen3-4B-Thinking-2507", "qwen", "qwen3"),
+        ("qwen3-hermes", "Qwen/Qwen3-4B-Instruct-2507", "qwen", None),
+        ("qwen3-hermes", "Qwen/Qwen2.5-7B-Instruct", "qwen", None),
         ("qwen3-xml", "Qwen/Qwen3-Coder-30B-A3B-Instruct", "qwen3_coder", None),
         ("qwen3-xml", "Qwen/Qwen3.6-35B-A3B", "qwen3_coder", "qwen3"),
         ("gpt-oss", "openai/gpt-oss-20b", "gpt-oss", "gpt-oss"),
         ("deepseek", "deepseek-ai/DeepSeek-V3.1", "deepseekv31", "deepseek-v3"),
         ("deepseek", "deepseek-ai/DeepSeek-V3.2", "deepseekv32", "deepseek-v3"),
         ("deepseek", "deepseek-ai/DeepSeek-V4-Flash", "deepseekv4", "deepseek-v4"),
+        ("deepseek", "deepseek-ai/DeepSeek-V4.1-Flash", "deepseekv41", "deepseek-v41"),
         ("deepseek", "deepseek-ai/DeepSeek-R1-0528", "deepseekv3", "deepseek-r1"),
         ("kimi", "moonshotai/Kimi-K2-Instruct-0905", "kimi_k2", None),
         ("kimi", "moonshotai/Kimi-K2.6", "kimi_k2", "kimi_k2"),
         ("kimi", "moonshotai/Kimi-K3", "kimi_k3", "kimi_k3"),
-        ("glm", "zai-org/GLM-4.5-Air", "glm45", "glm45"),
+        ("glm", "zai-org/GLM-4.5-Air", "glm", "glm45"),
         ("glm", "zai-org/GLM-4.7", "glm47", "glm45"),
         ("glm", "zai-org/GLM-5.3-Flash", "glm47", "glm45"),
         ("llama", "meta-llama/Llama-3.1-8B-Instruct", "llama3", None),
         ("mistral", "mistralai/Mistral-Small-3.2-24B-Instruct-2506", "mistral", None),
         ("mistral", "mistralai/Magistral-Small-2509", "mistral", "mistral"),
+        ("mistral", "mistralai/Ministral-3-14B-Reasoning-2512", "mistral", "mistral"),
+        ("mistral", "mistralai/Ministral-3-3B-Reasoning-2512", "mistral", "mistral"),
+        ("mistral", "mistralai/Ministral-3-14B-Instruct-2512", "mistral", None),
+        ("mistral", "mistralai/Devstral-Small-2-24B-Instruct-2512", "mistral", None),
         ("gemma4", "google/gemma-4-31B-it", "gemma4", "gemma4"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16", "qwen3_coder", "nemotron_3"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16", "qwen3_coder", "nemotron_3"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-BF16", "qwen3_coder", "nemotron_3"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16", "qwen3_coder", "nemotron_3"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16", "qwen3_coder", "nemotron_3"),
         ("minimax", "MiniMaxAI/MiniMax-M2.7", "minimax-m2", "minimax"),
         ("minimax", "MiniMaxAI/MiniMax-M2", "minimax-m2", "minimax"),
         ("minimax", "MiniMaxAI/MiniMax-M3", "minimax-m3", "minimax-m3"),
@@ -133,17 +244,17 @@ def test_parser_mapping(family: str, model: str, tool_parser: str, reasoning_par
     assert SglangAdapter().supports(family, model)
 
 
-def test_deepseek_v41_is_unsupported() -> None:
-    sup = SglangAdapter().supports("deepseek", "deepseek-ai/DeepSeek-V4.1-Flash")
-    assert not sup
-    assert sup.reason is not None and "V4.1" in sup.reason
-
-
 @pytest.mark.parametrize(
     ("family", "model"),
     [
         ("nope", "org/model"),
         ("llama", "meta-llama/Llama-2-7b-chat-hf"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-BF16"),
+        # Unverified Nemotron 3/3.5 repos: the rules name only the five checked templates.
+        ("nemotron", "nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-Base-BF16"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-GenRM"),
         ("minimax", "MiniMaxAI/MiniMax-M20"),
         ("minimax", "MiniMaxAI/MiniMax-M30"),
         ("minimax", "MiniMaxAI/MiniMax-M1-80k"),
@@ -157,7 +268,19 @@ def test_unknown_pairs_are_unsupported(family: str, model: str) -> None:
 
 
 def test_every_family_slug_is_mapped() -> None:
-    slugs = {"qwen3-hermes", "qwen3-xml", "gpt-oss", "deepseek", "kimi", "glm", "minimax", "llama", "mistral", "gemma4"}
+    slugs = {
+        "qwen3-hermes",
+        "qwen3-xml",
+        "gpt-oss",
+        "deepseek",
+        "kimi",
+        "glm",
+        "minimax",
+        "llama",
+        "mistral",
+        "gemma4",
+        "nemotron",
+    }
     assert set(PARSERS) == slugs
 
 
@@ -219,7 +342,7 @@ def test_exception_text() -> None:
 
 
 # --------------------------------------------------------------------------
-# engine tests (real SGLang 0.5.20 in .venvs/sglang)
+# engine tests (real SGLang 1.0.1 in .venvs/sglang)
 # --------------------------------------------------------------------------
 
 
@@ -246,8 +369,10 @@ class Worker:
         reply: dict[str, Any] = json.loads(line)
         return reply
 
-    def replay(self, fixture: Mapping[str, Any], family: Mapping[str, Any] | None) -> dict[str, Any]:
-        reply = self.ask({"op": "replay", "fixture": fixture, "family": family, "strategies": STRATEGIES})
+    def replay(
+        self, fixture: Mapping[str, Any], family: Mapping[str, Any] | None, strategies: list[str] = STRATEGIES
+    ) -> dict[str, Any]:
+        reply = self.ask({"op": "replay", "fixture": fixture, "family": family, "strategies": strategies})
         if not reply["ok"] and any(m in reply["error"] for m in CACHE_MISS):
             pytest.skip(f"{fixture['id']}: tokenizer/config not in the HF cache (run once with HF_HUB_OFFLINE=0)")
         assert reply["ok"], reply.get("error")
@@ -280,18 +405,18 @@ def test_engine_hello(worker: Worker) -> None:
     hello = worker.ask({"op": "hello"})
     assert hello["ok"] and hello["engine"] == "sglang"
     assert hello["version"] == SglangAdapter.pinned_version
-    assert hello["details"]["deps"]["transformers"] == "5.12.1"  # sglang 0.5.20 pins it
+    assert hello["details"]["deps"]["transformers"] == "5.19.0"  # sglang 1.0.1 pins it
 
 
 @pytest.mark.engine("sglang")
 def test_engine_parser_names_exist(engine_python_for: Path) -> None:
-    """Every PARSERS name is registered in SGLang 0.5.20."""
+    """Every PARSERS name is registered in SGLang 1.0.1."""
     code = r"""
 import json
 from canitoolcall.adapters.sglang import PARSERS
 from sglang.srt.function_call.function_call_parser import FunctionCallParser
 from sglang.srt.parser.reasoning_parser import ReasoningParser
-from sglang.srt.managers.schedule_batch import INIT_INCREMENTAL_DETOKENIZATION_OFFSET
+from sglang.srt.managers.incremental_detokenize import PROMPT_TAIL_LEN
 bad = []
 for fam, rules in PARSERS.items():
     for r in rules:
@@ -299,7 +424,7 @@ for fam, rules in PARSERS.items():
             bad.append((fam, r.tool_call_parser))
         if r.reasoning_parser and r.reasoning_parser not in ReasoningParser.DetectorMap:
             bad.append((fam, r.reasoning_parser))
-print(json.dumps({"bad": bad, "offset": INIT_INCREMENTAL_DETOKENIZATION_OFFSET}))
+print(json.dumps({"bad": bad, "offset": PROMPT_TAIL_LEN}))
 """
     out = subprocess.run(
         [str(engine_python_for), "-W", "ignore", "-c", code],
@@ -319,7 +444,7 @@ def test_engine_core_sample(worker: Worker) -> None:
     fam = load_families(SAMPLE_DIR)["qwen3-hermes"].to_dict()
     r = worker.replay(rec, fam)
     cfg = r["parser_config"]
-    assert (cfg["tool_call_parser"], cfg["reasoning_parser"]) == ("qwen25", "qwen3")
+    assert (cfg["tool_call_parser"], cfg["reasoning_parser"]) == ("qwen", "qwen3")
     assert cfg["tool_call_detector"] == "Qwen25Detector"
     assert cfg["tokenizer"]["revision"] == rec["tokenizer"]["revision"]
     assert cfg["skip_special_tokens"] is False  # tools present
@@ -336,13 +461,11 @@ def test_engine_core_sample(worker: Worker) -> None:
     assert _calls(r["nonstream"]) == expected
     assert r["nonstream"]["reasoning_content"].strip() == rec["expected"]["reasoning_content"]
     assert r["nonstream"]["content"] is None
-    for sid in ("token", "rand:1:8", "rand:2:8", "rand:3:8"):
+    # "one": on SGLang 0.5.20 and 0.5.23, when the whole output arrived in one delta, qwen25 streamed
+    # only the first call's name and no arguments. 1.0.0 steps the detector until a step makes no
+    # progress (BaseFormatDetector.parse_streaming_segments), so one delta now yields every call.
+    for sid in ("token", "rand:1:8", "rand:2:8", "rand:3:8", "one"):
         assert _calls(r["streams"][sid]) == expected, sid
-    # Observed with SGLang 0.5.20 (candidate discrepancy, untriaged): when the
-    # whole output arrives in one delta, qwen25 streams only the first call's
-    # name and no arguments.
-    assert [c["name"] for c in r["streams"]["one"]["tool_calls"]] == ["get_weather"]
-    assert r["streams"]["one"]["tool_calls"][0]["arguments_raw"] == ""
     assert r["skipped"] == {}
 
 
@@ -563,11 +686,74 @@ def test_engine_truncated_fixture_gets_no_stop_token(worker: Worker) -> None:
 
 
 @pytest.mark.engine("sglang")
-def test_engine_declines_deepseek_v41(worker: Worker) -> None:
-    fx, _ = _harmony_case([])
-    fx = {**fx, "id": "deepseek/v41", "family": "deepseek", "models": ["deepseek-ai/DeepSeek-V4.1-Flash"]}
-    r = worker.replay(fx, None)
-    assert r["supported"] is False and "V4.1" in r["reason"]
+@pytest.mark.parametrize(
+    ("fixture_id", "spec"), [("deepseek/v4-single-call", "dsv4"), ("deepseek/v41-parallel-two-calls", "dsv41")]
+)
+def test_engine_deepseek_v4_output_goes_through_recipe(worker: Worker, fixture_id: str, spec: str) -> None:
+    """With the deepseekv4/deepseekv41 parsers, SGLang (since 0.5.23) parses output token ids with
+    deepseek-recipe (serving_deepseek_recipe.py), not the text detectors."""
+    fx, fam = _corpus_fixture(fixture_id)
+    r = worker.replay(fx, fam, [*STRATEGIES, "char:0"])
+    assert r["supported"]
+    cfg = r["parser_config"]
+    assert cfg["chat_encoding_spec"] == spec
+    assert cfg["output_adapter"] == "DeepSeekRecipeChatEncodingAdapter"
+    expected = _expected_calls(fx)
+    assert _calls(r["nonstream"]) == expected
+    for sid in ("one", "token", "rand:1:8"):
+        assert _calls(r["streams"][sid]) == expected, sid
+    # The server never sees text deltas for these models: char:<seed> is skipped, not scored.
+    assert "char:0" not in r["streams"]
+    assert "token ids" in r["skipped"]["char:0"]
+
+
+@pytest.mark.engine("sglang")
+def test_engine_text_parsers_have_no_output_adapter(worker: Worker) -> None:
+    fx, fam = _corpus_fixture("deepseek/v32-single-call")
+    r = worker.replay(fx, fam)
+    assert r["parser_config"]["chat_encoding_spec"] == "dsv32"
+    assert r["parser_config"]["output_adapter"] is None
+
+
+@pytest.mark.engine("sglang")
+def test_engine_kimi_k3_streams_on_its_own_wire(worker: Worker) -> None:
+    """Since 1.0.0 Kimi-K3 has a chat encoding adapter (serving_kimi_k3.py) with no output adapter: the
+    kimi_k3 text parsers still parse, and the stream goes out on KimiK3ChatWire."""
+    fx, fam = _corpus_fixture("kimi/k3-single-call")
+    r = worker.replay(fx, fam)
+    cfg = r["parser_config"]
+    assert (cfg["chat_encoding_spec"], cfg["output_adapter"], cfg["chat_wire"]) == ("kimi_k3", None, "KimiK3ChatWire")
+    expected = _expected_calls(fx)
+    assert _calls(r["nonstream"]) == expected
+    for sid in ("one", "token", "rand:1:8"):
+        assert _calls(r["streams"][sid]) == expected, sid
+    fx, fam = _corpus_fixture("qwen3-hermes/single-call-thinking")
+    assert worker.replay(fx, fam)["parser_config"]["chat_wire"] == "OpenAIChatWire"
+
+
+@pytest.mark.engine("sglang")
+def test_engine_ministral3_reasoning_separates_think_block(worker: Worker) -> None:
+    """Ministral-3-*-Reasoning gets --reasoning-parser mistral, so [THINK]…[/THINK] is reasoning, not content."""
+    fx, fam = _corpus_fixture("mistral/llamacpp-ministral3-reasoning-call")
+    r = worker.replay(fx, fam)
+    cfg = r["parser_config"]
+    assert (cfg["reasoning_parser"], cfg["reasoning_detector"]) == ("mistral", "MistralDetector")
+    assert cfg["reasoning_effort"] is None  # the server refuses any effort for this tokenizer
+    expected = _expected_calls(fx)
+    for parse in (r["nonstream"], *r["streams"].values()):
+        assert parse["reasoning_content"] == fx["expected"]["reasoning_content"]
+        assert not parse["content"]
+        assert _calls(parse) == expected
+
+
+@pytest.mark.engine("sglang")
+def test_engine_ministral3_call_without_think_block_is_a_call(worker: Worker) -> None:
+    """A call with no [THINK] block before it goes to the tool parser, not to reasoning."""
+    fx, fam = _corpus_fixture("mistral/llamacpp-ministral3-parallel")
+    r = worker.replay(fx, fam)
+    for parse in (r["nonstream"], *r["streams"].values()):
+        assert _calls(parse) == _expected_calls(fx)
+        assert not parse["reasoning_content"]
 
 
 def _corpus() -> list[Any]:

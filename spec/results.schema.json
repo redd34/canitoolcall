@@ -2,12 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://canitoolcall.dev/spec/0.1/results.schema.json",
   "title": "CanIToolCall run results",
-  "description": "Output of `canitoolcall run --engine E`: one file per engine run, written to results/<engine>-<engine_version>.json. The matrix site is built ONLY from these files.",
+  "description": "Output of `canitoolcall run --engine E`: one file per engine run, written to results/<engine>-<engine_version>.json, or results/<engine>-<engine_version>-<run_id prefix>.json when that name already holds another run. The matrix site is built ONLY from these files.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "canitoolcall_version", "engine", "run", "cases", "summary"],
   "properties": {
-    "schema_version": { "const": "0.1" },
+    "schema_version": { "enum": ["0.1", "0.2"], "description": "0.2 added the optional run identity fields (run.run_id ... run.checks). Readers treat a missing identity field as unknown." },
     "canitoolcall_version": { "type": "string" },
     "engine": {
       "type": "object",
@@ -36,7 +36,25 @@
           "items": { "type": "string" },
           "description": "Strategies that ran but do not count toward case status for this engine: char:<seed> always, and multi-token strategies (one, special, rand:<seed>:<max> with max > 1) for engines whose server streams one token per event (engine.details.tokens_per_step = \"one\")."
         },
-        "normalization": { "type": "string", "description": "Name of the normalization policy used for soft comparisons (see spec/README.md)." }
+        "normalization": { "type": "string", "description": "Name of the normalization policy used for soft comparisons (see spec/README.md)." },
+        "run_id": { "type": ["string", "null"], "pattern": "^[0-9a-f]{32}$", "description": "Unique id of this replay (random), so runs sharing an engine version stay distinct." },
+        "track": { "enum": ["release", "development", null], "description": "Engine source: release (the pinned release or build), development (unreleased source, a PR overlay or a dev build), null if unknown." },
+        "suite_commit": { "type": ["string", "null"], "pattern": "^[0-9a-f]{40,64}$", "description": "Git commit of the canitoolcall checkout that ran; null outside a git checkout (installed package: see canitoolcall_version)." },
+        "suite_dirty": { "type": ["boolean", "null"], "description": "Whether that checkout had uncommitted changes to tracked files; null when suite_commit is null." },
+        "dependencies_digest": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$", "description": "sha256 over the sorted, newline-joined name==version of every distribution importable by the engine interpreter (canitoolcall excluded), computed inside the worker." },
+        "families_digest": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$", "description": "sha256 over the selected families' slugs and canonical family.json (null for a missing family.json)." },
+        "selection": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["families", "tags", "ids"],
+          "properties": {
+            "families": { "type": "array", "items": { "type": "string" } },
+            "tags": { "type": "array", "items": { "type": "string" } },
+            "ids": { "type": "array", "items": { "type": "string" }, "description": "fnmatch patterns." }
+          },
+          "description": "Fixture filters of the run; an empty list means no filter. Fixture paths are not recorded. The selected IDs are the cases' fixture_id values."
+        },
+        "checks": { "type": ["array", "null"], "items": { "type": "string" }, "description": "Check registry in reporting order; with normalization, the check policy." }
       }
     },
     "cases": {
@@ -120,6 +138,10 @@
         "family": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]*$" },
         "status": { "$ref": "#/$defs/status", "description": "Worst status over the checks of realistic strategies (fail > error > soft_pass > pass); synthetic rows (run.synthetic_strategies) are reported but never counted. unsupported if the adapter does not support the family/model." },
         "reason": { "type": ["string", "null"], "description": "Why the adapter declined the family/model (status unsupported)." },
+        "reason_code": {
+          "enum": ["missing_parser", "unmapped_route", "unavailable_assets", "unsupported_assumption", "unknown"],
+          "description": "Machine-readable class of `reason` (status unsupported), stated by the adapter: the engine has no parser, the adapter does not map the engine's route, a replay asset is unavailable, or the adapter does not implement the fixture's replay conditions. `unknown` when the adapter gave none. Absent in reports written before it existed (see spec/README.md)."
+        },
         "parser_config": { "type": "object", "description": "Exact parser configuration used (parser names, template source + sha256, reasoning/thinking flags, tokenizer mode)." },
         "checks": { "type": "array", "items": { "$ref": "#/$defs/check" } },
         "skipped_strategies": {

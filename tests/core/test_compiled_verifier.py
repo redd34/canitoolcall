@@ -36,7 +36,6 @@ def test_commit_accepts_full_sha():
         {"cases": [None]},
         {"cases": [{"fixture_id": "", "status": "pass"}]},
         {"cases": [{"fixture_id": "a", "status": "unknown"}]},
-        {"cases": [{"fixture_id": "a", "status": "unsupported"}]},
         {"cases": [{"fixture_id": "a", "status": "pass"}] * 2},
     ],
 )
@@ -56,17 +55,19 @@ def test_replay_failure_does_not_hide_behind_valid_json(tmp_path):
 @pytest.mark.parametrize("head", [{}, {"other": "pass"}, {"a": "unsupported"}])
 def test_dropped_or_unsupported_cases_do_not_count_as_improvements(head):
     with pytest.raises(RuntimeError):
-        compiled.compare({"a": "pass"}, head)
+        compiled.compare({"a": "pass"}, head, {"a"})
 
 
 def test_comparison_counts_real_regressions_and_fixes():
     value = compiled.compare(
-        {"a": "pass", "b": "fail", "c": "unsupported"}, {"a": "error", "b": "soft_pass", "c": "unsupported"}
+        {"a": "pass", "b": "fail", "c": "unsupported"},
+        {"a": "fail", "b": "soft_pass", "c": "unsupported"},
+        {"a", "b", "c"},
     )
     assert value == {
         "fixtures": 3,
         "unsupported": 1,
-        "changed": [("a", "pass", "error"), ("b", "fail", "soft_pass")],
+        "changed": [("a", "pass", "fail"), ("b", "fail", "soft_pass")],
         "fixed": 1,
         "regressed": 1,
     }

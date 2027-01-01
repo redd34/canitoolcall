@@ -50,8 +50,11 @@ def test_matrix_delegates_to_matrix_module(
         *,
         fixtures_dir: Path | None = None,
         site_url: str | None = None,
+        attempt: object = None,
     ) -> Path:
-        seen.update(results=results, out=out, templates=templates, fixtures_dir=fixtures_dir, site_url=site_url)
+        seen.update(
+            results=results, out=out, templates=templates, fixtures_dir=fixtures_dir, site_url=site_url, attempt=attempt
+        )
         return out / "index.html"
 
     monkeypatch.setattr(canitoolcall.matrix, "render_site", fake_render)
@@ -63,6 +66,7 @@ def test_matrix_delegates_to_matrix_module(
         "templates": None,
         "fixtures_dir": None,
         "site_url": None,
+        "attempt": None,
     }
     assert "index.html" in capsys.readouterr().out
     rc = main(["matrix", "--results", str(tmp_path / "r"), "--out", str(tmp_path / "o"), "--fixtures", "fx"])
@@ -111,6 +115,22 @@ def test_run_passes(
     assert (tmp_path / "res" / "reference-1.0.json").is_file()
     assert "reference 1.0: 4 case(s)" in out
     assert "pass=3" in out and "unsupported=1" in out
+
+
+def test_run_records_track_and_keeps_earlier_run(
+    tmp_path: Path, corpus: Path, reference_adapter_spec: str, reference_env: dict[str, str]
+) -> None:
+    from canitoolcall.results import RunResults
+
+    res = tmp_path / "res"
+    assert main(_run_args(corpus, res, reference_adapter_spec, reference_env, "--strategy", "one")) == EXIT_OK
+    args = _run_args(corpus, res, reference_adapter_spec, reference_env, "--strategy", "one", "--track", "development")
+    assert main(args) == EXIT_OK
+    runs = {p.name: RunResults.load(p) for p in res.glob("*.json")}
+    assert len(runs) == 2
+    assert runs.pop("reference-1.0.json").run.track == "release"
+    (dev,) = runs.values()
+    assert dev.run.track == "development"
 
 
 def test_run_failures_exit_1(

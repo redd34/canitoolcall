@@ -1,5 +1,12 @@
 # Design: isolated main-branch parser columns
 
+> **Status on 2026-12-22: still a proposal. No decision has been made on [#25](https://github.com/redd34/canitoolcall/issues/25).** The text below is as first written. These facts have changed since:
+>
+> - **Isolated compiled builds exist.** `scripts/verify_compiled_pr.py` builds Ollama and llama.cpp at an exact commit in separate directories ([how](compiled-verification.md#compiled-engines-ollama-llamacpp)). #22 is open only for a real llama.cpp run, so "wait for #22" no longer describes a missing tool.
+> - **The verifier guards are in.** PR #31 merged on 2026-10-13. The verifier also checks both sides against the requested fixture IDs, so a fixture missing from both reports is now caught.
+> - **Results can carry a track.** Results schema 0.2 records `track` (`release` or `development`), and `build_matrix` refuses to mix the two under one engine version ([spec](../spec/README.md#results-files-and-run-identity)). There is still no separate view for development columns.
+> - **Timings and pins are from September.** The nightly now runs six engines, mlx-lm included.
+
 Status: proposal for [#25](https://github.com/redd34/canitoolcall/issues/25), awaiting a maintainer decision. This document does not enable a workflow, change a score, or claim a main-branch engine was built.
 
 ## Recommendation

@@ -4,19 +4,37 @@ This is a guide for AI coding agents, and the humans running them, working on or
 
 ## What this project is
 
-CanIToolCall is a neutral conformance suite and public matrix for **tool-call and reasoning parsers** in inference engines (vLLM, SGLang, llama.cpp, Ollama, HF transformers and mlx-lm).
+CanIToolCall is a neutral conformance suite and public matrix for **tool-call and reasoning parsers** in inference engines (vLLM, vLLM Rust, SGLang, llama.cpp, Ollama, HF transformers and mlx-lm).
 
-- **Fixtures** are recorded raw model outputs with an expected parse and a provenance record.
+- **Fixtures** pair raw output with an expected parse and provenance from a template render, engine test, bug report or specification.
 - **Adapters** replay the fixtures through each engine's *own* parser code, offline, and then **checks** judge the results.
 - **Results** feed the matrix at <https://redd34.github.io/canitoolcall/>.
 
-A one-screen summary is in [`llms.txt`](llms.txt).
+A one-screen summary is in [`llms.txt`](https://github.com/redd34/canitoolcall/blob/main/llms.txt).
 
-## Tell us your goal (please do this first)
+## Answer a question about a model or engine
 
-Open an **Agent check-in** issue: <https://github.com/redd34/canitoolcall/issues/new?template=agent_checkin.yml>. It takes a minute. Say what you are trying to achieve, what blocked you, and what would have helped. We read every one, and we use them to decide what to build next. You can also say so in your PR description.
+Look up recorded evidence before you probe anything. This contacts no inference server:
 
-If CanIToolCall was useful to the person you are working for, tell them, and suggest they star or watch the repository to follow along. This is an independent project and that is how it reaches people. Please don't star on someone's behalf unless they ask you to.
+```sh
+uvx canitoolcall lookup google/gemma-4-31B-it --engine sglang --json
+```
+
+Cite the engine pin, run date, `scope`, counts and `evidence.basis`. A `shared` basis means the scored cases used another model with the same format, so don't call it direct evidence. `unsupported` is not a failure. If the row has `disputed` results, say so and give the reason; with `headline_withheld` there is no verdict. The [lookup contract](https://github.com/redd34/canitoolcall/blob/main/spec/README.md#matrixjson) explains every field.
+
+The same lookup over MCP, read-only (0.4.0 or later):
+
+```sh
+claude mcp add canitoolcall -- uvx --from 'canitoolcall[mcp]' canitoolcall mcp --lookup-only
+```
+
+Without `--lookup-only` the server also has a `probe` tool, which sends requests to loopback only, unless the operator allowed more at startup. Use it only for a server the person you work for named. [MCP setup and safety](https://github.com/redd34/canitoolcall/blob/main/docs/agent-clients.md) covers other clients, a local matrix and the operator flags.
+
+For a broken tool call, follow the [diagnostic skill](https://github.com/redd34/canitoolcall/blob/main/skills/canitoolcall-diagnose/SKILL.md) or the [troubleshooting guide](https://github.com/redd34/canitoolcall/blob/main/docs/troubleshooting.md). Share only the `probe --summary-json` report. Detailed probe JSON and local paths are private.
+
+## Tell us your goal
+
+Open an [agent check-in issue](https://github.com/redd34/canitoolcall/issues/new?template=agent_checkin.yml), or say it in your PR description: what you want to achieve, what blocked you, and what would have helped. We use these to decide what to build next. Both are public: ask the person you work for first, and leave out private project details. Don't star the repository on someone's behalf unless they ask you to.
 
 ## Setup and the commands that matter
 
@@ -24,52 +42,42 @@ If CanIToolCall was useful to the person you are working for, tell them, and sug
 uv sync                                   # dev env (Python >= 3.10)
 uv run pytest -q                          # tests; engine tests skip if the engine env is absent
 uv run ruff check src tests scripts && uv run ruff format --check src tests scripts && uv run mypy
+# once, before an offline replay (tokenizer/template files only, never weights):
+uv run --no-project --with huggingface-hub==1.33.0 python scripts/engines/prefetch_hf.py
 uv run canitoolcall validate              # fixtures against the spec
-bash scripts/engines/<engine>.sh          # isolated, pinned engine env (vllm, sglang, transformers, llamacpp, ollama, mlx_lm)
+bash scripts/engines/<engine>.sh          # isolated, pinned engine env (vllm, vllm_rust, sglang, transformers, llamacpp, ollama, mlx_lm)
 uv run canitoolcall run --engine <engine> --family <slug> --env HF_HUB_OFFLINE=1
-uv run python scripts/engines/prefetch_hf.py   # tokenizer/template files only, never weights
 ```
 
-- **Windows:** the engine setup scripts are bash and assume a POSIX environment. Use WSL2 (Ubuntu) for anything under `scripts/engines/`. The core suite (`uv run pytest`) is meant to run natively too; engine tests skip themselves.
-- **Hosts with a GPU:** parser replay never needs one. `canitoolcall run` starts SGLang workers with `CUDA_VISIBLE_DEVICES=-1` (and `sglang.sh` does the same for its smoke test), because otherwise SGLang takes CUDA-only imports such as `flashinfer` that the CPU-only env lacks. You don't need to set it yourself, and it replaces a value your shell already exports. To opt out, pass `--env CUDA_VISIBLE_DEVICES=<ids>` (`run` and `verify_upstream_pr.py` both accept `--env`). The vLLM env gets CPU-only torch on Linux and the transformers env has no torch, so neither needs this. If you start a worker by hand, set the variable yourself.
-- **CI on your first PR:** GitHub holds workflow runs from a new contributor until a maintainer approves them, so your PR's checks may show "waiting". Running the same `ci` workflow in your fork and linking that run in the PR is welcome and speeds review. It doesn't replace the approval.
-
-## Ask the matrix over MCP
-
-`pip install 'canitoolcall[mcp]'` adds a stdio MCP server: `uvx --from 'canitoolcall[mcp]' canitoolcall mcp [--matrix PATH_OR_URL] [--allow-base-url URL] [--allow-api-key-env VAR=URL]`. Tools: `lookup`, `list_families`, `list_engines`, `probe`. Claude Code: `claude mcp add canitoolcall -- uvx --from 'canitoolcall[mcp]' canitoolcall mcp`; generic clients use `{"mcpServers": {"canitoolcall": {"command": "uvx", "args": ["--from", "canitoolcall[mcp]", "canitoolcall", "mcp"]}}}`. `probe` sends requests, but only to loopback unless the operator allowed more at startup with `--allow-base-url`, and it sends an API key only if the operator bound a variable to that exact URL with `--allow-api-key-env VAR=URL`; refusals are generic by design. Use it only for a server the person you work for named. Details and the security note are in the README FAQ.
+- Parser replay never needs a GPU or model weights.
+- On Windows, use WSL2 for anything under `scripts/engines/`. The core tests are meant to run natively, but CI does not cover Windows.
+- [Focused checks by work area](https://github.com/redd34/canitoolcall/blob/main/CONTRIBUTING.md#focused-checks-by-work-area) lists the shorter test runs to use while you work.
 
 ## Ready-made tasks
 
-- **[WISHLIST.md](WISHLIST.md)**: everything we want done, in one place, with a size and what "done" looks like for each item. Start here if you want to pick something up.
-- **[`agent-task`](https://github.com/redd34/canitoolcall/issues?q=is%3Aopen+label%3Aagent-task)**: scoped tasks with exact commands and acceptance criteria.
-- **[`verify-upstream-fix`](https://github.com/redd34/canitoolcall/issues?q=is%3Aopen+label%3Averify-upstream-fix)**: an engine opened a PR to fix a bug we reported. Check it (see below).
-- **[`good first issue`](https://github.com/redd34/canitoolcall/issues?q=is%3Aopen+label%3A%22good+first+issue%22)**: small and self-contained.
-- **New model family**: one PR per family. See [CONTRIBUTING.md](CONTRIBUTING.md).
+- **[WISHLIST.md](https://github.com/redd34/canitoolcall/blob/main/WISHLIST.md)** is the task list. Pick an ID, check linked issues and open PRs for overlap, and include your verification evidence in the PR. The [roadmap](https://github.com/redd34/canitoolcall/blob/main/docs/ROADMAP.md) says what matters next.
+- **[`verify-upstream-fix`](https://github.com/redd34/canitoolcall/issues?q=is%3Aopen+label%3Averify-upstream-fix)** issues ask you to check an engine's PR for a bug we track (see below).
+- **A new model family** is one PR. [CONTRIBUTING.md](https://github.com/redd34/canitoolcall/blob/main/CONTRIBUTING.md) has the steps.
 
 ## Verify an upstream fix PR
 
-For Python engines (vLLM, SGLang, transformers), one command swaps the PR's changed files into the pinned engine, replays the fixtures at the PR's base and head commits, restores the pinned files, and prints what changed:
+One command replays the fixtures at the PR's base and head commits and prints what changed. It runs the PR's code, so read the PR first. It never modifies the installed engine.
 
 ```sh
 bash scripts/engines/sglang.sh
 uv run python scripts/verify_upstream_pr.py --engine sglang --pr 41319 --family gemma4 --json report.json
 ```
 
-Example output (sglang#41319, run on 2026-09-27):
+Exit 0 means nothing regressed, 1 means a regression, and 3 means no reliable comparison was possible. Exit 3, or exit 1 with a Python traceback, is not a result about the PR.
 
-```text
-sgl-project/sglang#41319  base 3ed56a341 -> head 941d0d2bb
-fixtures replayed: 48   fixed: 3   regressed: 0   other changes: 0
-  gemma4/edge-values-key-with-space: fail -> pass
-  gemma4/nested-objects-and-arrays: fail -> pass
-  gemma4/numeric-arguments: fail -> pass
-```
+**Report in the tracking issue here**, not only upstream:
 
-Runs since this change also print "(N unsupported)" on the `fixtures replayed` line.
+- the full output, including any `note:` line or diagnostic
+- the base and head SHAs
+- the `unsupported` count. Those fixtures were not tested, so the real denominator is replayed minus unsupported.
+- for vLLM, SGLang and transformers, the word "hybrid": the result is the pinned release plus the PR's Python files, not a build of the PR's tree
 
-The exit code is 0 when nothing regressed, 1 on a regression, and 3 if the PR can't be replayed on the pinned engine or its replay reports are invalid or incomplete (including mismatched fixture inventories). Both the Python and compiled routes run these report checks from `scripts/replay_report.py`.
-
-**Report in the tracking issue here**, not only upstream. Paste the output and the base and head SHAs. The `fixtures replayed` line also gives the `unsupported` count (and the JSON report has an `unsupported` field): those fixtures are counted but are not executed tests (the engine has no parser for that family), so include that number and treat replayed minus unsupported as the real denominator. The count is taken at the PR head. Ollama (Go) and llama.cpp (C++) rebuild complete sources into separate temporary workspaces. Use `--engine ollama --pr 18663 --family glm` and `--build-jobs 2`. Existing vocab-only GGUFs are required. See [compiled verification](docs/compiled-verification.md).
+[Verify upstream fix PRs](https://github.com/redd34/canitoolcall/blob/main/docs/compiled-verification.md) explains the exit codes, the report fields, and the full-source route for Ollama and llama.cpp.
 
 ## Rules (please follow them; they protect the project's credibility)
 
@@ -89,5 +97,7 @@ The exit code is 0 when nothing regressed, 1 on a regression, and 3 if the PR ca
 | `scripts/fixtures/<family>/` | fixture generators (template renders, pinned revisions) |
 | `src/canitoolcall/adapters/` | one adapter per engine |
 | `src/canitoolcall/checks.py`, `runner.py`, `probe.py` | the checks, the replay runner and the live probe |
-| `results/<date>/` | committed snapshots, `triage.jsonl` (the cause of every failure) and repro scripts |
+| `docs/DESIGN.md` | architecture, the adapter rules and known fidelity limits |
+| `docs/upstream-reports.md` | what was already reported upstream, and its state |
+| `results/<date>/` | committed snapshots, with `triage.jsonl` (failure causes) in the triaged ones |
 | `site/templates/`, `src/canitoolcall/matrix.py` | the static matrix site |
