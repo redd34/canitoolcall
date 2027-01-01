@@ -233,6 +233,8 @@ def test_module_does_not_import_sglang() -> None:
         ("nemotron", "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16", "qwen3_coder", "nemotron_3"),
         ("minimax", "MiniMaxAI/MiniMax-M2.7", "minimax-m2", "minimax"),
         ("minimax", "MiniMaxAI/MiniMax-M2", "minimax-m2", "minimax"),
+        ("minimax", "MiniMaxAI/MiniMax-M3", "minimax-m3", "minimax-m3"),
+        ("minimax", "MiniMaxAI/MiniMax-M3.1-Flash", "minimax-m3", "minimax-m3"),
     ],
 )
 def test_parser_mapping(family: str, model: str, tool_parser: str, reasoning_parser: str | None) -> None:
@@ -253,7 +255,9 @@ def test_parser_mapping(family: str, model: str, tool_parser: str, reasoning_par
         ("nemotron", "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16"),
         ("nemotron", "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-Base-BF16"),
         ("nemotron", "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-GenRM"),
-        ("minimax", "MiniMaxAI/MiniMax-M3"),
+        ("minimax", "MiniMaxAI/MiniMax-M20"),
+        ("minimax", "MiniMaxAI/MiniMax-M30"),
+        ("minimax", "MiniMaxAI/MiniMax-M1-80k"),
         ("seed-oss", "ByteDance-Seed/Seed-OSS-36B-Instruct"),
     ],
 )

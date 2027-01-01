@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- MiniMax-M3 and M3.1-Flash in the `minimax` family ([#4](https://github.com/redd34/canitoolcall/issues/4)), as a second sub-format (`m3-xml`, tag `x-m3`, IDs `minimax/m3-*`). There are 28 new fixtures, 616 in total: 22 renders through the pinned MiniMax-M3 chat template (rev `d95e30c`; M3.1-Flash is checked to render identically) and 6 token-prefix truncations. vLLM and vLLM Rust (`minimax_m3`) and SGLang (`minimax-m3`) replay them with their M3 tool and reasoning parsers. llama.cpp, Ollama, transformers and mlx-lm report them `unsupported`. The M2.x fixtures and their results are unchanged. [Results and failures](docs/formats/minimax.md#m3-results).
+- **These 28 fixtures are not Apache-2.0.** They are under the MiniMax Community License for MiniMax M3, which grants non-commercial use and sets conditions for commercial use. They ship in the wheel, with the license in `LICENSES/minimax-m3-community.txt`. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md#minimax-m3-fixtures).
+
+### Fixed
+
+- SGLang parser rules no longer match a model name that continues with another digit, so `MiniMax-M20` is not treated as `MiniMax-M2`. No model in the corpus is affected.
+
 ## [0.5.0] - 2027-01-01
 
 Two new commands: `canitoolcall replay` says whether the parser or the model broke a captured tool call, and

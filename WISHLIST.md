@@ -53,7 +53,7 @@ One engine per PR. Replay the same corpus before and after, and explain the full
 | R02 | Fresh snapshot with triage | P1 | L | C02, Q05 | One snapshot at the current pins. November findings carry over where the failure is identical, and are marked as carried. Published and reported failures are triaged first. The rest are counted as unreviewed. |
 | P08 | Finish the probe fixes | P1 | M | — | A malformed reply is a failure, not a traceback. Loopback servers get one request at a time by default. One run each on a real Ollama and `llama-server` is recorded. |
 | N10 | Harden the release | P1 | S | — | `check_release.py` fails on mismatched versions or missing notes. Build tools are pinned. The maintainer sets a rule that release tags cannot be moved, except `v0`. |
-| C06 | MiniMax M3 · [#4](https://github.com/redd34/canitoolcall/issues/4), [PR #66](https://github.com/redd34/canitoolcall/pull/66) | P1 | M | License decision | If M3 fixtures may ship, the PR is rebased and replayed on current pins. If not, it is closed and its separate SGLang rule fix is kept. |
+| C16 | MiniMax M3 with thinking enabled · [#4](https://github.com/redd34/canitoolcall/issues/4) | P2 | M | — | The adapters send `thinking: true` to the template and parsers as `thinking_mode: "enabled"`, and M3 fixtures whose prompt already opens `<mm:think>` are replayed on vLLM, vLLM Rust and SGLang. |
 | C03 | llama.cpp pin and harness port | P2 | L | Q03 | The harness builds on a release tag and records whether the server's grammar allows each fixture. MiniMax and a PR verification ([#22](https://github.com/redd34/canitoolcall/issues/22)) are run on it. |
 | C10 | Explicit finish handling · [#9](https://github.com/redd34/canitoolcall/issues/9) | P2 | M | C02 | Adapters other than SGLang and llama.cpp honour `finish`, or state why they cannot. |
 | C09 | Llama 4 template · [#6](https://github.com/redd34/canitoolcall/issues/6) | P2 | M | — | An authoritative, redistributable template with pinned provenance, or the blocker written down. |
@@ -72,7 +72,7 @@ Not planned. Open an issue if one of these would help you, and say how.
 
 ## Retired IDs
 
-IDs are never reused. Finished: A01–A05, C04, C05, C13, D01–D05, E01–E09, I01, I06, I07, N01–N07, P01–P06, Q01, Q02, R01, R03, R04. Merged into other rows: A06 (docs cleanup), C07 and V02 (C03), C08 (C02), D06 (R02), V04 (C13). Dropped: V01, because vLLM deleted the file that PR changes, and I09, because promotion is on hold.
+IDs are never reused. Finished: A01–A05, C04, C05, C06, C13, D01–D05, E01–E09, I01, I06, I07, N01–N07, P01–P06, Q01, Q02, R01, R03, R04. Merged into other rows: A06 (docs cleanup), C07 and V02 (C03), C08 (C02), D06 (R02), V04 (C13). Dropped: V01, because vLLM deleted the file that PR changes, and I09, because promotion is on hold.
 
 ## Other ways to help
 

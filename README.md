@@ -105,7 +105,7 @@ flowchart TB
     T["Official chat-template<br/>renders"] --> F
     E["Engine test-suite<br/>cases"] --> F
     B["Public bug<br/>reports"] --> F
-    F["Fixture (588 total, each with provenance)<br/>raw output · token ids · tools · expected parse"]
+    F["Fixture (616 total, each with provenance)<br/>raw output · token ids · tools · expected parse"]
     F --> N["Parse once,<br/>non-streaming"]
     F --> K["Stream it, split 8 ways<br/>one · special · token · 5 seeded random"]
     N --> P["Each engine's own parser code<br/>vLLM · vLLM Rust · SGLang · llama.cpp · Ollama · transformers · mlx-lm<br/>pinned versions · offline · no GPU · no weights"]
@@ -191,7 +191,7 @@ uv run canitoolcall matrix              # renders site/_build/index.html from re
 
 ## For engine maintainers: vendor the fixtures
 
-`pip install canitoolcall` includes the fixtures, schemas and a pytest plugin that stays inactive until a test asks for it. Follow the [pytest guide](docs/pytest-integration.md) and test streaming too.
+`pip install canitoolcall` includes the fixtures, schemas and a pytest plugin that stays inactive until a test asks for it. Follow the [pytest guide](docs/pytest-integration.md) and test streaming too. Check each fixture’s `provenance.license` before you copy it: the MiniMax M3 fixtures [are not Apache-2.0](#license).
 
 For other languages, read [`fixtures/`](fixtures/)`<family>/*.jsonl`. Stream `output_token_ids` through your own detokenizer and parser, then compare with `expected`. Do not re-encode `raw_output` when IDs are present, because that can lose information.
 
@@ -204,7 +204,7 @@ Each failure’s page in the matrix has a diff, the parser configuration and a c
 - llama.cpp replay does not apply the server’s tool grammar, so some failing inputs could not occur on a live server.
 - Results that these two limits put in doubt are labelled [disputed](spec/README.md#disputed-results-15).
 - The llama.cpp and Ollama pins date from September 2026.
-- There are no MiniMax M3 fixtures yet ([#4](https://github.com/redd34/canitoolcall/issues/4)).
+- The MiniMax M3 fixtures cover the template’s default thinking mode only ([#4](https://github.com/redd34/canitoolcall/issues/4)).
 - Hosted providers are not in the matrix. You can [probe one](docs/probing-providers.md).
 
 ## FAQ
@@ -227,5 +227,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md), the [wishlist](WISHLIST.md) and the [Cod
 ## License
 
 The code is Apache-2.0 ([LICENSE](LICENSE)). The fixtures quote material under other licenses, recorded per fixture in `provenance.license`. [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) has the sources and full notices, including the llama.cpp code in `harnesses/llamacpp/replay.cpp`.
+
+**The 28 MiniMax M3 fixtures are not Apache-2.0.** They are under the MiniMax Community License for MiniMax M3, Copyright (c) 2026 MiniMax ([full text](LICENSES/minimax-m3-community.txt)), which grants use for non-commercial purposes. It sets conditions for commercial use and lists prohibited uses. The fixtures are in `fixtures/minimax/m3-render.jsonl` and `fixtures/minimax/m3-truncated.jsonl`, also inside the PyPI package. Each one has the tag `x-m3` and the license ID `LicenseRef-minimax-m3-community`.
 
 **Built with Llama.** The fixture corpus includes Llama 3.3 chat-template renders and short quotes from Meta's Llama 3.3 and Llama 4 prompt-format docs, distributed under the Llama 3.3 and Llama 4 Community Licenses (copies in `LICENSES/`). Llama 3.3 is licensed under the Llama 3.3 Community License, Copyright © Meta Platforms, Inc. All Rights Reserved. Llama 4 is licensed under the Llama 4 Community License, Copyright © Meta Platforms, Inc. All Rights Reserved.

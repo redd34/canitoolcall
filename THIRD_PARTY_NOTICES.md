@@ -28,6 +28,7 @@ every distribution are in `LICENSES/`.
 | `zai-org/GLM-4.5`, `zai-org/GLM-4.7` | MIT (declared in the model card metadata; the repositories ship no LICENSE file and name no copyright holder) | the MIT text as in `LICENSES/deepseek-MIT.txt`, without its copyright line |
 | `zai-org/GLM-5.3` | GLM-5.3 License, Copyright (c) 2026 Z.AI | `LICENSES/glm-5.3.txt` |
 | `MiniMaxAI/MiniMax-M2.1` (reference; M2, M2.5 and M2.7 renders are checked identical but not copied) | Modified MIT, as declared in the model card (`license_name: modified-mit`); the Hugging Face repository ships no LICENSE file, so no text is bundled (the fixtures contain only format syntax and text written for this repository) | none |
+| `MiniMaxAI/MiniMax-M3` (reference; M3.1-Flash renders are checked identical but not copied) | MiniMax Community License, Copyright (c) 2026 MiniMax. **Not Apache-2.0; grants non-commercial use**, see [below](#minimax-m3-fixtures) | `LICENSES/minimax-m3-community.txt` |
 | `moonshotai/Kimi-K2-Instruct-0905` | Modified MIT License, Copyright (c) 2025 Moonshot AI | `LICENSES/kimi-k2-modified-MIT.txt` |
 | `moonshotai/Kimi-K2.6` | Modified MIT License, Copyright (c) 2026 Moonshot AI | `LICENSES/kimi-k2.6-modified-MIT.txt` |
 | `moonshotai/Kimi-K3` | Kimi K3 License, Copyright (c) 2026 Moonshot AI | `LICENSES/kimi-k3.txt` |
@@ -36,6 +37,16 @@ every distribution are in `LICENSES/`.
 | `nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16` (also listed: `-3-Ultra-550B-A55B-BF16`) | OpenMDW-1.1, Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES | `LICENSES/openmdw-1.1.txt` |
 | Qwen, Gemma 4, gpt-oss, Mistral repositories and `openai-harmony` | Apache-2.0 | `LICENSE` |
 | `ByteDance-Seed/Seed-OSS-36B-Instruct` | Apache-2.0 (the repository's `LICENSE.txt`; its copyright line is the unfilled `Copyright [2025] [name of copyright owner]` placeholder, and it ships no NOTICE file) | `LICENSE` |
+
+### MiniMax M3 fixtures
+
+The 28 fixtures in `fixtures/minimax/m3-render.jsonl` and `fixtures/minimax/m3-truncated.jsonl` (IDs `minimax/m3-*`, tag `x-m3`, license ID `LicenseRef-minimax-m3-community`) are under the MiniMax Community License that ships with MiniMax M3, and not under Apache-2.0. The same files are inside the wheel. The full text is in `LICENSES/minimax-m3-community.txt`. In short:
+
+- It grants permission to use, copy, modify and distribute "for non-commercial purposes", and the copyright and permission notice must go with all copies or substantial portions (clause 1).
+- For commercial use, clause 2 requires a prominent "Built with MiniMax M3" display. It also requires a one-time notice to MiniMax, or a separate, prior written authorization if the products or services generate more than 20 million US dollars in yearly revenue. Clause 3 defines commercial use.
+- An appendix lists prohibited uses.
+
+The license text decides, not this summary. The other MiniMax fixtures (M2.x) come from MiniMax-M2.1 and have the license in the table above.
 
 ## Short quotes
 
