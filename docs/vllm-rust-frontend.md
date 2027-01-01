@@ -33,31 +33,39 @@ On 0.36.0 you can try the new behavior early with `VLLM_USE_RUST_FRONTEND=auto`,
 
 - models that accept images, audio or video, unless media input is off (`--language-model-only`)
 - Mistral checkpoints that vLLM loads with `mistral_common`
-- servers with `--api-server-count` above 1, `--grpc`, SageMaker variables or most third-party plugins, and models that are not text generators
+- servers with `--api-server-count` above 1, `--grpc`, SageMaker variables or most third-party plugins
+- hardware plugins that change how requests are checked or how output length is limited (main only, not 0.36.0)
+- speech-to-text models, and models that are not text generators
 - anything that `vllm-rs frontend --dry-run` refuses, such as an unknown parser name
 
-A few models need the Rust frontend for media input, such as GLM-5.3-Flash. `auto` always picks Rust for them.
+A few models need the Rust frontend for media input, such as GLM-5.3-Flash. While media input is on, `auto` never falls back to Python for them: it uses Rust, or stops with an error if you also ask for something only Python has, such as `--grpc`.
 
 For the models in our fixtures, with the parsers we replay and no other options:
 
 | `auto` picks | Models |
 |---|---|
 | Rust | DeepSeek V3-0324, V3.1, V3.1-Terminus, V3.2, V4-Flash, V4-Pro; GLM-4.5, 4.5-Air, 4.6, 4.7, 4.7-Flash, 5.3; gpt-oss 20b and 120b; Llama 3.1, 3.2 and 3.3 (text models); MiniMax M2, M2.1, M2.5, M2.7; Nemotron 3 and 3.5; Qwen3 and Qwen3-2507; Qwen3-Coder and Qwen3-Coder-Next; Seed-OSS |
-| Python, accepts media | DeepSeek V4.1-Flash, Gemma 4, Kimi K2.6 and K3, Llama 4, Qwen3.5, Qwen3.6, Qwen3.8, most newer Mistral models |
+| Python, accepts media | DeepSeek V4.1-Flash, Gemma 4, Kimi K2.6, Llama 4, Qwen3.5, Qwen3.6, Qwen3.8, most newer Mistral models |
 | Python, `mistral_common` | Mistral-7B-v0.3, Devstral-Small-2507, Magistral-Small-2506 |
 | Python, dry run refuses | Kimi K2-Instruct and K2-Instruct-0905 |
+| Depends on `--trust-remote-code` | Kimi K3 |
 
 Kimi K2 is text-only, but the Rust frontend takes any model with `kimi` and `k2` in its name for the [Kimi K2.5 vision model](https://github.com/smg-project/smg/blob/f23bf087be275375580718c57067d5ad5e66fc49/crates/multimodal/src/registry/kimi_k25.rs). We did not test a copy under another name.
 
-How we know: we ran the selection code of 0.36.0, and its dry run, on each model's config and tokenizer files. For Llama 3.x we used the `unsloth` copies, because Meta's repos are gated. There are three gaps:
+Kimi K3 is an image model, but its tokenizer is code from the model repo:
+
+- **Without `--trust-remote-code`**, 0.36.0 cannot load that tokenizer, [treats the model as text-only](https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/config/model.py#L1033-L1048), and the dry run accepts it. So `auto` picks Rust. From the source, the engine then [loads the same tokenizer](https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/v1/structured_output/__init__.py#L95-L97), so we expect the start to fail. We did not start a server.
+- **With the flag**, we expect Python, because vLLM lists K3 as an image model. We did not run that, because it runs the repo's code.
+
+How we know: we ran the selection code of 0.36.0, and its dry run, on each model's config and tokenizer files. For Llama 3.x we used the `unsloth` copies, because Meta's repos are gated. Apart from Kimi K3, there are three gaps:
 
 - **Nemotron, Qwen3, Qwen3-Coder and Seed-OSS:** the selection code chose Rust, but we did not complete the dry run. We expect it to pass: neither their names nor their configs match a media model in the Rust frontend's list, they have no media files, and the same server starts with the same parsers in our replays.
-- **Kimi K2.6 and K3:** the check needs code from the model repo, which we did not run. They are listed from vLLM's [supported models page](https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/docs/models/supported_models.md).
-- **Main:** we ran neither part. We read the selection code, which differs by one rule, for hardware plugins. The dry run is Rust code that has also changed since 0.36.0, so its answers may differ.
+- **Kimi K2.6:** the selection code stopped with an error, because we did not let it run code from the model repo. It is listed from vLLM's [supported models page](https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/docs/models/supported_models.md).
+- **Main:** we ran neither part. We read the selection code, which differs only by the hardware plugin rule above. The dry run is Rust code that has also changed since 0.36.0, so its answers may differ.
 
 ## What we saw change
 
-This compares our replays of the two frontends at 0.36.0 (588 fixtures, 2027-01-01), for the models in the Rust row only. Of 358 fixtures with a verdict on both, 54 are fixed on Rust, 34 improve, 23 get weaker and 21 regress. The [compare guide](comparing-versions.md#read-the-answer) defines these words. A fixture is a test case, not a share of real traffic.
+This compares our replays of the two frontends at 0.36.0 (588 fixtures, 2027-01-01), for the models in the Rust row only, so Kimi K3 is not in these counts. Of 358 fixtures with a verdict on both, 54 are fixed on Rust, 34 improve, 23 get weaker and 21 regress. The [compare guide](comparing-versions.md#read-the-answer) defines these words. A fixture is a test case, not a share of real traffic.
 
 ### Worse on Rust: Llama 3.x tool calls
 
@@ -98,8 +106,13 @@ Rust is worse in the 23 that get weaker. On Nemotron 3 and 3.5, Rust returns a n
 - **Llama 3.x, streaming:** a JSON answer that is not a call. Python drops the JSON.
 - **MiniMax M2.x:** marker text inside an argument no longer damages the call.
 - **Qwen3-Coder:** text after a call is kept in non-streaming replies.
+- **gpt-oss:** a reply cut off inside a message header no longer shows the raw header as `content`.
 - **Nemotron:** a Python `None` in an argument becomes `null`, not the string `"None"`.
 - **GLM, MiniMax, Nemotron and Seed-OSS:** a call cut off by `max_tokens` is not returned. Python returns it, often with arguments missing.
+
+### Kimi K3, if you run it on Rust
+
+Of 25 fixtures, two regress and one is fixed. The two are calls cut off by `max_tokens`, which Rust returns in non-streaming replies and Python does not. The fixed one has marker text inside an argument: Python empties the argument and Rust keeps it.
 
 ## Check your own model
 
