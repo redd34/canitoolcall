@@ -47,11 +47,13 @@ For the models in our fixtures, with the parsers we replay and no other options:
 | Python, `mistral_common` | Mistral-7B-v0.3, Devstral-Small-2507, Magistral-Small-2506 |
 | Python, dry run refuses | Kimi K2-Instruct and K2-Instruct-0905 |
 
-How we know: we ran the selection code of 0.36.0, and its dry run, on each model's config and tokenizer files. There are three gaps:
+Kimi K2 is text-only, but the Rust frontend takes any model with `kimi` and `k2` in its name for the [Kimi K2.5 vision model](https://github.com/smg-project/smg/blob/f23bf087be275375580718c57067d5ad5e66fc49/crates/multimodal/src/registry/kimi_k25.rs). We did not test a copy under another name.
 
-- **Nemotron, Qwen3, Qwen3-Coder and Seed-OSS:** the selection code chose Rust, but we did not complete the dry run. We expect it to pass: these repos have no media files for it to refuse, and the same server starts with the same parsers in our replays.
+How we know: we ran the selection code of 0.36.0, and its dry run, on each model's config and tokenizer files. For Llama 3.x we used the `unsloth` copies, because Meta's repos are gated. There are three gaps:
+
+- **Nemotron, Qwen3, Qwen3-Coder and Seed-OSS:** the selection code chose Rust, but we did not complete the dry run. We expect it to pass: neither their names nor their configs match a media model in the Rust frontend's list, they have no media files, and the same server starts with the same parsers in our replays.
 - **Kimi K2.6 and K3:** the check needs code from the model repo, which we did not run. They are listed from vLLM's [supported models page](https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/docs/models/supported_models.md).
-- **Main:** the selection code there differs by one rule, for hardware plugins. We read it and did not run it.
+- **Main:** we ran neither part. We read the selection code, which differs by one rule, for hardware plugins. The dry run is Rust code that has also changed since 0.36.0, so its answers may differ.
 
 ## What we saw change
 
@@ -63,11 +65,16 @@ This is the one family where ordinary, well-formed calls are lost. **If you serv
 
 | Model output | Fixtures | Is it real? |
 |---|---|---|
-| `{"type": "function", "name": ..., "parameters": ...}` | [`l3-bug-type-function-key-first`](../fixtures/llama/imported.jsonl), [`l3-meta-python-tag-type-function`](../fixtures/llama/recorded.jsonl) | Yes, on a live server. We replayed the second fixture on both frontends, and the first, taken from the issue, only on Python. [vllm#77210](https://github.com/vllm-project/vllm/issues/77210) reports 132 of 135 calls from Llama 3.3 70B lost on Rust and none on Python. Fix [#77249](https://github.com/vllm-project/vllm/pull/77249) was open on 2027-01-01. |
-| `"arguments"` instead of `"parameters"` | [`l3-vllm-arguments-key`, `l3-bug-whole-call-single-delta`, `l3-sglang-python-tag-call`, `l3-sglang-text-before-python-tag`](../fixtures/llama/imported.jsonl) | Yes, and deliberate: a vLLM test, `llama_json_rejects_arguments_key`, requires it. Llama's template asks for `parameters`. We don't know how often the model writes `arguments`. |
+| `{"type": "function", "name": ..., "parameters": ...}` | [`l3-bug-type-function-key-first`](../fixtures/llama/imported.jsonl), [`l3-meta-python-tag-type-function`](../fixtures/llama/recorded.jsonl) | Yes, on a live server. We replayed the second fixture on both frontends, and the first, taken from the issue, only on Python. [vllm#77210](https://github.com/vllm-project/vllm/issues/77210) reports 132 of 135 calls from Llama 3.3 70B lost on Rust and none on Python, on a nightly build (`0.36.0rc1.dev564`). Fix [#77249](https://github.com/vllm-project/vllm/pull/77249) was open on 2027-01-01. |
+| `"arguments"` instead of `"parameters"` | [`l3-vllm-arguments-key`, `l3-bug-whole-call-single-delta`, `l3-sglang-python-tag-call`](../fixtures/llama/imported.jsonl) | Yes, and deliberate: a vLLM test, `llama_json_rejects_arguments_key`, requires it. Llama's template asks for `parameters`. We don't know how often the model writes `arguments`. |
+| Text, then `<\|python_tag\|>` and the call | [`l3-sglang-text-before-python-tag`](../fixtures/llama/imported.jsonl) | Yes, and deliberate: the Rust parser [looks for a call only if the reply starts with `{`](https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/rust/src/parser/src/tool/json/llama.rs#L70-L85). A vLLM test, `llama_json_passthrough_never_reenters_tool_parsing`, requires it. Not seen on a live server. |
 | Text such as `<\|python_tag\|>` inside an argument | [`l3-marker-in-arguments`](../fixtures/llama/l3-render.jsonl) | Only if the model writes it as a special token, as the replay does. Rust then drops the marker from the argument. Not seen on a live server. |
 
-Calls in the template's own form, with `name` first and then `parameters`, parse correctly on both.
+The `l3-sglang-text-before-python-tag` fixture also uses `arguments`, but `parameters` would not save it. We replayed that variant on Python, which returns the call. For Rust we only read the source.
+
+Text or a line break before a call *without* `<|python_tag|>` is not a difference: Python lost that call too when we replayed it.
+
+A call in the template's own form parses correctly on both when it is the whole reply, with `name` first and then `parameters`, apart from the marker case above.
 
 ### Worse on Rust: malformed Qwen3-Coder calls
 
@@ -81,7 +88,9 @@ Eleven fixtures, for DeepSeek V3 and V3.1, Llama 3.3 and Qwen3. Rust returns the
 
 ### Whitespace only
 
-On Nemotron 3 and 3.5, Rust returns a newline as `content` next to most tool calls, where Python returns none. Some Qwen3 parallel calls and two GLM cases also get extra whitespace.
+Rust is cleaner in 29 fixtures. It drops line breaks that Python leaves around reasoning (GLM-4.5, Qwen3) or around the text of a reply (DeepSeek V3.2 and V4, MiniMax, Nemotron, Qwen3, Qwen3-Coder, Seed-OSS). The other five that improve are broken or cut-off outputs where streaming now returns the same text as non-streaming.
+
+Rust is worse in the 23 that get weaker. On Nemotron 3 and 3.5, Rust returns a newline as `content` next to most tool calls, where Python returns none. Some Qwen3 parallel calls and two GLM cases also get extra whitespace.
 
 ### Better on Rust
 
