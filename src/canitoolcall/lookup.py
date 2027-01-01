@@ -404,17 +404,32 @@ def _name(repo: str) -> str:
     return _norm(repo.rsplit("/", 1)[-1])
 
 
+def _spellings(query: str) -> str:
+    """A pattern for the normalised names that ``query`` can mean: ``glm-4-5`` is GLM-4.5, ``qwen3.8b`` not Qwen3-8B."""
+    return re.escape(query).replace(r"\ ", "[ .]")
+
+
 def _contains(text: str, part: str) -> bool:
-    """Whether normalised ``text`` contains ``part`` without cutting a version number in two."""
+    """Whether the name ``text`` contains the query ``part`` without cutting a version number in two."""
     before = r"(?<!\d)(?<!\d\.)" if part[:1].isdigit() else ""
     after = r"(?!\.?\d)" if part[-1:].isdigit() else ""
-    return bool(part) and re.search(before + re.escape(part) + after, text) is not None
+    return bool(part) and re.search(before + _spellings(part) + after, text) is not None
 
 
 def _repo_id(query: str) -> str:
     """``query`` without a Hugging Face URL around the repo ID, or without the scheme of another URL."""
     url = re.match(r"(?:https?://)?(?:www\.)?(?:huggingface\.co|hf\.co)/([^/\s]+/[^/\s?#]+)", query.strip(), re.I)
     return url[1] if url else re.sub(r"^https?://", "", query.strip(), flags=re.I)
+
+
+def _listed(data: Mapping[str, Any], repo: str) -> str:
+    """``repo``, or the only listed repo ID that it spells with another separator for the version dot."""
+    repos = {*_models(data.get("family_info") or {}, lambda m: True), *(a["repo"] for a in data.get("aliases", []))}
+    q = _norm(repo)
+    if any(q in {_norm(r), _name(r)} for r in repos):
+        return repo
+    found = [r for r in repos if any(re.fullmatch(_spellings(q), name) for name in (_norm(r), _name(r)))]
+    return found[0] if len(found) == 1 else repo
 
 
 def resolve_family(data: Mapping[str, Any], query: str) -> tuple[str, str]:
@@ -428,7 +443,8 @@ def resolve(data: Mapping[str, Any], query: str) -> tuple[str, str, str | None]:
 
     ``model`` is the tested repo ID when the query named exactly one model, else None.
     Matching order: exact slug; family display name; a model repo ID (full or
-    the part after ``org/``) from ``family_info``, then from ``aliases``; then a
+    the part after ``org/``) from ``family_info``, then from ``aliases``, where
+    a separator can stand for the version dot if nothing else matches; then a
     unique part of a slug or display name (only for queries of at least
     ``MIN_PARTIAL`` characters). Part of a model name never resolves: the failure
     lists the repos it could mean. Case-insensitive throughout.
@@ -449,6 +465,8 @@ def resolve(data: Mapping[str, Any], query: str) -> tuple[str, str, str | None]:
 
     if ":" in repo:  # a repo ID never has one; normalising would turn qwen3:8b into Qwen/Qwen3-8B
         raise _unknown(data, query, "a runtime tag (Ollama-style name:tag)")
+
+    q = _norm(_listed(data, repo))
 
     def is_model(m: str) -> bool:
         return q in {_norm(m), _name(m)}
@@ -471,7 +489,10 @@ def resolve(data: Mapping[str, Any], query: str) -> tuple[str, str, str | None]:
         if len(slugs) == 1:
             return slugs[0], "partial match", None
         models = _models(info, lambda m: _contains(_norm(m), q))
-        named = [slug for slug in families if set(models) & set(info.get(slug, {}).get("models", []))]
+        same = {a["repo"]: a["model"] for a in data.get("aliases", []) if _contains(_norm(a["repo"]), q)}
+        tested = {*models, *same.values()}
+        named = [slug for slug in families if tested & set(info.get(slug, {}).get("models", []))]
+        models += sorted(same)
         if slugs or len(named) > 1:
             raise _ambiguous(query, [slug for slug in families if slug in (*slugs, *named)], models)
         if models:
@@ -490,7 +511,7 @@ def resolve(data: Mapping[str, Any], query: str) -> tuple[str, str, str | None]:
 
 def find_alias(data: Mapping[str, Any], query: str) -> Mapping[str, Any] | None:
     """The ``aliases`` row for a repo ID (or its name without the organisation), if exactly one matches."""
-    q = _norm(_repo_id(query))
+    q = _norm(_listed(data, _repo_id(query)))
     rows: list[Mapping[str, Any]] = [
         a
         for a in data.get("aliases", [])
@@ -514,13 +535,16 @@ def _ambiguous(query: str, slugs: list[str], models: list[str]) -> LookupFailure
 
 
 def _originals(name: str, repos: Iterable[str]) -> list[str]:
-    """Repos whose name starts ``name``, allowing for a vendor word in front (``Meta-Llama-3.1-8B-Instruct``)."""
+    """Repos whose name starts ``name``, longest match first.
 
-    def starts(repo: str) -> bool:
-        before, found, _ = name.partition(_name(repo))
-        return bool(found) and re.fullmatch("[a-z]*", before) is not None and _contains(name, _name(repo))
+    A vendor word can be in front (``Meta-Llama-3.1-8B-Instruct``), and a separator can stand for the version dot.
+    """
 
-    return [r for r in repos if starts(r)]
+    def starts(own: str) -> bool:
+        after = r"(?!\.?\d)" if own[-1:].isdigit() else ""
+        return bool(own) and re.match("[a-z]*" + re.escape(own).replace(r"\.", "[ .]") + after, name) is not None
+
+    return sorted((r for r in repos if starts(_name(r))), key=lambda r: -len(_name(r)))
 
 
 def _relatives(name: str, models: Iterable[str]) -> list[str]:
@@ -567,7 +591,7 @@ def _unknown(data: Mapping[str, Any], query: str, kind: str | None) -> LookupFai
     elif related := _relatives(name, models):
         parts.append(f"Not tested. Tested relatives, not a result for this model: {_list(related)}.")
     elif info:
-        parts.append(f"Not covered: no tested model shares its name and version. To ask for it: {NEW_FAMILY}")
+        parts.append(f"Not covered: no tested model matches this name. To ask for it: {NEW_FAMILY}")
     else:
         parts.append("This matrix.json has no model list, so only family slugs and names were matched.")
     if len(name) < MIN_PARTIAL:

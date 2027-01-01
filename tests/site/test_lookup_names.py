@@ -212,6 +212,12 @@ PART = "only part of a model name"
         ("https://ollama.com/library/qwen3", RELATIVES, "Qwen/Qwen3-0.6B"),
         ("https://huggingface.co/Qwen", "Not covered", None),
         ("mistral-medium-5", "Not covered", None),
+        # A hyphen or underscore can stand for the version dot. The list must include the tested model.
+        ("llama-3-1", PART, "meta-llama/Llama-3.1-8B-Instruct"),
+        ("minimax-m2-5-GGUF", CANDIDATES, "MiniMaxAI/MiniMax-M2.5"),
+        ("glm-4-5:latest", CANDIDATES, "zai-org/GLM-4.5"),
+        ("qwen3.8b", RELATIVES, "Qwen/Qwen3.8-27B"),  # never the reverse: this is not Qwen3-8B
+        ("qwen3-17b", RELATIVES, "Qwen/Qwen3-0.6B"),
     ],
 )
 def test_names_people_type_get_a_labelled_pointer(query: str, says: str, first: str | None) -> None:
@@ -232,6 +238,17 @@ def test_names_people_type_get_a_labelled_pointer(query: str, says: str, first: 
 )
 def test_other_spellings_of_a_tested_repo(query: str) -> None:
     assert resolve(NAMES_DOC, query)[2] == "Qwen/Qwen3.5-9B"
+
+
+DOTTED = sorted({m for meta in NAMES_DOC["family_info"].values() for m in meta["models"] if "." in m})
+
+
+@pytest.mark.parametrize("separator", "-_")
+@pytest.mark.parametrize("repo", DOTTED)
+def test_a_separator_can_stand_for_the_version_dot(repo: str, separator: str) -> None:
+    spelled = repo.replace(".", separator)
+    assert resolve(NAMES_DOC, spelled)[1:] == ("model name", repo)
+    assert resolve(NAMES_DOC, spelled.rsplit("/", 1)[-1].lower())[1:] == ("model name", repo)
 
 
 def _alias_doc() -> dict[str, Any]:
@@ -286,6 +303,20 @@ def test_alias_answers_with_shared_evidence(query: str) -> None:
 def test_alias_needs_the_exact_repo(query: str) -> None:
     with pytest.raises(LookupFailure, match="Candidates only, not an answer: org/Beta-9B"):
         lookup(_alias_doc(), query)
+
+
+def test_alias_names_take_a_separator_for_the_dot_and_are_offered_for_part_of_a_name() -> None:
+    doc = _alias_doc()
+    doc["aliases"][0]["repo"] = "org/Beta2.5-9B"
+    result = lookup(doc, "beta2-5-9b", "vllm")
+    assert result["alias"]["repo"] == "org/Beta2.5-9B" and result["matched_by"] == "same template"
+    with pytest.raises(LookupFailure, match=r"only part of a model name.*: org/Beta2\.5-9B; or beta for"):
+        lookup(doc, "beta2.5")
+    doc["aliases"].append({**doc["aliases"][0], "repo": "org/Beta2-5-9B"})
+    assert lookup(doc, "beta2-5-9b", "vllm")["alias"]["repo"] == "org/Beta2-5-9B"  # the exact name wins
+    doc["aliases"][1]["repo"] = "mirror/Beta2.5-9B"
+    with pytest.raises(LookupFailure, match=r"mirror/Beta2\.5-9B, org/Beta2\.5-9B"):  # two repos: never picks one
+        lookup(doc, "beta2-5-9b")
 
 
 def test_malformed_aliases_are_rejected() -> None:
