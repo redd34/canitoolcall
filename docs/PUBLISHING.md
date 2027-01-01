@@ -42,6 +42,8 @@ Then make one commit, `release: $VERSION`, with these changes:
   git grep -n -i -E 'unreleased|until you|after this change' -- ':!CHANGELOG.md' ':!docs/release-notes' ':!docs/PUBLISHING.md' ':!results' ':!fixtures' ':!uv.lock' ':!tests'
   ```
 
+- **Templates.** List the template files that changed on Hugging Face after our pin: `uv run --no-project --with huggingface-hub==1.33.0 python scripts/check_template_drift.py`. A change is not an error. Render the affected fixtures at the new revision, and note the outcome in [the format index](formats/README.md#templates-that-changed-after-our-pin).
+
 - **Changelog.** In [`CHANGELOG.md`](../CHANGELOG.md), rename `## [Unreleased]` to `## [$VERSION] - YYYY-MM-DD` and put a new, empty `## [Unreleased]` above it. Under the new heading, add a short summary that ends with a "Release notes:" link to the new file.
 - **Release notes.** Write `docs/release-notes/v$VERSION.md`, starting with `# CanIToolCall v$VERSION`. This file becomes the body of the GitHub release, so use absolute `https://github.com/redd34/canitoolcall/...` links. The changelog anchor has no dots in the version: 0.4.0 is `CHANGELOG.md#040---2026-12-21`.
 

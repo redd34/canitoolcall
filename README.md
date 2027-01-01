@@ -96,7 +96,7 @@ The latest root-cause analysis is the [November 15 triage](results/2026-11-15/tr
 
 ### Reported upstream
 
-[Upstream reports](docs/upstream-reports.md) lists the engine bugs we reported and their state.
+[Upstream reports](docs/upstream-reports.md) lists the engine bugs we reported and their state. [Outside use](docs/outside-use.md) lists where others used our fixtures or findings.
 
 ## How it works
 
