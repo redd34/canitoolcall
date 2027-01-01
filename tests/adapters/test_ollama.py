@@ -33,7 +33,7 @@ from typing import Any
 import pytest
 
 from canitoolcall.adapters import adapter_class
-from canitoolcall.adapters.base import AdapterUnavailable
+from canitoolcall.adapters.base import AdapterUnavailable, ReplayInput
 from canitoolcall.adapters.ollama import (
     BIN_DIR_ENV,
     GGUF_DIR_ENV,
@@ -50,7 +50,7 @@ from canitoolcall.adapters.ollama import (
     utf8_complete_len,
 )
 from canitoolcall.chunking import DEFAULT_STRATEGIES
-from canitoolcall.fixtures import read_jsonl, repo_root
+from canitoolcall.fixtures import Family, Fixture, read_jsonl, repo_root
 from canitoolcall.results import ParsedToolCall
 
 ROOT = repo_root() or Path(__file__).resolve().parents[2]
@@ -431,7 +431,7 @@ OLLAMA_TEST_CASES: list[tuple[str, str, bool | None, str, list[dict[str, Any]], 
     ),
     (
         "gemma4",
-        "google/gemma-4-E2B-it",
+        "google/gemma-4-31B-it",
         None,
         "model/parsers/gemma4_test.go#L64",
         [_tool("get_weather", {"location": "string", "units": "string"})],
@@ -480,7 +480,8 @@ def _corpus() -> list[Any]:
         family = json.loads(fam_file.read_text(encoding="utf-8"))
         for jl in sorted(fam_file.parent.glob("*.jsonl")):
             for _, rec in read_jsonl(jl):
-                if adapter.supports(rec["family"], rec["models"][0]):
+                replay = ReplayInput.from_fixture(Fixture.from_dict(rec), Family.from_dict(family))
+                if adapter.supports_replay(replay):
                     params.append(pytest.param(rec, family, id=rec["id"]))
     return params or [pytest.param(None, None, id="no-supported-fixtures-yet")]
 
@@ -501,12 +502,17 @@ def test_fixture_corpus_replays(worker: Worker, record: dict[str, Any] | None, f
 @pytest.mark.engine("ollama")
 def test_interior_stop_token_ends_generation(worker: Worker) -> None:
     """gpt-oss/vllm-sequential-calls has an interior <|call|> (an EOG id). llama-server,
-    which Ollama runs, stops there, so only the first call can reach Ollama's parser."""
+    which Ollama runs, stops there, so only the first call can reach Ollama's parser.
+
+    The fixture assumes that stop is ignored, so the adapter refuses it as published. Drop the
+    assumption to test the stop itself."""
     fam_dir = ROOT / "fixtures" / "gpt-oss"
     rec = next(r for _, r in read_jsonl(fam_dir / "imported.jsonl") if r["id"] == "gpt-oss/vllm-sequential-calls")
     family = json.loads((fam_dir / "family.json").read_text(encoding="utf-8"))
     _need_gguf(rec["tokenizer"]["repo"])
+    assert rec.pop("assumes") == ["stop_token_ignored"]
     reply = worker.replay(rec, family)
+    assert reply["supported"], reply["reason"]
     for sid, result in _all_results(reply).items():
         assert result["exception"] is None, sid
         assert [name for name, _ in _args(result)] == ["get_weather"], sid

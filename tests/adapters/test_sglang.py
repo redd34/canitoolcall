@@ -33,6 +33,7 @@ from typing import Any
 import pytest
 
 from canitoolcall.adapters import adapter_class, engine_python
+from canitoolcall.adapters.base import trusts_remote_code
 from canitoolcall.adapters.sglang import (
     HARMONY_CALL,
     HARMONY_RETURN,
@@ -490,8 +491,8 @@ from transformers import AutoTokenizer
 from transformers.utils import logging
 
 logging.set_verbosity_error()
-FAMILY, REPO, REV, REASONING, CALL_ID = sys.argv[1:6]
-tok = AutoTokenizer.from_pretrained(REPO, revision=REV, trust_remote_code=True)
+FAMILY, REPO, REV, REASONING, CALL_ID, TRUST = sys.argv[1:7]
+tok = AutoTokenizer.from_pretrained(REPO, revision=REV, trust_remote_code=TRUST == "True")
 with open(hf_hub_download(REPO, "generation_config.json", revision=REV)) as f:
     eos = json.load(f).get("eos_token_id")
 stop_ids = set(eos if isinstance(eos, list) else [eos])
@@ -548,8 +549,10 @@ print(json.dumps({"fixture": rec, "family": fam}, ensure_ascii=False))
 def test_engine_template_renders(
     worker: Worker, engine_python_for: Path, family: str, repo: str, rev: str, reasoning: str, call_id: str
 ) -> None:
+    # Prefetch downloads repo code only for the reviewed pins, so nothing else may ask for it.
+    trust = str(trusts_remote_code(repo, rev))
     gen = subprocess.run(
-        [str(engine_python_for), "-W", "ignore", "-c", RENDER, family, repo, rev, reasoning, call_id],
+        [str(engine_python_for), "-W", "ignore", "-c", RENDER, family, repo, rev, reasoning, call_id, trust],
         env=ENGINE_ENV,
         capture_output=True,
         text=True,

@@ -28,7 +28,7 @@ from typing import Any
 import pytest
 
 from canitoolcall.adapters import PYTHON_ENV, engine_python
-from canitoolcall.adapters.base import ReplayInput
+from canitoolcall.adapters.base import ReplayInput, trusts_remote_code
 from canitoolcall.adapters.vllm import (
     PARSERS,
     VllmAdapter,
@@ -637,7 +637,7 @@ if case.get("mode") == "mistral":
     tok = get_tokenizer(case["repo"], revision=case["revision"], tokenizer_mode="mistral")
 else:
     from transformers import AutoTokenizer
-    tok = AutoTokenizer.from_pretrained(case["repo"], revision=case["revision"], trust_remote_code=True)
+    tok = AutoTokenizer.from_pretrained(case["repo"], revision=case["revision"], trust_remote_code=case["trust"])
 kw = {} if case.get("thinking") is None else {"enable_thinking": case["thinking"], "thinking": case["thinking"]}
 def ids(x):
     return list(x["input_ids"] if hasattr(x, "keys") else x)
@@ -667,6 +667,8 @@ print(json.dumps({"ids": out, "raw": tok.decode(out, skip_special_tokens=False)}
 
 
 def _render(case: dict[str, Any]) -> dict[str, Any]:
+    # Prefetch downloads repo code only for the reviewed pins, so nothing else may ask for it.
+    case = {**case, "trust": trusts_remote_code(case["repo"], case["revision"])}
     proc = subprocess.run(
         [str(_vllm_python()), "-c", RENDER_SCRIPT],
         input=json.dumps([case, RENDER_TOOLS, RENDER_ARGS, RENDER_REASONING]),
