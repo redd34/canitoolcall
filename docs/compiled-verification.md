@@ -18,12 +18,22 @@ mlx-lm is not supported. You need the GitHub CLI (`gh`), signed in, to read the 
 | Exit | Meaning |
 |---|---|
 | 0 | A complete comparison with no regression |
-| 1 | At least one fixture went from `pass` or `soft_pass` to `fail`. A Python traceback also exits 1, for example when `gh` cannot read the PR of a Python engine. That is not a regression |
+| 1 | At least one fixture went from `pass` or `soft_pass` to `fail`, overall or in one mode. A Python traceback also exits 1, for example when `gh` cannot read the PR of a Python engine. That is not a regression |
 | 2 | Bad arguments, or a Python-engine PR that changes no Python file of the engine package |
 | 3 | No reliable comparison. This says nothing about the PR |
 | 130, 143 | Interrupted by Ctrl-C or SIGTERM |
 
-A fix is a change from `fail` to `pass` or `soft_pass`. A change between `pass` and `soft_pass` counts as an other change.
+Streaming and non-streaming are judged separately. A fixture that already failed when streaming is a regression if it now fails without streaming too, and the other way round. Its line then reads `fail -> fail` with the mode in brackets:
+
+```text
+  gemma4/vllm-multiple-arguments-cut-before-outer-close: fail -> fail (non-streaming pass -> fail)
+```
+
+A mode is judged by the checks of its own parses. `stream_equals_nonstream` and `split_invariance` compare parses with each other, so they count only toward the overall status. Synthetic strategies never count.
+
+A fix is an overall change from `fail` to `pass` or `soft_pass`. Everything else is an other change, for example `pass` to `soft_pass`, or a fixture that is fixed in one mode and still fails in the other. In the JSON report, `changed` has the overall statuses and `changed_modes` the modes that changed.
+
+Older reports have no `changed_modes` and compared only the overall status, so `regressed: 0` in them does not rule out a regression in one mode of a fixture that already failed.
 
 Both routes share `scripts/replay_report.py`, which lists the requested fixture IDs before either side runs. Exit 3 follows if:
 
@@ -57,7 +67,7 @@ fixtures replayed: 48   fixed: 3   regressed: 0   other changes: 0
   gemma4/numeric-arguments: fail -> pass
 ```
 
-Current runs also print the unsupported count and a line that starts `(hybrid build: N PR file(s) overlaid on a copy of the pinned <engine> <version>`.
+Current runs also print the unsupported count, the modes that changed and a line that starts `(hybrid build: N PR file(s) overlaid on a copy of the pinned <engine> <version>`.
 
 - **The installed engine is never written to.** Its files are checked against their install record (the wheel `RECORD` hashes) before the run and on exit, including after Ctrl-C or SIGTERM. If they already differ, reinstall the engine with its setup script.
 - **A file that cannot be downloaded stops the run** with exit 3. It is never treated as deleted.

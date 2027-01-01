@@ -49,25 +49,26 @@ def test_replay_failure_does_not_hide_behind_valid_json(tmp_path):
     (tmp_path / "result.json").write_text(json.dumps({"cases": [{"fixture_id": "a", "status": "pass"}]}))
     with pytest.raises(RuntimeError, match="exited 3"):
         compiled.read_cases(tmp_path, 3)
-    assert compiled.read_cases(tmp_path, 0) == {"a": "pass"}
+    assert compiled.read_cases(tmp_path, 0) == {"a": compiled.Case("pass")}
 
 
-@pytest.mark.parametrize("head", [{}, {"other": "pass"}, {"a": "unsupported"}])
+@pytest.mark.parametrize("head", [{}, {"other": compiled.Case("pass")}, {"a": compiled.Case("unsupported")}])
 def test_dropped_or_unsupported_cases_do_not_count_as_improvements(head):
     with pytest.raises(RuntimeError):
-        compiled.compare({"a": "pass"}, head, {"a"})
+        compiled.compare({"a": compiled.Case("pass")}, head, {"a"})
 
 
 def test_comparison_counts_real_regressions_and_fixes():
     value = compiled.compare(
-        {"a": "pass", "b": "fail", "c": "unsupported"},
-        {"a": "fail", "b": "soft_pass", "c": "unsupported"},
+        {"a": compiled.Case("pass"), "b": compiled.Case("fail"), "c": compiled.Case("unsupported")},
+        {"a": compiled.Case("fail"), "b": compiled.Case("soft_pass"), "c": compiled.Case("unsupported")},
         {"a", "b", "c"},
     )
     assert value == {
         "fixtures": 3,
         "unsupported": 1,
         "changed": [("a", "pass", "fail"), ("b", "fail", "soft_pass")],
+        "changed_modes": {},
         "fixed": 1,
         "regressed": 1,
     }

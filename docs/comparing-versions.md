@@ -16,6 +16,16 @@ uv run canitoolcall compare results/2026-12-17 results/upgrade --engine vllm --m
 
 **Keep the results file each time you upgrade.** It is the baseline for the next upgrade. The dated directories under [`results/`](../results) hold our own runs.
 
+The site publishes a results file for each engine, but only at the current pin. Older versions are only in `results/`. `compare` reads files and directories, not URLs, so download what you need first:
+
+```sh
+curl -fLO https://raw.githubusercontent.com/redd34/canitoolcall/main/results/2026-12-17/vllm-0.34.0.json.gz
+curl -fLO https://redd34.github.io/canitoolcall/data/vllm-0.35.0.json
+uv run canitoolcall compare vllm-0.34.0.json.gz vllm-0.35.0.json
+```
+
+This works while both files were made from the same fixtures. Otherwise `compare` normally refuses.
+
 Avoid replaying an old engine version with a new checkout. Each adapter follows the internals of the version it pins. For example, the adapter for vLLM 0.35.0 stops with a harness error on every Kimi K3 fixture under 0.34.0, and `compare` then refuses to answer. Use the canitoolcall revision that pinned the old version. The fixtures must be the same in both revisions.
 
 ## Read the answer
@@ -41,7 +51,9 @@ This is a real change ([vllm#67021](https://github.com/vllm-project/vllm/pull/67
 | `improved` | Same overall outcome with a better result in some mode | no |
 | `gained` | Was `unsupported` before and has a verdict now, which can be a failure | no |
 
-A fixture that already failed when streaming counts as `regressed` if it now fails without streaming too.
+Each mode is judged by the checks of its own parses. A fixture that already failed in one mode counts as `regressed` if the other mode passed before and fails now, even if the first mode is fixed at the same time.
+
+Two checks, `stream_equals_nonstream` and `split_invariance`, compare parses with each other and cannot say which one is wrong. They still count toward the overall outcome. The text output shows them as `cross-mode` only when neither mode changed by itself. `--json` always lists them under `modes`.
 
 ## Use it as a gate
 
@@ -58,7 +70,7 @@ A fixture that already failed when streaming counts as `regressed` if it now fai
 
 ## What it refuses, and what it cannot tell you
 
-It exits 2 instead of guessing when the fixtures, strategies, checks or normalization differ, when a harness error leaves a verdict unknown, or when no selected case has a verdict. Fixtures present in only one run are counted and not compared.
+It exits 2 instead of guessing when the fixtures, strategies, checks or normalization differ, when a harness error leaves a verdict unknown, when a streaming strategy that counts toward the verdict was skipped for a case in one run only, or when no selected case has a verdict. Fixtures present in only one run are counted and not compared.
 
 If the engine version is the same on both sides, a change comes from this suite, its adapter or the environment. The output says so. It also says when the two runs may have used different canitoolcall code.
 

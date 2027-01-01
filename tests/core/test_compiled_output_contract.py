@@ -40,7 +40,7 @@ def setup_case(tmp_path, monkeypatch):
     monkeypatch.setattr(compiled.subprocess, "run", metadata)
     monkeypatch.setattr(compiled, "expected_ids", lambda *_: {"one"})
     monkeypatch.setattr(compiled, "build", lambda *args: ({}, {"binary": "synthetic-build-hash"}))
-    monkeypatch.setattr(compiled, "replay", lambda *args: {"one": "pass"})
+    monkeypatch.setattr(compiled, "replay", lambda *args: {"one": compiled.Case("pass")})
     return root, scratch, pinned, calls
 
 
@@ -104,7 +104,9 @@ def test_unreliable_comparison_has_no_fix_claim(setup_case, monkeypatch, tmp_pat
     root, _, _, _ = setup_case
     monkeypatch.setattr(compiled, "expected_ids", lambda *_: expected)
     monkeypatch.setattr(
-        compiled, "replay", lambda root, families, dest, env: {"one": base if dest.name == "base" else head}
+        compiled,
+        "replay",
+        lambda root, families, dest, env: {"one": compiled.Case(base if dest.name == "base" else head)},
     )
     output = tmp_path / "report.json"
     assert compiled.verify(root, "ollama", 22, [], output, 2) == 3
@@ -117,7 +119,9 @@ def test_unreliable_comparison_has_no_fix_claim(setup_case, monkeypatch, tmp_pat
 def test_verify_reports_outcome_without_touching_pin(setup_case, monkeypatch, tmp_path, status, expected):
     root, scratch, pinned, _calls = setup_case
     monkeypatch.setattr(
-        compiled, "replay", lambda root, families, dest, env: {"one": "pass" if dest.name == "base" else status}
+        compiled,
+        "replay",
+        lambda root, families, dest, env: {"one": compiled.Case("pass" if dest.name == "base" else status)},
     )
     output = tmp_path / "report.json"
     assert compiled.verify(root, "ollama", 22, ["glm"], output, 2) == expected

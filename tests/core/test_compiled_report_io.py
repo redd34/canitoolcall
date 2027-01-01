@@ -30,7 +30,7 @@ def study(tmp_path, monkeypatch):
     monkeypatch.setattr(compiled.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(stdout=metadata))
     monkeypatch.setattr(compiled, "expected_ids", lambda *_: {"one"})
     monkeypatch.setattr(compiled, "build", lambda *args: ({}, {"binary": "synthetic-hash"}))
-    monkeypatch.setattr(compiled, "replay", lambda *args: {"one": "pass"})
+    monkeypatch.setattr(compiled, "replay", lambda *args: {"one": compiled.Case("pass")})
     return root, scratch, pinned, tmp_path / "export/report.json"
 
 
@@ -110,7 +110,9 @@ def test_report_failure_is_explicit_and_never_leaves_partial_export(study, monke
 def test_normal_reports_keep_exit_and_contents(study, monkeypatch, status, expected):
     root, scratch, pinned, output = study
     monkeypatch.setattr(
-        compiled, "replay", lambda root, families, dest, env: {"one": "pass" if dest.name == "base" else status}
+        compiled,
+        "replay",
+        lambda root, families, dest, env: {"one": compiled.Case("pass" if dest.name == "base" else status)},
     )
     assert compiled.verify(root, "ollama", 22, [], output, 2) == expected
     assert output.read_bytes() == (scratch / "verification.json").read_bytes()
@@ -124,7 +126,7 @@ def test_file_created_during_replay_is_preserved(study, monkeypatch):
     def replay(*args):
         output.parent.mkdir(exist_ok=True)
         output.write_text("concurrent unrelated report")
-        return {"one": "pass"}
+        return {"one": compiled.Case("pass")}
 
     monkeypatch.setattr(compiled, "replay", replay)
     assert compiled.verify(root, "ollama", 22, [], output, 2) == 3
@@ -138,7 +140,7 @@ def test_output_parent_becoming_a_file_is_explicit(study, monkeypatch):
 
     def replay(*args):
         output.parent.write_text("not a directory")
-        return {"one": "pass"}
+        return {"one": compiled.Case("pass")}
 
     monkeypatch.setattr(compiled, "replay", replay)
     assert compiled.verify(root, "ollama", 22, [], output, 2) == 3

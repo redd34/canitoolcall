@@ -6,6 +6,7 @@ from collections import Counter, defaultdict
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
+from canitoolcall.checks import CROSS_MODE_CHECKS
 from canitoolcall.fixtures import Fixture
 from canitoolcall.matrix import is_realistic, skipped_summary
 from canitoolcall.results import CaseResult, CheckResult, Status, worst_status
@@ -32,7 +33,7 @@ def _mode(check: CheckResult, synthetic: Collection[str]) -> str:
     # Even a comparison against non-streaming can use a synthetic stream.
     if not is_realistic(check.strategy, synthetic):
         return _STRESS
-    if check.check in ("stream_equals_nonstream", "split_invariance"):
+    if check.check in CROSS_MODE_CHECKS:
         return "Cross-mode"
     return "Non-streaming" if check.strategy == "nonstream" else "Realistic streaming"
 
