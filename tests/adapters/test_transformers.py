@@ -49,6 +49,7 @@ ROOT = repo_root() or Path(__file__).resolve().parents[2]
 GEMMA = "google/gemma-4-E2B-it"
 GEMMA_REV = PINNED_REPOS[GEMMA]
 QWEN38 = "Qwen/Qwen3.8-27B"
+QWEN36 = "Qwen/Qwen3.6-35B-A3B"
 QWEN38_FIXTURE_REV = "1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0"
 STRATEGIES = [s.id for s in DEFAULT_STRATEGIES]
 
@@ -69,8 +70,8 @@ def test_supports_mapped_repos(family: str, repo: str) -> None:
     assert TransformersAdapter().supports(family, repo)
 
 
-def test_qwen38_is_mapped_at_the_revision_that_ships_its_template() -> None:
-    assert FAMILY_REPOS["qwen3-xml"] == {QWEN38}
+def test_qwen3_xml_is_mapped_at_the_revision_that_ships_its_template() -> None:
+    assert FAMILY_REPOS["qwen3-xml"] == {QWEN38, QWEN36}
     assert PINNED_REPOS[QWEN38] == "37561816e66b5b9153b1b64c10968c18c1e6f4a0"
 
 
@@ -540,27 +541,27 @@ def test_gemma4_corpus_replays_without_harness_errors(engine_python_for: Path) -
         w.close()
 
 
-def _corpus_qwen38() -> tuple[dict[str, Any], list[dict[str, Any]]]:
+def _corpus_qwen3_xml() -> tuple[dict[str, Any], list[dict[str, Any]]]:
     d = ROOT / "fixtures" / "qwen3-xml"
     fam = json.loads((d / "family.json").read_text(encoding="utf-8"))
-    recs = [rec for p in sorted(d.glob("*.jsonl")) for _, rec in read_jsonl(p) if rec["models"][0] == QWEN38]
+    recs = [rec for p in sorted(d.glob("*.jsonl")) for _, rec in read_jsonl(p) if rec["models"][0] in {QWEN38, QWEN36}]
     return fam, recs
 
 
 @pytest.mark.engine("transformers")
-def test_qwen38_replays_with_the_template_from_its_pinned_revision(engine_python_for: Path) -> None:
+def test_qwen3_xml_replays_with_the_template_from_its_pinned_revision(engine_python_for: Path) -> None:
     """Fixtures pin the tokenizer at a revision without a template; the template comes from PINNED_REPOS."""
-    fam, recs = _corpus_qwen38()
-    assert recs
+    fam, recs = _corpus_qwen3_xml()
+    assert {rec["models"][0] for rec in recs} == {QWEN38, QWEN36}
     w = Worker(engine_python_for)
     try:
         for rec in recs:
             reply = w.ask({"op": "replay", "fixture": rec, "family": fam, "strategies": STRATEGIES})
             assert reply["ok"], (rec["id"], reply.get("error"))
             assert reply["supported"], (rec["id"], reply)
-            cfg = reply["parser_config"]
-            assert cfg["response_template_source"] == f"{QWEN38}@{PINNED_REPOS[QWEN38]}:tokenizer_config.json"
-            assert cfg["tokenizer"] == f"{QWEN38}@{rec['tokenizer']['revision']}"
+            cfg, repo = reply["parser_config"], rec["models"][0]
+            assert cfg["response_template_source"] == f"{repo}@{PINNED_REPOS[repo]}:tokenizer_config.json"
+            assert cfg["tokenizer"] == f"{repo}@{rec['tokenizer']['revision']}"
             if rec["id"] == "qwen3-xml/q38-single-call":
                 # The template names the field reasoning_content (serve reads it via _REASONING_FIELDS).
                 want = {**rec["expected"], "exception": None}
