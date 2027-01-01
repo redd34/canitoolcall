@@ -14,6 +14,9 @@
 See <a href="#freshness-h">Freshness</a>.</p>
 {% endif %}
 {% include "_finder.html" %}
+{% if findings %}
+<p class="lede">Is a tool call broken? See <a href="{{ root }}findings/index.html">known parser bugs by symptom</a>.</p>
+{% endif %}
 
 {% if not matrix.runs %}
 <section class="empty" aria-labelledby="empty-h">

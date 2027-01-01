@@ -1,6 +1,6 @@
 # My tool call broke
 
-Find your symptom, then follow the steps. The linked examples are parser failures on SGLang 1.0.0 that you can replay offline. SGLang 1.0.1 fixes [three calls become one](gemma4-streaming.md). The other two still fail there.
+Look for your symptom in the [known parser bugs](https://redd34.github.io/canitoolcall/findings/index.html), which say which tested versions fail and pass. If it is not there, find it below and follow the steps. The linked examples are parser failures on SGLang 1.0.0 that you can replay offline. SGLang 1.0.1 fixes [three calls become one](gemma4-streaming.md). The other two still fail there.
 
 | Symptom | Check first | Example |
 |---|---|---|

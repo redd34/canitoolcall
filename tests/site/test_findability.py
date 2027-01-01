@@ -152,6 +152,7 @@ def test_sitemap_lists_only_pages_with_a_scored_or_disputed_case(site: Path) -> 
         rows += [c, *c.get("models", {}).values()]
     empty = {r["page"] for r in rows if r["status"] == "unsupported" and "disputed" not in r}
     assert empty and len(empty) < len(rows)
+    listed = {url for url in listed if not url.startswith(BASE + "findings/")}  # see test_findings.py
     assert listed == {BASE} | {BASE + r["page"] for r in rows if r["page"] not in empty}
     assert all((site / page).is_file() for page in empty)
 

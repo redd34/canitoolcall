@@ -1066,6 +1066,7 @@ def test_matrix_json_has_per_model_counts_from_fixture_models() -> None:
             "pass_rate": 1.0,
             "unsupported_reasons": [],
             "failing_fixtures": [],
+            "findings": [],
             "evidence": {
                 "basis": basis,
                 "reference_models": ["org/A"],
@@ -1081,6 +1082,7 @@ def test_matrix_json_has_per_model_counts_from_fixture_models() -> None:
         # A reason without a recorded code that is not a known legacy message stays unknown.
         "unsupported_reasons": [{"code": "unknown", "reason": "no parser", "count": 2}],
         "failing_fixtures": [],
+        "findings": [],
         "evidence": {"basis": "unscored", "reference_models": ["org/B"], "direct": skipped, "shared": empty},
     }
     assert fam["unsupported_reasons"] == fam["models"]["org/B"]["unsupported_reasons"]

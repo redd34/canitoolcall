@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% set page_description = "Known tool-call parser bugs by symptom: what you see, the cause, and which tested engine versions fail and pass." %}
+{% macro listed(rows) -%}
+{% for r in rows %}{{ r.engine|engine }} {{ r.version }}{{ " · " if not loop.last }}{% else %}<span class="muted">none</span>{% endfor %}
+{%- endmacro %}
+{% block title %}Known tool-call parser bugs by symptom · CanIToolCall{% endblock %}
+{% block main %}
+<nav aria-label="Breadcrumb" class="crumbs">
+  <ol>
+    <li><a href="{{ root }}index.html">Matrix</a></li>
+    <li aria-current="page">Findings</li>
+  </ol>
+</nav>
+<h1>Findings: known parser bugs by symptom</h1>
+<p class="lede">Each page gives the cause, a workaround if we know one, the upstream thread and a replay command. The addresses do not change.
+This is a selection, not every failure in the matrix. If your symptom is not here, start at <a href="https://github.com/redd34/canitoolcall/blob/main/docs/troubleshooting.md">troubleshooting</a>.</p>
+<div class="scroll" role="region" aria-label="Findings" tabindex="0">
+<table>
+  <caption>Where each finding fails and passes in the current results. An engine is in neither column if it has no verdict, or fails without a confirmed cause.</caption>
+  <thead><tr><th scope="col">Symptom</th><th scope="col">Fails in</th><th scope="col">Passes in</th></tr></thead>
+  <tbody>
+  {% for f in findings.values() %}
+    <tr>
+      <th scope="row"><a href="{{ root }}{{ f.page }}">{{ f.title }}</a></th>
+      <td>{{ listed(results[f.id].fails) }}</td>
+      <td>{{ listed(results[f.id].passes) }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

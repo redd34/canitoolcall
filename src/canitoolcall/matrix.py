@@ -11,6 +11,8 @@ Reads ``results/*.json`` (spec/results.schema.json) and renders a static site:
   configuration, and a minimal repro command.
 * ``models/<engine>/<version>/<family>/<model>-<hash>.html``: verified
   per-model results, with links back to matching fixtures in the family.
+* ``findings/<id>.html``: confirmed bugs by symptom (:mod:`canitoolcall.findings`), with the
+  engines that fail and pass taken from the results, and ``findings/index.html``.
 * ``data/<file>.json``: the unmodified results files the site was built from.
 * ``matrix.json``: the aggregated grid and each engine's freshness, for badges and other tools.
 
@@ -48,6 +50,7 @@ from canitoolcall import __version__
 from canitoolcall.adapters import ENGINE_TITLES
 from canitoolcall.chunking import ChunkStrategy
 from canitoolcall.disputes import SCORED, Dispute, dispute_summary, headline, load_disputes
+from canitoolcall.findings import Finding, load_findings, matching
 from canitoolcall.fixtures import (
     Family,
     Fixture,
@@ -768,6 +771,13 @@ def _date(ts: str) -> str:
     return ts[:10]
 
 
+def _ticks(text: str) -> Any:
+    """``text`` escaped for HTML, with `backticks` as code."""
+    from markupsafe import Markup, escape
+
+    return Markup(re.sub(r"`([^`]+)`", r"<code>\1</code>", str(escape(text))))
+
+
 def _plain_family(name: str) -> str:
     """A family's name without its notation: ``Gemma 4 (<|tool_call>...)`` is ``Gemma 4``."""
     return name.split(" (")[0].removesuffix(" tool calls")
@@ -828,6 +838,8 @@ def _environment(templates_dir: Path) -> jinja2.Environment:
     env.filters["sv"] = lambda s: Status(s).value
     env.filters["engine"] = lambda name: ENGINE_TITLES.get(name, name)
     env.filters["plain"] = _plain_family
+    env.filters["ticks"] = _ticks
+    env.filters["thread"] = lambda url: re.sub(r".*/([^/]+)/(?:issues|pull)/(\d+)$", r"\1#\2", url)
     env.filters["short"] = lambda s, n=12: (s or "")[:n]
     env.filters["pretty"] = lambda v: _pretty(dict(v) if isinstance(v, Mapping) else v)
     return env
@@ -971,7 +983,9 @@ def _evidence_basis(direct: Mapping[str, int], shared: Mapping[str, int]) -> str
     return "shared" if has_shared else "unscored"
 
 
-def _per_model(cell: Cell, fixture_models: Mapping[str, Sequence[str]]) -> dict[str, Any] | None:
+def _per_model(
+    cell: Cell, fixture_models: Mapping[str, Sequence[str]], findings: Sequence[Finding]
+) -> dict[str, Any] | None:
     """Status, counts and pass rate per model repo, from each case's fixture ``models``.
 
     Omit the whole cell's breakdown if any fixture lacks model metadata.
@@ -1007,6 +1021,7 @@ def _per_model(cell: Cell, fixture_models: Mapping[str, Sequence[str]]) -> dict[
             "pass_rate": counts[Status.PASS.value] / total if total and not withheld else None,
             "unsupported_reasons": unsupported_reasons(cases),
             "failing_fixtures": sorted(failing)[:MAX_FAILING],
+            "findings": matching(findings, cell.engine, failing),
             **({"disputed": disputed} if disputed else {}),
             "evidence": {
                 "basis": _evidence_basis(direct, shared),
@@ -1016,6 +1031,57 @@ def _per_model(cell: Cell, fixture_models: Mapping[str, Sequence[str]]) -> dict[
             },
         }
     return out
+
+
+def _fails(cell: Cell, case: CaseResult) -> bool:
+    return case_status(case, cell.synthetic) is Status.FAIL and not cell.disputes_for(case)
+
+
+def finding_results(
+    finding: Finding, matrix: Matrix, verified_runs: Collection[tuple[str, str]]
+) -> dict[str, list[dict[str, Any]]]:
+    """Where a finding's fixtures fail and pass now, one row per engine version.
+
+    Groups: ``fails`` (an engine with a confirmed cause), ``other`` (another engine that fails a fixture,
+    so the cause may differ), ``passes`` (every case with a verdict passes) and ``unknown`` (no verdict).
+    Runs whose fixtures do not match the corpus are left out.
+    """
+    groups: dict[str, list[dict[str, Any]]] = {"fails": [], "other": [], "passes": [], "unknown": []}
+    for run in matrix.runs:
+        key = (run.engine.name, run.engine.version)
+        if key not in verified_runs:
+            continue
+        failing, passing = [], []
+        disputed, stream_only = 0, True
+        for cell in matrix.cells:
+            if (cell.engine, cell.engine_version) != key:
+                continue
+            page = cell_path(cell.engine, cell.engine_version, cell.family)
+            for case in cell.cases:
+                if case.fixture_id not in finding.fixtures:
+                    continue
+                link = {"id": case.fixture_id, "href": f"{page}#{anchor_for(case.fixture_id)}"}
+                if cell.disputes_for(case):
+                    disputed += 1
+                elif _fails(cell, case):
+                    failing.append(link)
+                    if any(c.strategy == "nonstream" and c.status is Status.FAIL for c in case.checks):
+                        stream_only = False
+                elif case_status(case, cell.synthetic) in SCORED:
+                    passing.append(link)
+        group = ("fails" if key[0] in finding.causes else "other") if failing else "passes" if passing else "unknown"
+        groups[group].append(
+            {
+                "engine": key[0],
+                "version": key[1],
+                "run_at": run.run.finished_at,
+                "failing": failing,
+                "passing": passing,
+                "disputed": disputed,
+                "stream_only": bool(failing) and stream_only,
+            }
+        )
+    return groups
 
 
 def _version_date(run: RunResults) -> dict[str, str] | None:
@@ -1030,6 +1096,7 @@ def matrix_json(
     fixture_models: Mapping[str, Sequence[str]] | None = None,
     *,
     aliases: Sequence[Mapping[str, str]] = (),
+    findings: Sequence[Finding] = (),
     verified_runs: Collection[tuple[str, str]] = (),
     data_files: Mapping[tuple[str, str], str] | None = None,
     attempt: Attempt | None = None,
@@ -1049,7 +1116,10 @@ def matrix_json(
     def attribution(cell: Cell) -> dict[str, Any]:
         verified = (cell.engine, cell.engine_version) in verified_runs
         result: dict[str, Any] = {"fixtures_digest_matches": verified}
-        if verified and (models := _per_model(cell, fixture_models or {})):
+        if verified:
+            failing = [c.fixture_id for c in cell.cases if _fails(cell, c)]
+            result["findings"] = matching(findings, cell.engine, failing)
+        if verified and (models := _per_model(cell, fixture_models or {}, findings)):
             result["models"] = models
         return result
 
@@ -1060,6 +1130,7 @@ def matrix_json(
         "families": list(matrix.families),
         **({"family_info": dict(family_info)} if family_info else {}),
         **({"aliases": [dict(a) for a in aliases]} if aliases else {}),
+        **({"findings": [{"id": f.id, "title": f.title, "page": f.page} for f in findings]} if findings else {}),
         "engines": [
             {
                 "name": r.engine.name,
@@ -1161,10 +1232,12 @@ def render_site(
     attempt: Attempt | None = None,
     generated_at: datetime | None = None,
     disputes: Sequence[Dispute] | None = None,
+    findings: Sequence[Finding] | None = None,
 ) -> Path:
     """Render the static site; returns the path of ``index.html``.
 
     ``disputes`` (default: the committed ``disputed.json``) are left out of every headline.
+    ``findings`` (default: the committed ``findings.json``) get a page each if the corpus has all their fixtures.
 
     ``attempt`` is the latest nightly attempt (``--attempts``). It sets only
     when each engine was last attempted and how that went; when it was last
@@ -1233,12 +1306,14 @@ def render_site(
         (out_dir / "spec").mkdir(exist_ok=True)
         shutil.copyfile(schema, out_dir / "spec" / "matrix.schema.json")
     fixture_models = {i: fx.models for i, fx in corpus.fixtures.items()}
+    shown = [f for f in (load_findings() if findings is None else findings) if corpus.fixtures.keys() >= {*f.fixtures}]
     verified_runs = {(r.engine.name, r.engine.version) for r in matrix.runs if _digest_matches(r, corpus)}
     document = matrix_json(
         matrix,
         _family_info(corpus),
         fixture_models,
         aliases=corpus.aliases,
+        findings=shown,
         verified_runs=verified_runs,
         data_files=data_files,
         attempt=attempt,
@@ -1275,6 +1350,7 @@ def render_site(
         "generated_at": document["generated_at"],
         "disputed_url": DISPUTES_DOC,
         "version_dates": {(r.engine.name, r.engine.version): _version_date(r) for r in matrix.runs},
+        "findings": {f.id: f for f in shown},
     }
 
     # Ordinary and recovery counts per cell, where the corpus is the one that was replayed.
@@ -1335,6 +1411,7 @@ def render_site(
                 passing=[v for v in views if v.status is Status.PASS and not v.stress and v.fixture_id not in disputed],
                 disputed=disputed,
                 models=models,
+                finding_ids=published.get("findings", []),
                 skipped=skipped_summary(cell.cases),
                 data_file=data_files.get((cell.engine, cell.engine_version)),
                 corpus_note=corpus.note,
@@ -1430,6 +1507,18 @@ def render_site(
         errors="backslashreplace",
     )
 
+    results = {f.id: finding_results(f, matrix, verified_runs) for f in shown}
+    if shown:
+        (out_dir / "findings").mkdir(exist_ok=True)
+        finding_pages: list[tuple[str, str, dict[str, Any]]] = [
+            ("findings.html", "findings/index.html", {"results": results}),
+            *(("finding.html", f.page, {"finding": f, "results": results[f.id]}) for f in shown),
+        ]
+        for template, rel, extra in finding_pages:
+            page_url = f"{base_url}{rel}" if base_url else None
+            html = env.get_template(template).render(root="../", page_url=page_url, **extra, **common)
+            (out_dir / rel).write_text(html, encoding="utf-8")
+
     _prune_model_pages(out_dir, model_pages)
     if base_url:
         rows = [*document["cells"], *(row for c in document["cells"] for row in c.get("models", {}).values())]
@@ -1437,6 +1526,8 @@ def render_site(
         pages = [base_url] + [
             base_url + row["page"] for row in rows if row.get("disputed") or any(row["counts"][s.value] for s in SCORED)
         ]
+        answered = [f.page for f in shown if any(results[f.id][g] for g in ("fails", "other", "passes"))]
+        pages += [base_url + page for page in (["findings/index.html"] if answered else []) + answered]
         (out_dir / "sitemap.xml").write_text(_sitemap(pages, latest), encoding="utf-8")
         _write_not_found(env, out_dir, base_url, document, newest_versions(matrix), common)
     return index

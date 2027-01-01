@@ -240,9 +240,10 @@ Two runs are comparable fixture by fixture when they agree on `fixtures_digest`,
 | `families` | family slugs |
 | `family_info` | optional `{slug: {name, models}}` (display name, HF repo ids from `family.json` and the fixtures); present when the corpus was available at build time |
 | `aliases` | since 1.6, optional: untested repos with the same template and tokenizer as a tested model ([below](#aliases-16)) |
+| `findings` | since 1.6, optional: known bugs with a page on the site ([below](#findings-16)) |
 | `engines` | one entry per column: `name`, `version`, `commit`, `run_started_at`, `run_finished_at`, and since 1.4 `data`, the site-relative path of the published results file. Since 1.5 `version_date` (`{kind, date}`) says when that engine version came out: its first PyPI upload (`release`) or commit date (`commit`), in UTC. It is absent when we have not recorded it |
 | `freshness` | since 1.4: per engine, how old its evidence is and what the latest nightly attempt did (see below) |
-| `cells` | one per family and engine: `status` (worst over supported cases, see [disputed results](#disputed-results-15) for the exception), `counts` per status, `pass_rate` (strict pass over supported cases, `null` if none), `stress_failures`, per-check `checks`, `unsupported_reasons` (since 1.4, below), `run_at` (ISO 8601 time the run finished; pick an engine's newest version by this, not by the version string, which may be a commit hash), `page` (site-relative cell page), and optional `models`: `{repo: {status, counts, pass_rate, unsupported_reasons?, failing_fixtures?, evidence?, page?}}` over the cases whose fixture lists that repo in its `models` (a fixture listing several models counts for each; published only for a verified selection with complete model metadata) |
+| `cells` | one per family and engine: `status` (worst over supported cases, see [disputed results](#disputed-results-15) for the exception), `counts` per status, `pass_rate` (strict pass over supported cases, `null` if none), `stress_failures`, per-check `checks`, `unsupported_reasons` (since 1.4, below), `run_at` (ISO 8601 time the run finished; pick an engine's newest version by this, not by the version string, which may be a commit hash), `page` (site-relative cell page), and optional `models`: `{repo: {status, counts, pass_rate, unsupported_reasons?, failing_fixtures?, findings?, evidence?, page?}}` over the cases whose fixture lists that repo in its `models` (a fixture listing several models counts for each; published only for a verified selection with complete model metadata) |
 
 Versioning rule: adding optional fields is a minor bump; removing or renaming a field, or changing its meaning, is a major bump. Readers must ignore unknown fields and must reject an unknown major version.
 
@@ -284,6 +285,7 @@ The scenario table groups fixtures by expected calls and reasoning, with separat
 | `unsupported_reasons` | Why the scope's unsupported cases were not replayed (see "Unsupported reasons (1.4)"). |
 | `disputed` | What was left out of the scope's `status`, `counts` and `evidence`, and why (see "Disputed results (1.5)"). `null` when nothing is disputed, and for matrices older than 1.5. |
 | `failing_fixtures` | IDs of the model's failing fixtures (see "Failing fixtures (1.6)"). `null` when unknown: a family row, or a matrix older than 1.6. |
+| `findings` | Known bugs that some of this row's failures show, as `[{id, title, url}]` (see "Findings (1.6)"). `null` when unknown: a run with unverified fixtures, or a matrix older than 1.6. |
 | `version_date` | When the engine version came out, as `{kind, date}`, or `null` when unknown. |
 | `fixtures_digest_matches` | `true` for a verified run, `false` for a mismatch and `null` when unknown. |
 | `page_scope`, `url` | The destination is a model page when available. Older model rows may still link to a family page. |
@@ -364,6 +366,14 @@ For a repo in the table, `lookup --json` and the MCP tool return the rows of `mo
 ### Failing fixtures (1.6)
 
 A model row's `failing_fixtures` lists the IDs of its cases with status `fail`, sorted, at most 20. `counts.fail` is the total. Disputed cases are not in either. Each ID is on the row's `page`, and every result is in the file that `engines[].data` names.
+
+### Findings (1.6)
+
+A finding is a parser bug with a confirmed cause. Each one has a page with the symptom, cause, known workaround, upstream thread and a replay command. [`findings.json`](../src/canitoolcall/findings.json) is the source. It names the fixtures that show the bug and the engines where we confirmed the cause, but not where it fails now. The site works that out from the results each time it is built.
+
+The top-level `findings` is `[{id, title, page}]`. The `page` is `findings/<id>.html`. It has no engine version, and an `id` is never renamed or removed, so you can link to it. A bug that no tested version shows any more keeps its page, which then says so. A matrix built without the fixtures of a finding leaves it out.
+
+The `findings` of a cell or model row lists the `id`s that apply: the engine has a confirmed cause, and at least one of the finding's fixtures fails in that row and is not disputed. An empty list means no failure is explained, not that there is none. Another engine that fails the same fixture is shown on the page, but not listed in its row, because the cause may differ.
 
 ## `badges/`
 
