@@ -228,16 +228,18 @@ Replayed on 2027-01-01 at the pins above, 28 fixtures per engine (vLLM and SGLan
 
 | Engine | Pass | Fail |
 |---|---:|---:|
-| vLLM 0.35.0 | 24 | 4 |
-| vLLM Rust 0.35.0 | 24 | 4 |
+| vLLM 0.36.0 | 24 | 4 |
+| vLLM Rust 0.36.0 | 24 | 4 |
 | SGLang 1.0.1 | 21 | 7 |
+
+vLLM and vLLM Rust 0.35.0 gave the same counts that day.
 
 - **An unfinished call is returned** (all three; `m3-truncated-between-params`, `-in-param-open-tag`, `-before-close-invoke`, `-second-parallel-call`). The output was cut before `]<]minimax[>[</invoke>`, and the [recovery contract](recovery.md#2-truncated-before-the-outer-close-max_tokens) says such a call must not be returned. vLLM closes its JSON, so it looks complete. vLLM Rust, and SGLang when streaming, leave the JSON open (`{"city": "Paris"`).
 - **SGLang returns the markup as content without streaming** when the section never closes, also for calls that are complete (`m3-truncated-before-close-section`, `m3-truncated-second-parallel-call`). In the first of these, streaming returns the call correctly.
 - **SGLang streams an empty array as `{}`** (`m3-empty-array`). Without streaming it is `[]`.
 - **SGLang strips trailing whitespace from a string argument without streaming** (`m3-significant-whitespace`): the final newline is lost. Streaming keeps it.
 
-[vllm#51073](https://github.com/vllm-project/vllm/issues/51073) reports the Rust M3 parser leaving markup in the content on a 0.26.1 development build. No fixture reproduces that at 0.35.0, but none is taken from that report.
+[vllm#51073](https://github.com/vllm-project/vllm/issues/51073) reports the Rust M3 parser leaving markup in the content on a 0.26.1 development build. No fixture reproduces that at 0.35.0 or 0.36.0, but none is taken from that report.
 
 ## Fixtures in this repo
 

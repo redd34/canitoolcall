@@ -94,7 +94,7 @@ Added with the fixtures of 2027-01-01. "Our result" here is a local replay on ma
 |---|---|---|---|
 | [llama.cpp#30118](https://github.com/ggml-org/llama.cpp/issues/30118) | [`qwen3-xml/bug-q36-missing-tool-call-opener`](../fixtures/qwen3-xml/imported.jsonl) | fail | Open |
 | [ollama#20578](https://github.com/ollama/ollama/issues/20578) | [`gemma4/bug-ollama-20578-doubled-string-delimiter`](../fixtures/gemma4/bug-reports.jsonl) | fail | Open. Fix [#20794](https://github.com/ollama/ollama/pull/20794) is open. We have not replayed it |
-| [ollama#20898](https://github.com/ollama/ollama/issues/20898) | [`gemma4/bug-ollama-20898-command-as-name`](../fixtures/gemma4/bug-reports.jsonl) and `...-command-with-call-ending` | pass | Open. Our pin drops the text silently, which the fixtures accept. Newer versions raise instead ([#20046](https://github.com/ollama/ollama/pull/20046)) |
+| [ollama#20898](https://github.com/ollama/ollama/issues/20898) | [`gemma4/bug-ollama-20898-command-as-name`](../fixtures/gemma4/bug-reports.jsonl) and `...-command-with-call-ending` | pass | Open. v0.40.26 returns an error, `7af39318` dropped the text silently, and the fixtures accept both. The likely cause is [#20046](https://github.com/ollama/ollama/pull/20046) (not bisected) |
 
 ## Before you file
 
@@ -156,14 +156,14 @@ A person must write these.
 |---|---|---|---|
 | `parse_response` raises on valid Gemma 4 calls: tool names with `-` or `.`, keys with spaces, marker text in strings | [`gemma4/vllm-hyphenated-function-name`](../fixtures/gemma4/engine-tests.jsonl), [`gemma4/edge-values-key-with-space`](../fixtures/gemma4/edge.jsonl), [`gemma4/marker-in-arguments`](../fixtures/gemma4/edge.jsonl) | Names: already reported as [transformers#49422](https://github.com/huggingface/transformers/issues/49422), closed by a bot, with [#49423](https://github.com/huggingface/transformers/pull/49423) open but in conflict. Keys: [#51763](https://github.com/huggingface/transformers/pull/51763) was closed unmerged by its author on 2026-12-25, and we found no other open PR. A short search found no report for marker text | T1 |
 
-### Findings without a fixture
+### Findings from our own testing
 
 Found in our own testing in December 2026. Don't open a new issue for either: a comment on the closest thread is enough. Searched on 2027-01-01.
 
-| Finding | Closest upstream threads |
-|---|---|
-| A `<tool_call>` mention in Qwen3 reasoning loses the real call on vLLM 0.35.0 with `hermes` ([#119](https://github.com/redd34/canitoolcall/issues/119)) | [vllm#56658](https://github.com/vllm-project/vllm/issues/56658) describes the same lost output. [vllm#58147](https://github.com/vllm-project/vllm/issues/58147) is the same cause with `qwen3_coder`, and its fix [#59821](https://github.com/vllm-project/vllm/pull/59821) is open. [vllm#53638](https://github.com/vllm-project/vllm/pull/53638) (open) covers the extra `}` when streaming. For SGLang, [#60716](https://github.com/sgl-project/sglang/pull/60716) and [#42030](https://github.com/sgl-project/sglang/pull/42030) (has conflicts) are open |
-| A Hermes call missing its last brace parses differently per token grouping ([#117](https://github.com/redd34/canitoolcall/issues/117)) | SGLang `qwen`: [#47986](https://github.com/sgl-project/sglang/pull/47986) (open, has conflicts) says it rejects complete calls with invalid JSON, which should include this one. We have not replayed it. [sglang#60840](https://github.com/sgl-project/sglang/issues/60840) and [#54175](https://github.com/sgl-project/sglang/pull/54175) are about the `hermes` parser. vLLM: no exact match found. [vllm#63358](https://github.com/vllm-project/vllm/issues/63358) and [vllm#63309](https://github.com/vllm-project/vllm/issues/63309) are related, and their fixes [#63375](https://github.com/vllm-project/vllm/pull/63375) and [#63327](https://github.com/vllm-project/vllm/pull/63327) are open |
+| Finding | Fixture | Closest upstream threads |
+|---|---|---|
+| A `<tool_call>` mention in Qwen3 reasoning loses the real call on vLLM 0.35.0 and 0.36.0 with `hermes` ([#119](https://github.com/redd34/canitoolcall/issues/119)) | [`qwen3-hermes/bug-tool-call-mention-in-reasoning`](../fixtures/qwen3-hermes/bug-reports.jsonl) | [vllm#56658](https://github.com/vllm-project/vllm/issues/56658) describes the same lost output. [vllm#58147](https://github.com/vllm-project/vllm/issues/58147) is the same cause with `qwen3_coder`, and its fix [#59821](https://github.com/vllm-project/vllm/pull/59821) is open. [vllm#53638](https://github.com/vllm-project/vllm/pull/53638) (open) covers the extra `}` when streaming. For SGLang, [#60716](https://github.com/sgl-project/sglang/pull/60716) and [#42030](https://github.com/sgl-project/sglang/pull/42030) (has conflicts) are open |
+| A Hermes call missing its last brace parses differently per token grouping ([#117](https://github.com/redd34/canitoolcall/issues/117)) | [`qwen3-hermes/bug-missing-outer-brace`](../fixtures/qwen3-hermes/bug-reports.jsonl) | SGLang `qwen`: [#47986](https://github.com/sgl-project/sglang/pull/47986) (open, has conflicts) says it rejects complete calls with invalid JSON, which should include this one. We have not replayed it. [sglang#60840](https://github.com/sgl-project/sglang/issues/60840) and [#54175](https://github.com/sgl-project/sglang/pull/54175) are about the `hermes` parser. vLLM: no exact match found. [vllm#63358](https://github.com/vllm-project/vllm/issues/63358) and [vllm#63309](https://github.com/vllm-project/vllm/issues/63309) are related, and their fixes [#63375](https://github.com/vllm-project/vllm/pull/63375) and [#63327](https://github.com/vllm-project/vllm/pull/63327) are open |
 
 ### Findings without a draft
 

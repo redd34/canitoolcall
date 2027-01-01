@@ -15,7 +15,7 @@ A full audit on 2026-12-22 found a sound corpus and a weaker step from corpus to
 - **The corpus holds up.** All 588 fixtures regenerate byte for byte, and no sampled expected parse was wrong.
 - **Some verdicts do not.** 66 scored Ollama cases replay a parser that the Ollama library's Qwen3 and DeepSeek-V3.1 models do not select. 34 llama.cpp failures contain tokens that the server's own grammar would reject. See [known fidelity limits](DESIGN.md#known-fidelity-limits).
 - **No verdict has been compared with a live engine.** That is the main open question about the method.
-- **The llama.cpp and Ollama pins date from September.** Both engines have reworked their parsers since.
+- **The llama.cpp pin dates from September.** Its parsers have been reworked since. (So did the Ollama pin, until it moved to v0.40.26 on 2027-01-01.)
 - **One failing case marks a whole family as failed.** 49 of 51 scored cells on the live matrix say `fail`, so the grid hides which failures matter.
 - **Few people visit, but the right ones respond.** GitHub counted 7 unique visitors in 14 days. Meanwhile two bugs we reported were fixed in SGLang 1.0.1, an Ollama PR author reworked a fix after our replay, and an outside research project uses the fixtures.
 

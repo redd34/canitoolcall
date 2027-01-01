@@ -132,7 +132,8 @@ Confirmed by the [2026-11-15 snapshot](../../results/2026-11-15/README.md): the 
 
 Two of these fixtures, `qwen3-hermes/bug-sglang-30480-truncated-at-opener` and `kimi/k3-vllm-truncated-tools`, accept
 only `no_tool_calls`. Since 2027-01-01, the checks fail them when a marker reaches content in any mode (`no_leakage` in the
-[spec](../../spec/README.md#checks)), so their cells on vLLM, SGLang and llama.cpp are now `fail`.
+[spec](../../spec/README.md#checks)), so three cells of the table above are now `fail`: the first
+fixture on vLLM and SGLang, and the second on llama.cpp. The first one also fails on vLLM Rust, which the table leaves out.
 
 This resolves the six vLLM cases in `vllm-malformed-content-recovery-contract` and `vllm-harmony-recovery-newline`
 from [#13](https://github.com/redd34/canitoolcall/pull/13).
