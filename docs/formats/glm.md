@@ -6,6 +6,7 @@
 - GLM-4.7 and GLM-4.7-Flash (2025-12, 2026-01)
 - GLM-5 (2026-02), GLM-5.1 (2026-04) and GLM-5.2 (2026-06)
 - **GLM-5.3 and GLM-5.3-Flash (2026-08-25)**, which lead the zai-org download chart
+- GLM-5.4. Like GLM-5.3-Flash, its template differs from GLM-5.3's, but it renders all 4 GLM-5.3 fixtures to the same text and token IDs, so they list all three models
 
 ## Format
 

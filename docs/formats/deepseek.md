@@ -1,6 +1,7 @@
 # DeepSeek (V3/R1 → V3.1 → V3.2 → V4 → V4.1), slug `deepseek`
 
-**Models, newest first (HF, 2026-09-25):**
+**Models, newest first (HF, 2026-09-25; the 1017 and 1214 updates were added on 2027-01-01):**
+- DeepSeek-V4.1-Flash-1214 (2026-12-12) and V4.1-Flash-1017 (2026-10-17). Their encoders differ from V4.1-Flash's, but render the V4.1 fixtures to the same text and token IDs. The exception is `v41-marker-in-arguments` on 1214, which no longer encodes marker text inside a value as control tokens
 - DeepSeek-V4.1-Flash (2026-09-10)
 - DeepSeek-V4-Flash-0731, V4-Flash-DSpark, V4-Flash and V4-Pro (2026-04…07)
 - DeepSeek-V3.2 (2025-12)

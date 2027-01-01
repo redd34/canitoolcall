@@ -111,7 +111,10 @@ def test_dispute_that_does_not_apply_changes_nothing(dispute: Dispute) -> None:
 @pytest.fixture(scope="module")
 def site(tmp_path_factory: pytest.TempPathFactory) -> Path:
     out = tmp_path_factory.mktemp("site")
-    render_site(SNAPSHOT, out, site_url="https://redd34.github.io/canitoolcall/")
+    # The snapshot can be older than the corpus. That check has its own tests (test_matrix.py); these are about a match.
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("canitoolcall.matrix._digest_matches", lambda run, corpus: True)
+        render_site(SNAPSHOT, out, site_url="https://redd34.github.io/canitoolcall/")
     return out
 
 

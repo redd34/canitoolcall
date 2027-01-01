@@ -17,7 +17,7 @@
       "qwen3-xml",
       "seed-oss"
     ],
-    "fixtures_digest": "2b2794c9d8872801342f465388cef8aa58469b3dfb5153116ccdd2f48f72aec1"
+    "fixtures_digest": "992ddca6bef7426b5770bf670b71b7ea2e3576a4755c6696c6720ea9f6e19189"
   },
   "snapshot": {
     "date": "2026-12-17",
@@ -25,7 +25,7 @@
     "fixtures": 588,
     "families": 12,
     "fixtures_digest": "2b2794c9d8872801342f465388cef8aa58469b3dfb5153116ccdd2f48f72aec1",
-    "matches_corpus": true,
+    "matches_corpus": false,
     "totals": {
       "pass": 1441,
       "soft_pass": 394,
