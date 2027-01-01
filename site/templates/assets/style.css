@@ -44,6 +44,7 @@ body {
   background: var(--bg);
   color: var(--fg);
   font: 1rem/1.5 var(--sans);
+  overflow-wrap: break-word;
 }
 a { color: var(--link); }
 a:focus-visible, summary:focus-visible, .scroll:focus-visible {
@@ -91,7 +92,7 @@ h4 { font-size: 0.9375rem; margin: 1rem 0 0.25rem; }
 
 .legend { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; font-size: 0.875rem; }
 
-.scroll { overflow-x: auto; margin: 0.5rem 0 1rem; }
+.scroll { position: relative; overflow-x: auto; margin: 0.5rem 0 1rem; }
 table { border-collapse: collapse; width: 100%; }
 caption { text-align: left; color: var(--muted); font-size: 0.875rem; padding: 0.25rem 0 0.5rem; caption-side: top; }
 th, td { border: 1px solid var(--line); padding: 0.5rem; vertical-align: top; text-align: left; }
@@ -114,10 +115,15 @@ td.cell.s-fail { border-left-color: var(--fail-fg); }
 td.cell.s-error { border-left-color: var(--error-fg); }
 td.cell.s-disputed { border-left: 4px dashed var(--disp-fg); }
 td.cell.s-unsupported, td.cell.s-none { border-left-color: var(--line); }
-.cell-link { display: flex; gap: 0.5rem; align-items: center; text-decoration: none; color: inherit; }
+td.cell.partial { border-left: 4px dashed var(--muted); }
+.partial .badge.s-pass { background: var(--unsup-bg); color: var(--unsup-fg); border: 1px dashed var(--unsup-fg); }
+.partial .coverage { color: var(--error-fg); }
+.cell-link { display: flex; flex-wrap: wrap; gap: 0.25rem 0.5rem; align-items: center; text-decoration: none; color: inherit; }
 .cell-link:hover .rate, .cell-link:focus-visible .rate { text-decoration: underline; }
 .rate { font-weight: 700; font-variant-numeric: tabular-nums; }
 .counts { display: block; color: var(--muted); font-size: 0.8125rem; }
+.coverage { display: block; font-size: 0.875rem; font-weight: 600; }
+.detail { white-space: pre-wrap; }
 .weak { margin: 0.25rem 0 0; padding-left: 1rem; font-size: 0.8125rem; }
 .stress { display: block; font-size: 0.8125rem; color: var(--error-fg); }
 
@@ -162,6 +168,11 @@ details.case > summary { cursor: pointer; padding: 0.5rem 0.75rem; display: list
 details.case > summary .fid { font-weight: 600; margin-right: 0.5rem; }
 .case-body { padding: 0 0.75rem 0.75rem; }
 table.failing { margin: 0.5rem 0; font-size: 0.875rem; }
+table.failing .detail { overflow-wrap: anywhere; }
+@media (max-width: 36rem) {
+  table.failing td { overflow-wrap: anywhere; }
+  table.grid th.fam { min-width: 8rem; overflow-wrap: anywhere; }
+}
 details.record > summary { cursor: pointer; margin: 0.5rem 0; }
 .strats { margin: 0.5rem 0 0; font-size: 0.875rem; }
 ul.unsupported, ul.disputes { font-size: 0.875rem; }

@@ -1,23 +1,26 @@
 {% extends "base.html" %}
-{% from "_macros.html" import badge, counts_line, dispute_reasons, freshness_note, headline, legend, report_link, report_note, version_date %}
+{% from "_macros.html" import badge, case_headline, case_phrase, counts_line, dispute_reasons, freshness_note, headline, legend, partial, report_link, report_note, version_date %}
 {% set fam_name = family_names.get(cell.family, cell.family) %}
-{% set page_description = "How " ~ cell.engine ~ " " ~ cell.engine_version ~ "'s own parsers handle " ~ fam_name ~ " on recorded outputs replayed offline: " ~ ("disputed" if cell.withheld else cell.status|label) ~ ", with each failing fixture, its expected parse and a repro command." %}
-{% block title %}{{ fam_name }} on {{ cell.engine }} {{ cell.engine_version }} · CanIToolCall{% endblock %}
+{% set short = fam_name|plain %}
+{% set engine = cell.engine|engine %}
+{% set scored = cell.counts["pass"] + cell.counts["soft_pass"] + cell.counts["fail"] %}
+{% set page_description = "How " ~ engine ~ " " ~ cell.engine_version ~ "'s own parsers handle " ~ short ~ " tool calls in offline replays of test fixtures: " ~ ("disputed" if cell.withheld else cell.status|label) ~ (" (" ~ case_phrase(split, cell.counts, cell.disputed) ~ ")" if scored and not cell.withheld) ~ ", with each failing fixture, its expected parse and a repro command." %}
+{% block title %}{{ short }} tool calling on {{ engine }} · CanIToolCall{% endblock %}
 {% block main %}
 <nav aria-label="Breadcrumb" class="crumbs">
   <ol>
     <li><a href="{{ root }}index.html">Matrix</a></li>
-    <li aria-current="page">{{ fam_name }} on {{ cell.engine }} {{ cell.engine_version }}</li>
+    <li aria-current="page">{{ short }} on {{ engine }} {{ cell.engine_version }}</li>
   </ol>
 </nav>
 
-<h1>{{ fam_name }} <span class="on">on</span> {{ cell.engine }} {{ cell.engine_version }}</h1>
-<p class="headline">
+<h1>{{ short }} <span class="on">on</span> {{ engine }} {{ cell.engine_version }}</h1>
+{% if short != fam_name %}<p class="lede">Family: {{ fam_name }}</p>{% endif %}
+<p class="headline{{ partial(cell.status, cell.counts) }}">
   {{ headline(cell.status, cell.withheld) }}
-  {% if cell.pass_rate is not none %}<span class="rate">{{ cell.pass_rate|pct }} strict pass</span>{% endif %}
-  <span class="counts">{{ counts_line(cell.counts, cell.disputed) }}</span>
+  {% if scored and not cell.withheld %}{{ case_headline(split, cell.counts, cell.disputed) }}{% else %}<span class="counts">{{ counts_line(cell.counts, cell.disputed) }}</span>{% endif %}
 </p>
-{{ freshness_note(cell.engine, freshness.engines.get(cell.engine), freshness.stale_after_hours, generated_at) }}
+{{ freshness_note(engine, freshness.engines.get(cell.engine), freshness.stale_after_hours, generated_at) }}
 
 {% if models %}
 <section aria-labelledby="models-h">
@@ -31,7 +34,7 @@
     {% set empty = "no undisputed cases" if row.get("disputed") else "no cases" %}
     <tr>
       <th scope="row"><a href="{{ root }}{{ row.page }}">{{ model }}</a></th>
-      <td>{{ headline(row.status, (row.get("disputed") or {}).get("headline_withheld")) }}{% if row.get("disputed") %} <span class="counts">{{ row.disputed.counts.values()|sum }} disputed</span>{% endif %}</td>
+      <td class="{{ partial(row.status, row.counts)|trim }}">{{ headline(row.status, (row.get("disputed") or {}).get("headline_withheld")) }}{% if row.get("disputed") %} <span class="counts">{{ row.disputed.counts.values()|sum }} disputed</span>{% endif %}</td>
       <td>{{ counts_line(row.evidence.direct, empty=empty) }}</td>
       <td>{{ counts_line(row.evidence.shared, empty=empty) }}</td>
     </tr>
@@ -45,7 +48,7 @@
 <section aria-labelledby="run-h">
 <h2 id="run-h">Run</h2>
 <dl class="meta">
-  <dt>Engine</dt><dd>{{ run.engine.name }} {{ run.engine.version }}{% if run.engine.commit %} (<code>{{ run.engine.commit }}</code>){% endif %}{% set d = version_dates[(run.engine.name, run.engine.version)] %}{% if d %}, {{ version_date(d) }}{% endif %}</dd>
+  <dt>Engine</dt><dd>{{ engine }} {{ run.engine.version }}{% if run.engine.commit %} (<code>{{ run.engine.commit }}</code>){% endif %}{% set d = version_dates[(run.engine.name, run.engine.version)] %}{% if d %}, {{ version_date(d) }}{% endif %}</dd>
   <dt>Run</dt><dd><time datetime="{{ run.run.started_at }}">{{ run.run.started_at }}</time> to <time datetime="{{ run.run.finished_at }}">{{ run.run.finished_at }}</time></dd>
   <dt>Platform</dt><dd>{{ run.run.platform }}, Python {{ run.run.python }}, canitoolcall {{ run.canitoolcall_version }}</dd>
   <dt>Strategies</dt><dd>{{ run.run.strategies|join(", ") }} (normalization <code>{{ run.run.normalization }}</code>){% if run.run.synthetic_strategies %}; not counted for this engine: {{ run.run.synthetic_strategies|join(", ") }}{% endif %}</dd>
@@ -118,7 +121,7 @@ special tokens){% if cell.multi_token_synthetic %}, or a multi-token strategy th
 {% for group in (attention, contested) %}
 {% if group is sameas contested and contested %}
 <h3 id="disputed-h">Disputed results</h3>
-<p>These verdicts are left out of the status, counts and rates on this page, because they may not describe what a user of {{ cell.engine }} gets.
+<p>These verdicts are left out of the status, counts and rates on this page, because they may not describe what a user of {{ engine }} gets.
 <a href="{{ disputed_url }}">How disputes work</a>.</p>
 {{ dispute_reasons(cell.disputed) }}
 {% endif %}
@@ -139,7 +142,7 @@ special tokens){% if cell.multi_token_synthetic %}, or a multi-token strategy th
       <thead><tr><th scope="col">Check</th><th scope="col">Strategy</th><th scope="col">Result</th><th scope="col">Detail</th></tr></thead>
       <tbody>
         {% for c in v.failing %}
-        <tr><td><code>{{ c.check }}</code></td><td><code>{{ c.strategy }}</code></td><td>{{ badge(c.status) }}</td><td>{{ c.detail or "" }}</td></tr>
+        <tr><td><code>{{ c.check }}</code></td><td><code>{{ c.strategy }}</code></td><td>{{ badge(c.status) }}</td><td><span class="detail">{{ c.detail or "" }}</span></td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -157,7 +160,7 @@ special tokens){% if cell.multi_token_synthetic %}, or a multi-token strategy th
 
     <h3>Minimal repro</h3>
     <pre class="repro"><code>{{ v.repro }}</code></pre>
-    <p class="muted">Set up the engine first with <code>scripts/engines/{{ cell.engine }}.sh</code>; this run used {{ run.engine.name }} {{ run.engine.version }}.
+    <p class="muted">Set up the engine first with <code>scripts/engines/{{ cell.engine }}.sh</code>; this run used {{ engine }} {{ run.engine.version }}.
     {% if v.fixture and v.fixture.source %}The fixture is line {{ v.fixture.line }} of <code>{{ v.fixture.source }}</code>.{% endif %}</p>
     <p>{{ report_link(mismatch_urls[v.fixture_id], v.fixture_id) }}</p>
 
@@ -244,7 +247,7 @@ special tokens){% if cell.multi_token_synthetic %}, or a multi-token strategy th
 For a model card, use the badge on that model's page: it shows what was tested for that model.</p>
 <p>This cell:</p>
 <pre class="repro"><code>{{ badges.cell }}</code></pre>
-<p>All supported families on {{ cell.engine }}:</p>
+<p>All supported families on {{ engine }}:</p>
 <pre class="repro"><code>{{ badges.engine }}</code></pre>
 </section>
 {% endif %}

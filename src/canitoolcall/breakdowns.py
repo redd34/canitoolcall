@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from canitoolcall.checks import CROSS_MODE_CHECKS
 from canitoolcall.fixtures import Fixture
-from canitoolcall.matrix import is_realistic, skipped_summary
+from canitoolcall.matrix import case_status, is_realistic, skipped_summary
 from canitoolcall.results import CaseResult, CheckResult, Status, worst_status
 
 _MODES: tuple[str, ...] = ("Non-streaming", "Realistic streaming", "Cross-mode")
@@ -27,6 +27,17 @@ def scenario_label(fixture: Fixture) -> str:
     calls = len(fixture.expected.tool_calls)
     label = ("No call", "Single call", "Parallel calls")[min(calls, 2)]
     return f"{label} with reasoning" if fixture.expected.reasoning_content else label
+
+
+def split_counts(
+    cases: Iterable[CaseResult], fixtures: Mapping[str, Fixture], synthetic: Collection[str]
+) -> dict[str, dict[str, int]]:
+    """Cases per status, apart for ordinary and recovery fixtures (cut-off or malformed output)."""
+    counts = {kind: {s.value: 0 for s in Status} for kind in ("ordinary", "recovery")}
+    for case in cases:
+        kind = "recovery" if scenario_label(fixtures[case.fixture_id]).startswith("Recovery") else "ordinary"
+        counts[kind][case_status(case, synthetic).value] += 1
+    return counts
 
 
 def _mode(check: CheckResult, synthetic: Collection[str]) -> str:

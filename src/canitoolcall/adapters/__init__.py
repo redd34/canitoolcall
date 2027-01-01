@@ -42,6 +42,17 @@ ENGINE_ALIASES: dict[str, str] = {
 }
 """Common names (lowercase, punctuation removed) that are not just a respelling of a registry name."""
 
+ENGINE_TITLES: dict[str, str] = {
+    "vllm": "vLLM",
+    "vllm_rust": "vLLM Rust",
+    "sglang": "SGLang",
+    "llamacpp": "llama.cpp",
+    "ollama": "Ollama",
+    "transformers": "HF transformers",
+    "mlx_lm": "mlx-lm",
+}
+"""Engine name -> how the site writes it. Paths, ``matrix.json`` and commands keep the registry name."""
+
 
 def engine_name(name: str) -> str | None:
     """The registry name for an engine name or common alias (``llama.cpp``, ``mlx-lm``, ``hf``), else None.
@@ -146,6 +157,7 @@ def engine_python(engine: str, repo_root: Path | None = None) -> Path:
 __all__ = [
     "ENGINES",
     "ENGINE_ALIASES",
+    "ENGINE_TITLES",
     "PYTHON_ENV",
     "Adapter",
     "AdapterUnavailable",

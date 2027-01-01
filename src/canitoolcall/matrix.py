@@ -45,6 +45,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from canitoolcall import __version__
+from canitoolcall.adapters import ENGINE_TITLES
 from canitoolcall.chunking import ChunkStrategy
 from canitoolcall.disputes import SCORED, Dispute, dispute_summary, headline, load_disputes
 from canitoolcall.fixtures import (
@@ -767,6 +768,11 @@ def _date(ts: str) -> str:
     return ts[:10]
 
 
+def _plain_family(name: str) -> str:
+    """A family's name without its notation: ``Gemma 4 (<|tool_call>...)`` is ``Gemma 4``."""
+    return name.split(" (")[0].removesuffix(" tool calls")
+
+
 @dataclass
 class _Corpus:
     fixtures: dict[str, Fixture] = field(default_factory=dict)
@@ -820,6 +826,8 @@ def _environment(templates_dir: Path) -> jinja2.Environment:
     env.filters["label"] = lambda s: STATUS_LABELS[Status(s).value]
     env.filters["icon"] = lambda s: STATUS_ICONS[Status(s).value]
     env.filters["sv"] = lambda s: Status(s).value
+    env.filters["engine"] = lambda name: ENGINE_TITLES.get(name, name)
+    env.filters["plain"] = _plain_family
     env.filters["short"] = lambda s, n=12: (s or "")[:n]
     env.filters["pretty"] = lambda v: _pretty(dict(v) if isinstance(v, Mapping) else v)
     return env
@@ -1169,12 +1177,15 @@ def render_site(
 
     ``site_url`` is the absolute URL the site is published at. When given,
     pages get canonical, ``og:url`` and ``og:image`` links and a ``sitemap.xml``
-    is written; without it the site stays location-independent. (No
+    (only pages with a scored or disputed case) and a ``404.html`` for pages of
+    retired versions are written; without it the site stays location-independent. (No
     ``robots.txt``: crawlers only read it at a host's root, which a project
     page under a path does not own.)
     """
-    from canitoolcall.badges import cell_snippets, model_snippet, write_badges  # badges -> lookup -> matrix
-    from canitoolcall.breakdowns import model_breakdown
+    # badges -> lookup -> matrix
+    from canitoolcall.badges import cell_snippets, model_snippet, newest_versions, write_badges
+    from canitoolcall.breakdowns import model_breakdown, split_counts
+    from canitoolcall.lookup import _QUANT
     from canitoolcall.mismatch import issue_url, pin
 
     base_url = _site_base_url(site_url)
@@ -1266,6 +1277,14 @@ def render_site(
         "version_dates": {(r.engine.name, r.engine.version): _version_date(r) for r in matrix.runs},
     }
 
+    # Ordinary and recovery counts per cell, where the corpus is the one that was replayed.
+    splits = {
+        (c.family, c.engine, c.engine_version): split_counts(
+            [k for k in c.cases if not c.disputes_for(k)], corpus.fixtures, c.synthetic
+        )
+        for c in matrix.cells
+        if (c.engine, c.engine_version) in verified_runs
+    }
     finder: dict[str, list[dict[str, Any]]] = {}
     cell_tpl = env.get_template("cell.html")
     model_pages: set[Path] = set()
@@ -1310,6 +1329,7 @@ def render_site(
             cell_tpl.render(
                 root="../" * rel.count("/"),
                 cell=cell,
+                split=splits.get((cell.family, cell.engine, cell.engine_version)),
                 run=cell_run,
                 views=[v for v in views if v.status is not Status.PASS or v.stress or v.fixture_id in disputed],
                 passing=[v for v in views if v.status is Status.PASS and not v.stress and v.fixture_id not in disputed],
@@ -1365,6 +1385,7 @@ def render_site(
                 scope=f"model, {row['evidence']['basis']} evidence",
                 page=model_ref,
             )
+            undisputed = [c for c in cases if c.fixture_id not in row_disputed]
             path.write_text(
                 _MODEL_MARKER
                 + "\n"
@@ -1375,9 +1396,8 @@ def render_site(
                     model=model,
                     row=row,
                     common_reason=next(iter(reasons)) if len(reasons) == 1 else None,
-                    breakdown=model_breakdown(
-                        [c for c in cases if c.fixture_id not in row_disputed], corpus.fixtures, syn
-                    ),
+                    split=split_counts(undisputed, corpus.fixtures, syn),
+                    breakdown=model_breakdown(undisputed, corpus.fixtures, syn),
                     views=model_views,
                     disputed=row_disputed,
                     fixture_models=fixture_models,
@@ -1394,6 +1414,8 @@ def render_site(
         env.get_template("index.html").render(
             root="",
             finder=dict(sorted(finder.items())),
+            quant_words=_QUANT.pattern,
+            splits=splits,
             matrix=matrix,
             cell_path=cell_path,
             data_files=data_files,
@@ -1410,10 +1432,40 @@ def render_site(
 
     _prune_model_pages(out_dir, model_pages)
     if base_url:
-        pages = [base_url] + [f"{base_url}{c['page']}" for c in document["cells"]]
-        pages.extend(base_url + p.relative_to(out_dir).as_posix() for p in sorted(model_pages))
+        rows = [*document["cells"], *(row for c in document["cells"] for row in c.get("models", {}).values())]
+        # A page with no scored and no disputed case stays online, but a search result for it answers nothing.
+        pages = [base_url] + [
+            base_url + row["page"] for row in rows if row.get("disputed") or any(row["counts"][s.value] for s in SCORED)
+        ]
         (out_dir / "sitemap.xml").write_text(_sitemap(pages, latest), encoding="utf-8")
+        _write_not_found(env, out_dir, base_url, document, newest_versions(matrix), common)
     return index
+
+
+def _write_not_found(
+    env: jinja2.Environment,
+    out_dir: Path,
+    base_url: str,
+    document: Mapping[str, Any],
+    newest: Mapping[str, str],
+    common: Mapping[str, Any],
+) -> None:
+    """``404.html``, which GitHub Pages serves for any missing path.
+
+    Page paths hold the engine version, so a pin bump retires them. This page finds the same
+    family or model at the newest version. It links there and says so; it never redirects.
+    """
+    pages: dict[str, str] = {}
+    for c in document["cells"]:
+        if newest[c["engine"]] == c["engine_version"]:
+            on = f"on {ENGINE_TITLES.get(c['engine'], c['engine'])} {c['engine_version']}"
+            pages[c["page"]] = f"{_plain_family(common['family_names'].get(c['family'], c['family']))} {on}"
+            pages.update({row["page"]: f"{model} {on}" for model, row in c.get("models", {}).items()})
+    # It is served at any depth, so its links must be absolute.
+    html = env.get_template("404.html").render(
+        root=base_url, page_url=None, moved={"base": urlsplit(base_url).path, "pages": pages}, **common
+    )
+    (out_dir / "404.html").write_text(html, encoding="utf-8")
 
 
 def _shown_status(status: Status, disputed: bool) -> str:
