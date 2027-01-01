@@ -112,6 +112,11 @@ Qwen3, Qwen3.5, Qwen3-Coder, DeepSeek, GLM, gpt-oss, Kimi, MiniMax, Mistral,
 Seed-OSS and unsloth Llama repos). The meta-llama repos are gated and were not
 checked."""
 
+SERVE_BUILT_IN = "; `transformers serve` has built-in templates for Qwen `model_type`s, which are not replayed here"
+"""Added to the unsupported reason of the Qwen families. ``serve`` uses them for a repo that ships no template
+(``_RESPONSE_TEMPLATE_FALLBACKS``). It picks by ``model_type`` only, so Qwen3-Coder (``qwen3_moe``, ``qwen3_next``)
+gets the JSON template, although it writes XML calls."""
+
 PARSER_NAME = "response_template"
 """transformers has no named parsers: the repo's ``response_template`` is the parser."""
 
@@ -217,6 +222,12 @@ class TransformersAdapter(Adapter):
 
     def supports(self, family: str, model: str) -> Support:
         repos = FAMILY_REPOS.get(family)
+        if family == "qwen3-hermes":
+            return Support(
+                False,
+                f"no Hub repo of family {family!r} ships a response_template in {TEMPLATE_FILE}{SERVE_BUILT_IN}",
+                "unmapped_route",
+            )
         if repos is None:
             return Support(
                 False,
@@ -227,7 +238,8 @@ class TransformersAdapter(Adapter):
         if model not in repos:
             return Support(
                 False,
-                f"{model} is not a repo verified to ship a response_template (verified: {', '.join(sorted(repos))})",
+                f"{model} is not a repo verified to ship a response_template (verified: {', '.join(sorted(repos))})"
+                + (SERVE_BUILT_IN if family == "qwen3-xml" else ""),
                 "unmapped_route",
             )
         return Support(True)

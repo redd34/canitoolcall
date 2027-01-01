@@ -110,8 +110,14 @@ Checked in the source of the pinned releases (the PyPI artifacts of vLLM 0.30.0 
 | llama.cpp v0.5.0 | **not verified.** There is no per-model format enum; the parser is derived from the chat template, and the adapter has no `minimax` entry, so the family is reported `unsupported`. | |
 | Ollama v0.34.4 | **not verified.** The adapter has no `minimax` rule, so the family is reported `unsupported`. | |
 | transformers 5.27.1 | none: none of the four MiniMax repos ships a `response_template` in `tokenizer_config.json` at its fixture pin (checked 2026-11-19), so the family is unsupported. | |
+| mlx-lm v0.32.2 (`93e6d4a`) | `minimax_m2` (`mlx_lm/tool_parsers/minimax_m2.py`), inferred because the chat template contains `<minimax:tool_call>` ([`mlx_lm/tokenizer_utils.py#L633-L634`](https://github.com/ml-explore/mlx-lm/blob/93e6d4a6447b3080861985947f0820e76fcb957d/mlx_lm/tokenizer_utils.py#L633-L634)). `load_tokenizer` picked it for all four repos at their pins (2027-01-01) | no parser names: the text between `<think>` and `</think>` |
 
 **Official recommendation:** the model cards' deployment guides use `--tool-call-parser minimax_m2 --reasoning-parser minimax_m2_append_think` (vLLM) and `--tool-call-parser minimax-m2 --reasoning-parser minimax-append-think` (SGLang). Those append-think parsers deliberately leave the reasoning inside `content`. The adapters map the family to the reasoning parsers that **separate** reasoning (`minimax_m2` and `minimax`), because the checks compare `reasoning_content`. The matrix therefore says nothing about the append-think parsers.
+
+**mlx-lm 0.32.2 replay** (macOS arm64, 2027-01-01, not a committed snapshot): `pass=4 soft_pass=17 fail=2`. Every chunking gave the same status. The soft passes only keep template whitespace in the reasoning and content. The two failures:
+
+- `marker-in-arguments`: `</minimax:tool_call>` inside the value ends the tool block. The cut call does not parse and is dropped, and the rest of the value leaks into content.
+- `significant-whitespace`: `parse_tool_call` strips each value, so `"  two  spaces\n"` becomes `"two  spaces"`.
 
 ## Known edge cases
 
