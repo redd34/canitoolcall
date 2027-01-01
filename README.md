@@ -105,7 +105,7 @@ flowchart TB
     T["Official chat-template<br/>renders"] --> F
     E["Engine test-suite<br/>cases"] --> F
     B["Public bug<br/>reports"] --> F
-    F["Fixture (588 total, each with provenance)<br/>raw output · token ids · tools · expected parse"]
+    F["Fixture (589 total, each with provenance)<br/>raw output · token ids · tools · expected parse"]
     F --> N["Parse once,<br/>non-streaming"]
     F --> K["Stream it, split 8 ways<br/>one · special · token · 5 seeded random"]
     N --> P["Each engine's own parser code<br/>vLLM · vLLM Rust · SGLang · llama.cpp · Ollama · transformers · mlx-lm<br/>pinned versions · offline · no GPU · no weights"]

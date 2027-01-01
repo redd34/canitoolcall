@@ -58,6 +58,7 @@ Other people reported these. We have a matching fixture and have added nothing t
 |---|---|---|---|
 | [vllm#48294](https://github.com/vllm-project/vllm/issues/48294) | [`llama/l3-bug-whole-call-single-delta`](../fixtures/llama/imported.jsonl) | pass | Open |
 | [vllm#56840](https://github.com/vllm-project/vllm/issues/56840) | [`llama/l4-bug-leading-underscore-identifier`](../fixtures/llama/imported.jsonl) | fail | Open |
+| [vllm#77210](https://github.com/vllm-project/vllm/issues/77210) | [`llama/l3-bug-type-function-key-first`](../fixtures/llama/imported.jsonl) | pass on the Python frontend. Not replayed on the Rust one, where the issue reports it | Open on 2027-01-01. Fix [#77249](https://github.com/vllm-project/vllm/pull/77249) is open |
 | [vllm#57353](https://github.com/vllm-project/vllm/issues/57353) | [`kimi/k3-bug-truncated-reasoning-recorded`](../fixtures/kimi/imported.jsonl) | pass | Open |
 | [vllm#57688](https://github.com/vllm-project/vllm/issues/57688) | [`kimi/k3-bug-response-only-completion`](../fixtures/kimi/imported.jsonl) | pass | Open. Passes since 0.36.0 ([#65169](https://github.com/vllm-project/vllm/pull/65169)) |
 | [vllm#57699](https://github.com/vllm-project/vllm/issues/57699) | [`qwen3-xml/bug-missing-close-parameter-before-function`](../fixtures/qwen3-xml/imported.jsonl) | fail | Open |
