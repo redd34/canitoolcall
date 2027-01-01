@@ -109,7 +109,8 @@ jobs:
         if: steps.setup.outputs.ready == 'true'
         run: |
           set +e
-          uv run canitoolcall run --engine "$ENGINE" --out nightly-results --env HF_HUB_OFFLINE=1
+          # --observed all keeps the parses of passing cases too, so a stricter check can be previewed offline.
+          uv run canitoolcall run --engine "$ENGINE" --out nightly-results --observed all --env HF_HUB_OFFLINE=1
           code=$?
           set -e
           # 0: everything passed. 1: conformance failures, which are the data this
