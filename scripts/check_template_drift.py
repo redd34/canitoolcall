@@ -1,8 +1,9 @@
 """List the fixture template files that changed on Hugging Face after our pin.
 
-Fixtures are rendered from a template, encoder or tokenizer file at a pinned
-revision. This compares that file with the one on the repo's main branch. A
-change does not mean a fixture is wrong: render both revisions and compare.
+Each fixture's provenance links the file it was rendered from, at a pinned
+revision. This compares that one file with the repo's main branch. Other files
+the render used, such as Kimi-K3's tiktoken.model, are not checked. A change
+does not mean a fixture is wrong: render both revisions and compare.
 
 Run it by hand before a release. It reads public files only, never weights::
 

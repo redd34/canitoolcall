@@ -27,14 +27,14 @@ Cross-family rules for malformed and truncated output are in [`recovery.md`](rec
 The HF API was queried by author on 2027-01-01, sorted by creation date. "New" means released after the models in the table above, and not covered unless it says so.
 - **Qwen:** Qwen4 (2026-12) is new. Qwen3.8 (2026-08) is the newest covered.
 - **DeepSeek:** V4.1-Flash-1017 and V4.1-Flash-1214 are new. V4.1-Flash (2026-09) is covered.
-- **Moonshot:** Kimi-K3.1-Pro (2026-11) is new. Its `encoding_k3.py` differs from Kimi-K3's current one only in formatting and comments, and `tiktoken.model` is the same file. Its tokenizer config differs, and we have rendered nothing with it.
+- **Moonshot:** Kimi-K3.1-Pro (2026-11) is new. Its `encoding_k3.py` differs from Kimi-K3's current one only in formatting and comments, and `tiktoken.model` is the same file. Its `tokenizer_config.json` differs only in key order and in leaving out an empty `extra_special_tokens`. We have rendered nothing with it.
 - **Z.ai:** GLM-5.4 (2026-12) is new. Its chat template and `tokenizer.json` are the same files as GLM-5.3-Flash's.
 - **Google:** Gemma 4 is current.
 - **Mistral:** Mistral-Large-4 (2026-09) and the NemoChonk previews (2026-12) are new.
 - **OpenAI:** gpt-oss (2025-08) is still the only open-weight LLM.
 - **NVIDIA:** Nemotron-3-Nano-4B is the reference the generator renders the Nemotron 3 fixtures from; Nemotron-3.5-Lightning (2026-08) is the 3.5 text model covered. Nemotron-3.5-Bolt (2026-10, Gemma 4 based), Nemotron-3.5-Super-VL (2026-10) and Nemotron-Labs-Dory2.0 (2026-12) are not covered.
 - **MiniMax:** M3 (2026-06) and M3.1-Flash (2026-10) are not covered.
-- **Meta:** there has been no new open-weight Llama since Llama 4 (2025-04). Muse Glimmer 1.5 (2026-12) is a new format. Llama is kept because 3.x is still widely used.
+- **Meta:** there has been no new open-weight Llama since Llama 4 (2025-04). Muse-Spark-Open-816B-A42B (2026-09, custom license, gated) and Muse Glimmer 1.5 (2026-12) are new. Muse Glimmer 1.5 is a new format; we have not looked at the format of Muse Spark Open. Llama is kept because 3.x is still widely used.
 
 ### Not covered yet
 Ranked by how much they are used and how many of our engines parse them, as judged on 2027-01-01. Being listed is not a promise: see the [roadmap](../ROADMAP.md) and the [backlog](../../WISHLIST.md).
