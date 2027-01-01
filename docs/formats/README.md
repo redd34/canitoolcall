@@ -4,7 +4,7 @@ One file for each model family. Each file gives the exact raw text the model emi
 
 These notes are the reference for writing fixtures. Every rendered example in these files came from **running the official template or encoder locally**. Nothing here was typed in by hand. Section 3 lists the tools used.
 
-## 1. Families covered (checked 2026-09-25)
+## 1. Families covered
 
 | Slug | Family | Current models (HF, 2026-09) | Tool-call shape |
 |---|---|---|---|
@@ -24,20 +24,45 @@ These notes are the reference for writing fixtures. Every rendered example in th
 Cross-family rules for malformed and truncated output are in [`recovery.md`](recovery.md) (accepted, [#36](https://github.com/redd34/canitoolcall/issues/36)).
 
 ### How currency was checked
-The HF API was queried by author on 2026-09-25, sorted by downloads and by creation date:
-- **Qwen:** Qwen3.8 (2026-08) is current.
-- **DeepSeek:** V4.1-Flash (2026-09-10) is current.
-- **Moonshot:** Kimi-K3 (2026-06) is current.
-- **Z.ai:** GLM-5.3 (2026-08) is current.
-- **Google:** Gemma 4 (2026-03…05) is current.
-- **Mistral:** Mistral-Medium-3.5 and Small-4 (2026-01…03) are current.
+The HF API was queried by author on 2027-01-01, sorted by creation date. "New" means released after the models in the table above, and not covered unless it says so.
+- **Qwen:** Qwen4 (2026-12) is new. Qwen3.8 (2026-08) is the newest covered.
+- **DeepSeek:** V4.1-Flash-1017 and V4.1-Flash-1214 are new. V4.1-Flash (2026-09) is covered.
+- **Moonshot:** Kimi-K3.1-Pro (2026-11) is new. Its `encoding_k3.py` differs from Kimi-K3's current one only in formatting and comments, and `tiktoken.model` is the same file. Its tokenizer config differs, and we have rendered nothing with it.
+- **Z.ai:** GLM-5.4 (2026-12) is new. Its chat template and `tokenizer.json` are the same files as GLM-5.3-Flash's.
+- **Google:** Gemma 4 is current.
+- **Mistral:** Mistral-Large-4 (2026-09) and the NemoChonk previews (2026-12) are new.
 - **OpenAI:** gpt-oss (2025-08) is still the only open-weight LLM.
-- **NVIDIA** (queried 2026-11-19 for the `nemotron` family): Nemotron-3-Nano-4B is the reference the generator renders the Nemotron 3 fixtures from; Nemotron-3.5-Lightning (2026-08) is the 3.5 text model covered. Nemotron-3.5-Bolt (2026-10, Gemma 4 based) and the image-text Nemotron-3.5-Super-VL (2026-10) are not covered.
-- **Meta:** there has been no new open-weight Llama since Llama 4 (2025-04). Llama is kept because 3.x is still among the most-downloaded instruct models (Llama-3.1-8B-Instruct has 6.2M downloads).
+- **NVIDIA:** Nemotron-3-Nano-4B is the reference the generator renders the Nemotron 3 fixtures from; Nemotron-3.5-Lightning (2026-08) is the 3.5 text model covered. Nemotron-3.5-Bolt (2026-10, Gemma 4 based), Nemotron-3.5-Super-VL (2026-10) and Nemotron-Labs-Dory2.0 (2026-12) are not covered.
+- **MiniMax:** M3 (2026-06) and M3.1-Flash (2026-10) are not covered.
+- **Meta:** there has been no new open-weight Llama since Llama 4 (2025-04). Muse Glimmer 1.5 (2026-12) is a new format. Llama is kept because 3.x is still widely used.
 
-### Not covered yet (next candidates)
-- **MiniMax M3 and MiniMax-H3.** M2.x is now covered by [`minimax`](minimax.md). Both vLLM and SGLang have a dedicated M3 parser (`minimax_m3`). Format rendered during this research, from the official template:
-  - **M3** (rev `f0e1c1e`): `]<]minimax[>[<tool_call>` with per-key XML elements such as `<city>Zürich]<]minimax[>[</city>`
+### Not covered yet
+Ranked by how much they are used and how many of our engines parse them, as judged on 2027-01-01. Being listed is not a promise: see the [roadmap](../ROADMAP.md) and the [backlog](../../WISHLIST.md).
+
+| Model | License | Format | Parser names |
+|---|---|---|---|
+| Qwen4-35B-A3B | Apache-2.0 | like `qwen3-xml`, rendered by the vendor's `encoding_qwen4.py` | `qwen4` in vLLM 0.36.0, SGLang 1.0.1 and Ollama v0.40.26 |
+| Muse-Glimmer-1.5-30B | Apache-2.0 | one message per call, with `<atem:invoke name="…">` inside | vLLM `muse` and `muse_glimmer`, SGLang `muse`, Ollama `glimmer` |
+| Inkling-2-Mini, Inkling-2-Small | Apache-2.0 | `<\|message_model\|>NAME<\|content_invoke_tool_json\|>{…}<\|end_message\|>`. Inkling 1 uses another template | vLLM `inkling`, SGLang and Ollama `inkling2` |
+| MiniCPM5-2B, MiniCPM5-15B-A2.5B | Apache-2.0 | `<function name="N"><param name="K">V</param></function>`. The 2B model writes Python literals (`True`, `None`) | `minicpm5` in vLLM and SGLang, none in Ollama |
+| NemoChonk previews | custom, commercial limits | the `[TOOL_CALLS]NAME[ARGS]{…}` form we already cover, with another vocabulary | vLLM `mistral`, Ollama `nemochonk` |
+| LFM2.5, LFM3 | custom (`lfm1.0`), commercial limits | LFM2.5: `<\|tool_call_start\|>[f(a=1)]<\|tool_call_end\|>`; LFM3: like `qwen3-xml` | `lfm2` in vLLM, SGLang and Ollama; Ollama also `lfm3` |
+| Ling-3.3-flash | MIT | the `glm` shape with added newlines | `ling3` in vLLM and SGLang |
+| MiniMax-M3, M3.1-Flash | custom, commercial limits | `]<]minimax[>[<tool_call>` with one element per key, such as `<city>Zürich]<]minimax[>[</city>` | vLLM `minimax_m3`, SGLang `minimax-m3` |
+
+MiniMax-H3 was listed here before by mistake. It is a video model.
+
+### Templates that changed after our pin
+Found with [`scripts/check_template_drift.py`](../../scripts/check_template_drift.py) on 2027-01-01. 25 other files are unchanged on `main`. The script does not check the pinned `openai/harmony` source on GitHub.
+
+| File | Pin | Changed by |
+|---|---|---|
+| Qwen3.8-27B `chat_template.jinja` | `1d4bf0f2` | `37561816` (2026-11-07): response template and generation tags |
+| GLM-5.3 `chat_template.jinja` | `aca966e4` | `ba32f8c1` (2026-10-14): tool-result validation and ordering |
+| DeepSeek-V4.1-Flash `encoding/encoding.py` | `dba1be0a` | `314113f8` (2026-10-16): tool images and current-turn thinking |
+| Kimi-K3 `encoding_k3.py` | `f831ab66` | `c7945ea0` and `0352df43` (2026-11-24, 2026-12-01): merges consecutive text parts |
+
+We ran the four generators at the new revisions. All 71 fixtures that use them came out the same, text and token ids, so the pins stay.
 
 ## 2. Engine versions the parser mappings refer to
 
