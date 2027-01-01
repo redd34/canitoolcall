@@ -119,13 +119,11 @@ jobs:
       # @pytest.mark.engine tests (always skipped in ci) run cheaply. Counts go to the
       # job summary and to engine-tests/<engine>.json in the results artifact (a
       # subdirectory: the site reads every top-level *.json as a results file).
-      # Zero executed tests fails the step. Rollout pilot: only transformers blocks
-      # publication on a failure here; the others report it and carry on. To make
-      # every engine block, set continue-on-error to false.
+      # A failed or skipped test, or zero executed tests, fails the job, so the site
+      # job publishes nothing tonight.
       - name: Run ${{ matrix.engine }} engine tests offline
         id: engine_tests
         if: steps.setup.outputs.ready == 'true'
-        continue-on-error: ${{ matrix.engine != 'transformers' }}
         env:
           HF_HUB_OFFLINE: "1"
         run: |

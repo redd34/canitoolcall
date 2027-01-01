@@ -18,7 +18,7 @@ uv run ruff check src tests scripts && uv run ruff format --check src tests scri
 uv run canitoolcall validate              # fixtures against the spec
 ```
 
-CI runs the tests on Python 3.10 to 3.14 and the other checks once. It also builds the package and tests the wheel. GitHub holds workflow runs from a new contributor until a maintainer approves them, so the checks on your first PR may show "waiting". You can run the `ci` workflow in your fork and link that run in the PR.
+CI runs the tests on Python 3.10 to 3.14 and the other checks once. It also builds the package and tests the wheel. macOS is tested only on release branches and when a maintainer starts the workflow, so if you have a Mac, your local run helps. GitHub holds workflow runs from a new contributor until a maintainer approves them, so the checks on your first PR may show "waiting". You can run the `ci` workflow in your fork and link that run in the PR.
 
 Engine tests (`@pytest.mark.engine("vllm")`) skip themselves until you build that engine's environment with `bash scripts/engines/<engine>.sh`. The script puts the engine in an **isolated** venv under `.venvs/<engine>/`. Never install vLLM, SGLang or torch into the main env. The scripts need a POSIX system, so use WSL2 on Windows.
 
@@ -133,11 +133,11 @@ An adapter counts only if it runs **the engine's own parser code at a pinned ver
    - a fast test of `supports` and `parser_config` that needs no engine
    - `@pytest.mark.engine("<engine>")` tests that replay at least one fixture per supported family through the real worker
 
-   Run them offline with `HF_HUB_OFFLINE=1 uv run pytest -q --engine <engine>`. The nightly runs the same tests, and the step fails if none of them executed. For now only a transformers failure blocks publication.
+   Run them offline with `HF_HUB_OFFLINE=1 uv run pytest -q --engine <engine>`. The nightly runs the same tests, and a failed or skipped one stops publication.
 
 ### When a change alters published results
 
-If you change an adapter, a check or a fixture and an engine's results change at the same pin, the nightly refuses to publish them until they are acknowledged. Add the acknowledgement in the same PR: [Unexplained status changes](docs/PUBLISHING.md#unexplained-status-changes) shows how to print the entries and where they go. A new engine pin needs none.
+If you change an adapter, a check or a fixture and an engine's results change at the same pin, the nightly refuses to publish them until they are acknowledged. Add the acknowledgement in the same PR: [Unexplained status changes](docs/PUBLISHING.md#unexplained-status-changes) shows how to print the entries and where they go. A new engine pin needs them only for passing fixtures that became `unsupported`.
 
 ## Reporting a parser bug upstream
 

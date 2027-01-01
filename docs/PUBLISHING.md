@@ -34,12 +34,7 @@ Then make one commit, `release: $VERSION`, with these changes:
 
 - **Version.** Set `__version__` in [`src/canitoolcall/__init__.py`](../src/canitoolcall/__init__.py) to `$VERSION`. Hatch reads the package version from there, so don't edit `pyproject.toml`.
 - **Action default.** In [`action.yml`](../action.yml), set the `version` input's `default` to the same value. `tests/probe/test_github_action.py::test_action_default_version_is_the_package_version` fails if they differ.
-- **Registry metadata.** [`docs/mcp-registry/server.json`](mcp-registry/server.json) must name `$VERSION` in three places: `version`, `packages[0].version` and the `canitoolcall[mcp]==` pin in `runtimeArguments`. The tests compare the three with each other, not with `__version__`. Check that yourself:
-
-  ```sh
-  python3 -c "import json; s = json.load(open('docs/mcp-registry/server.json')); print(s['version'], s['packages'][0]['version'], s['packages'][0]['runtimeArguments'][0]['value'])"
-  ```
-
+- **Registry metadata.** [`docs/mcp-registry/server.json`](mcp-registry/server.json) must name `$VERSION` in three places: `version`, `packages[0].version` and the `canitoolcall[mcp]==` pin in `runtimeArguments`.
 - **Text that the release makes stale.** List lines that name the previous version, and phrases that describe a feature as not released yet. Read each hit and fix the ones that are no longer true:
 
   ```sh
@@ -50,10 +45,10 @@ Then make one commit, `release: $VERSION`, with these changes:
 - **Changelog.** In [`CHANGELOG.md`](../CHANGELOG.md), rename `## [Unreleased]` to `## [$VERSION] - YYYY-MM-DD` and put a new, empty `## [Unreleased]` above it. Under the new heading, add a short summary that ends with a "Release notes:" link to the new file.
 - **Release notes.** Write `docs/release-notes/v$VERSION.md`, starting with `# CanIToolCall v$VERSION`. This file becomes the body of the GitHub release, so use absolute `https://github.com/redd34/canitoolcall/...` links. The changelog anchor has no dots in the version: 0.4.0 is `CHANGELOG.md#040---2026-12-21`.
 
-Run the checks that CI and the release workflow run, then commit:
+Run the checks that CI and the release workflow run, then commit. `check_release.py` fails if the action default, `server.json`, the newest changelog heading or the release notes don't match `__version__`:
 
 ```sh
-uv run python scripts/check_release.py   # prints "no release placeholders left"
+uv run python scripts/check_release.py   # prints "ready: ..."
 uv run ruff check src tests scripts && uv run ruff format --check src tests scripts && uv run mypy
 uv run canitoolcall validate
 uv run pytest -q
@@ -69,6 +64,8 @@ It works on an export of the commit in a temporary directory and publishes nothi
 - the local suite, including the [loopback Action pilot](github-action.md#loopback-pilot), and lint for `examples/` as well as the directories CI lints
 - the December snapshot check, the package build and Twine's strict check
 - the core wheel, installed outside the checkout, then the MCP extra with the [ten stdio checks](agent-clients.md#ten-checks)
+
+It is also the dependable macOS check: GitHub often has no macOS runner for the one `ci` starts on release branches. Ruff, mypy and pytest come from `uv.lock`. Twine and the build tools come from [`scripts/build-constraints.txt`](../scripts/build-constraints.txt), as in `ci` and the release workflow. Those two also install the uv version named there. The script uses your own uv.
 
 It ends with `Candidate checks passed for <SHA>`. Set `UV_OFFLINE=1` if the dependencies and Twine are cached.
 
@@ -228,7 +225,7 @@ The last command must list the server at `$VERSION`. It is the only one of the f
 | What | Can be undone | How |
 |---|---|---|
 | Release commit and branch, before the tag is pushed | Yes | Fix on the branch and rehearse again. |
-| Tag, before anything reached PyPI | Yes | First check that `https://pypi.org/pypi/canitoolcall/$VERSION/json` returns 404. Then `git push origin ":refs/tags/v$VERSION"` and `git tag -d "v$VERSION"`, fix on `main`, and tag again. |
+| Tag, before anything reached PyPI | Yes | First check that `https://pypi.org/pypi/canitoolcall/$VERSION/json` returns 404. Then `git push origin ":refs/tags/v$VERSION"` ([turn the tag rule off](#release-tags-cannot-move) for this) and `git tag -d "v$VERSION"`, fix on `main`, and tag again. |
 | Release workflow that failed before upload | Yes | Fix and dispatch again. If only the `publish` job failed and PyPI has no file for `$VERSION`, `gh run rerun <run id> --failed` re-runs it with the same build. |
 | A version on PyPI | Only partly | A file name can never be uploaded again, even after deletion. Yank the version on PyPI (project **Manage → Releases**, the version's **Options → Yank**, with a reason). Resolvers then skip it unless it is pinned exactly with `==`. Fix forward with a patch release, as 0.1.1 did for 0.1.0. Don't move or delete the `v$VERSION` tag after upload: it records what PyPI got. |
 | GitHub release | Yes | `gh release edit "v$VERSION" ...` or `gh release delete "v$VERSION" --yes` (this keeps the tag). |
@@ -254,7 +251,34 @@ This was done for v0.1.0 and still holds. Checked with `gh api` on 2026-12-22, e
 - **Pages:** the source is **GitHub Actions**. The first deploy created the `github-pages` environment.
 - **Branch protection on `main`:** requires `lint + types`, `build + twine check` and `pytest (py3.12, ubuntu-24.04)`.
 - **Private vulnerability reporting** is enabled. `SECURITY.md` relies on it.
+- **Release tags:** not set up yet, see [below](#release-tags-cannot-move).
 - **Placeholders.** `scripts/check_release.py` refuses a release while the owner, Code of Conduct contact or security policy placeholders remain, or a project URL is missing from `pyproject.toml`.
+
+### Release tags cannot move
+
+**To do, by the maintainer.** On 2027-01-01 the repository had no rulesets, so a release tag could still be moved or deleted, and with it what users of `redd34/canitoolcall@vX.Y.Z` run. The steps below follow GitHub's documentation and have not been tried here.
+
+1. Open **Settings → Rules → Rulesets → New ruleset → New tag ruleset**.
+2. Name it `release tags` and set the enforcement status to **Active**. Leave the bypass list empty: a bypass for `redd34` would switch the rule off for the only person who pushes tags.
+3. Under **Target tags**, add the inclusion pattern `v*.*.*`. It covers every release tag, old and new. `v0` does not match, so step 6 can still move it.
+4. Under **Tag protections**, select **Restrict updates** and **Restrict deletions**, and nothing else. **Restrict creations** would block new releases.
+5. Create it, then check it:
+
+   ```sh
+   gh api repos/redd34/canitoolcall/rulesets --jq '.[] | [.id, .name, .target, .enforcement]'
+   ```
+
+The same with one command instead of steps 1 to 4:
+
+```sh
+gh api --method POST repos/redd34/canitoolcall/rulesets --input - <<'JSON'
+{"name": "release tags", "target": "tag", "enforcement": "active",
+ "conditions": {"ref_name": {"include": ["refs/tags/v*.*.*"], "exclude": []}},
+ "rules": [{"type": "update"}, {"type": "deletion"}]}
+JSON
+```
+
+To delete a tag before anything reached PyPI (see [Rollback](#rollback)), set the ruleset to **Disabled**, delete the tag, and set it back to **Active**.
 
 ## Troubleshoot a stopped nightly
 
@@ -262,7 +286,7 @@ A failed engine job, an incomplete report, an [unexplained status change](#unexp
 
 Read the job summaries for the failed stage, then that job's log. The `results-*` artifacts stay available for 90 days, including reports from failed replays.
 
-Each engine job also runs that engine's `@pytest.mark.engine` tests after the replay. The job summary shows how many ran, passed, failed and were skipped, and the artifact holds the counts in `engine-tests/<engine>.json`. The step fails if a test fails or if no test ran, which means the selection or the skip logic is broken. For now only a `transformers` failure stops publication. For the other engines the step is marked failed but the job continues. To reproduce one, run the engine's setup script and then `HF_HUB_OFFLINE=1 uv run pytest -q --engine <engine>`.
+Each engine job also runs that engine's `@pytest.mark.engine` tests after the replay. The job summary shows how many ran, passed, failed and were skipped, and the artifact holds the counts in `engine-tests/<engine>.json`. The job fails, and nothing is published that night, if a test fails, if one is skipped (a file it needs is missing) or if none ran (the selection or the skip logic is broken). To reproduce one, run the engine's setup script and then `HF_HUB_OFFLINE=1 uv run pytest -q --engine <engine>`.
 
 For an offline dry run, unpack one run's report files into an empty `nightly-results/` and check out the same revision. Add `--skip mlx_lm` to the validator only if that run supplied `mlx_lm.setup-exit` containing `3`.
 
@@ -282,7 +306,8 @@ The site job compares each report with the results files the live site was built
 |---|---|
 | Same engine pin (name, version and commit), a fixture's status changed in any direction | **Blocks**, unless acknowledged. This holds even if other fixtures were added or edited. |
 | No fixture passes in a report, at any pin | **Blocks**. Nothing can acknowledge it. |
-| Engine pin changed | Changes are listed, nothing blocks. Read them, because a report that only partly broke is published too. A report from any version other than the one its adapter pins is refused. |
+| Engine pin changed, and a fixture went from `pass` or `soft_pass` to `unsupported` | **Blocks**, unless acknowledged for the new pin. It usually means that the adapter no longer fits the engine. |
+| Engine pin changed, any other status change | Listed, nothing blocks. Read them, because a report in which passing fixtures now fail is published too. A report from any version other than the one its adapter pins is refused. |
 | Fixture only in one of the two runs, or an engine that was not published before | Listed, nothing blocks. |
 | `mlx_lm` skipped because its setup reported an unavailable platform | Listed, nothing blocks. Its column goes away, and its next report has nothing to be compared with. |
 | The published results cannot be downloaded or verified | **Blocks**. Nothing is published. |
