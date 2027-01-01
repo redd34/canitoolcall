@@ -197,6 +197,13 @@ def check_version(data: Any, source: str = "matrix.json") -> None:
         isinstance(a, dict) and all(isinstance(a.get(k), str) and a[k] for k in ALIAS_FIELDS) for a in aliases
     ):
         raise LookupFailure(f"{source} is malformed: invalid aliases")
+    findings = data.get("findings", [])
+    if not isinstance(findings, list) or not all(
+        isinstance(f, dict) and all(isinstance(f.get(k), str) for k in ("id", "title", "page")) for f in findings
+    ):
+        raise LookupFailure(f"{source} is malformed: invalid findings")
+    for f in findings:
+        _check_page(f["page"], source)
     for e in data["engines"]:
         if not isinstance(e, dict) or not isinstance(e.get("name"), str):
             raise LookupFailure(f"{source} is malformed: an engine entry has no string name")
@@ -288,7 +295,7 @@ def _check_page(page: Any, source: str) -> None:
         or any(c in page for c in "\\%:?#\r\n\t")
         or any(part.strip() in ("", ".", "..") for part in page.split("/"))
     ):
-        raise LookupFailure(f"{source} has a cell or model page outside the site ({page!r})")
+        raise LookupFailure(f"{source} has a page outside the site ({page!r})")
 
 
 def _check_evidence(evidence: Any, counts: Mapping[str, int], source: str) -> None:
@@ -341,6 +348,9 @@ def _check_result(r: Mapping[str, Any], source: str) -> None:
     failing = r.get("failing_fixtures", [])
     if not isinstance(failing, list) or not all(isinstance(i, str) for i in failing):
         raise LookupFailure(f"{source} is malformed: failing_fixtures must be a list of fixture IDs")
+    found = r.get("findings", [])
+    if not isinstance(found, list) or not all(isinstance(i, str) for i in found):
+        raise LookupFailure(f"{source} is malformed: a result's findings must be a list of IDs")
 
 
 def _check_disputed(d: Any, source: str) -> None:
@@ -664,6 +674,10 @@ def lookup(
         by_engine.setdefault(str(c["engine"]), []).append(c)
     commits = {(str(e["name"]), str(e.get("version"))): e.get("commit") for e in data["engines"]}
     came_out = {(str(e["name"]), str(e.get("version"))): e.get("version_date") for e in data["engines"]}
+    findings = {
+        f["id"]: {"id": clean(f["id"]), "title": clean(f["title"]), "url": clean(urljoin(base_url, f["page"]))}
+        for f in data.get("findings", [])
+    }
     rows = []
     for name in sorted(by_engine):
         c = newest_cell(by_engine[name])
@@ -702,6 +716,9 @@ def lookup(
                 "failing_fixtures": None
                 if "failing_fixtures" not in (r or {})
                 else [clean(i) for i in (r or {})["failing_fixtures"]],
+                "findings": None
+                if "findings" not in (r or c)
+                else [findings[i] for i in (r or c)["findings"] if i in findings],
                 "page_scope": "model" if page else "family",
                 "url": url,
                 # Only public facts; a local or private matrix location never goes into the draft.
@@ -805,6 +822,8 @@ def format_table(result: Mapping[str, Any]) -> str:
             more = c["counts"].get("fail", 0) - len(shown)
             rest = f" (and {more} more)" if more > 0 else ""
             lines.append(clean(f"Failing on {c['engine']}: {', '.join(shown)}{rest}"))
+    for c in result["cells"]:
+        lines.extend(clean(f"Known bug on {c['engine']}: {f['title']}. {f['url']}") for f in c.get("findings") or [])
     for c in result["cells"]:
         if d := c.get("disputed"):
             shown = " ".join(f"{k}={v}" for k, v in d["counts"].items() if v)

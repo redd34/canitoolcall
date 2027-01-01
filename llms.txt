@@ -16,6 +16,7 @@ Use it to answer "will this model's tool calls parse correctly on this engine?",
 - Ollama rows for Qwen3, DeepSeek-V3.1, Devstral-Small-2 and Magistral-Small-2509 replay a built-in parser that the Ollama library models do not select. Do not apply them to `ollama run`. Matrix schema 1.5 labels them `disputed`; older versions of `lookup` show them as `unsupported`. See [known limits](https://github.com/redd34/canitoolcall/blob/main/docs/DESIGN.md#known-fidelity-limits).
 
 ## Other tasks
+- Known parser bugs by symptom, with the tested versions that fail and pass: [findings](https://redd34.github.io/canitoolcall/findings/index.html). `lookup` lists the ones that apply to a row as `findings`.
 - A tool call is broken: start from the symptom in [troubleshooting](https://github.com/redd34/canitoolcall/blob/main/docs/troubleshooting.md), or use the read-only [diagnostic skill](https://github.com/redd34/canitoolcall/blob/main/skills/canitoolcall-diagnose/SKILL.md).
 - Test a live server: `uvx canitoolcall probe --base-url http://localhost:11434/v1 --model qwen3:8b`. It sends requests, so use it only on a server the user named. Share `--summary-json` output and keep detailed `--json` reports private. See the [probe reference](https://github.com/redd34/canitoolcall/blob/main/docs/probe.md).
 - Test a server in GitHub Actions: `uses: redd34/canitoolcall@v0` ([docs](https://github.com/redd34/canitoolcall/blob/main/docs/github-action.md)).

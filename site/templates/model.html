@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import badge, case_headline, case_phrase, counts_line, dispute_reasons, freshness_note, headline, legend, partial, report_link, report_note, version_date %}
+{% from "_macros.html" import badge, case_headline, case_phrase, counts_line, dispute_reasons, finding_links, freshness_note, headline, legend, partial, report_link, report_note, version_date %}
 {% set ev = row.evidence %}
 {% set contested = row.get("disputed") %}
 {% set empty = "no undisputed cases" if contested else "no cases" %}
@@ -34,6 +34,7 @@
 {% if came_out %}{{ engine }} {{ cell.engine_version }} {{ version_date(came_out) }} · {% endif %}tested <time datetime="{{ cell.run_at }}">{{ cell.run_at|date }}</time> ·
 {{ report_link(mismatch_urls[""], model ~ " on " ~ engine ~ " " ~ cell.engine_version) }}</p>
 {{ freshness_note(engine, freshness.engines.get(cell.engine), freshness.stale_after_hours, generated_at) }}
+{{ finding_links(row.findings, findings, root) }}
 
 {% if contested %}
 <section aria-labelledby="disputed-h">

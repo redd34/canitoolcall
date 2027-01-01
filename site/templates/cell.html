@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import badge, case_headline, case_phrase, counts_line, dispute_reasons, freshness_note, headline, legend, partial, report_link, report_note, version_date %}
+{% from "_macros.html" import badge, case_headline, case_phrase, counts_line, dispute_reasons, finding_links, freshness_note, headline, legend, partial, report_link, report_note, version_date %}
 {% set fam_name = family_names.get(cell.family, cell.family) %}
 {% set short = fam_name|plain %}
 {% set engine = cell.engine|engine %}
@@ -21,6 +21,7 @@
   {% if scored and not cell.withheld %}{{ case_headline(split, cell.counts, cell.disputed) }}{% else %}<span class="counts">{{ counts_line(cell.counts, cell.disputed) }}</span>{% endif %}
 </p>
 {{ freshness_note(engine, freshness.engines.get(cell.engine), freshness.stale_after_hours, generated_at) }}
+{{ finding_links(finding_ids, findings, root) }}
 
 {% if models %}
 <section aria-labelledby="models-h">
@@ -157,6 +158,10 @@ special tokens){% if cell.multi_token_synthetic %}, or a multi-token strategy th
     <h3>Harness error</h3>
     <pre class="err">{{ v.harness_error }}</pre>
     {% endif %}
+
+    {% for id in finding_ids if v.status|sv == "fail" and v.fixture_id in findings[id].fixtures and v.fixture_id not in disputed %}
+    <p>Known bug: <a href="{{ root }}{{ findings[id].page }}">{{ findings[id].title }}</a></p>
+    {% endfor %}
 
     <h3>Minimal repro</h3>
     <pre class="repro"><code>{{ v.repro }}</code></pre>

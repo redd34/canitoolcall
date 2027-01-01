@@ -67,6 +67,12 @@
 {% if status|sv == "pass" and counts["unsupported"] * 2 > counts.values()|sum %} partial{% endif %}
 {%- endmacro %}
 
+{% macro finding_links(ids, findings, root) -%}
+{% if ids %}
+<p class="lede">Known bugs here: {% for id in ids %}<a href="{{ root }}{{ findings[id].page }}">{{ findings[id].title }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>
+{% endif %}
+{%- endmacro %}
+
 {% macro legend() -%}
 <ul class="legend" aria-label="Status legend">
   <li>{{ badge("pass") }} strict match on every realistic strategy. Grey with a dashed border: more than half of the cases are unsupported</li>
