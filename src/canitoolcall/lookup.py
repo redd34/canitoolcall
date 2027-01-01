@@ -11,11 +11,13 @@ from __future__ import annotations
 import http.client
 import json
 import re
+import ssl
 import unicodedata
 import urllib.error
 import urllib.request
 from collections.abc import Iterable, Mapping
 from datetime import datetime, timezone
+from os.path import commonprefix
 from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlsplit
@@ -23,6 +25,7 @@ from urllib.parse import urljoin, urlsplit
 from canitoolcall.adapters import engine_name
 from canitoolcall.disputes import SCORED
 from canitoolcall.matrix import (
+    ALIAS_FIELDS,
     ATTEMPT_OUTCOMES,
     DISPUTED_LABEL,
     STALE_AFTER_HOURS,
@@ -47,15 +50,24 @@ MAX_BYTES = 20 * 1024 * 1024
 MIN_PARTIAL = 3
 """Shortest query (after normalising) allowed to match by substring."""
 MAX_CANDIDATES = 10
+MAX_SHOWN_FAILING = 5
+"""Failing fixture IDs in the text table; the JSON has up to ``matrix.MAX_FAILING``."""
 _QUANT = re.compile(
     r"(?<![a-z0-9])(?:gguf|ggml|awq|gptq|exl[23]|mlx|bnb|nf4|nvfp4|mxfp4|fp[48]|int[48]|w\d+a\d+|\d+bit"
     r"|i?q\d+(?:_[a-z0-9]+)*|b?f16|latest)(?![a-z0-9])"
 )
 """Quantization, conversion and runtime-tag words that a Hugging Face repo ID of the original model lacks."""
-_REFUSAL = (
+_KEYED = (
     "The matrix is keyed by Hugging Face repo ID, and lookup does not guess which repo a runtime tag or "
-    "quantized build came from; pass the original model's repo ID."
+    "quantized build came from"
 )
+NEW_FAMILY = "https://github.com/redd34/canitoolcall/issues/new?template=model_family_request.yml"
+CERT_HINT = (
+    "This Python has no CA certificates. On macOS, run its 'Install Certificates.command', "
+    "or set SSL_CERT_FILE=/etc/ssl/cert.pem."
+)
+SAME_TEMPLATE = "same template"
+"""``matched_by`` of a repo that the alias table matched to a tested model."""
 
 
 class LookupFailure(Exception):
@@ -131,7 +143,8 @@ def load_matrix(source: str, timeout: float = TIMEOUT) -> dict[str, Any]:
                 raw = fh.read(MAX_BYTES + 1)
     except (urllib.error.URLError, TimeoutError, OSError, ValueError, http.client.HTTPException) as e:
         reason = getattr(e, "reason", e)
-        raise LookupFailure(f"cannot read {clean(source)}: {clean(reason)}") from e
+        hint = f". {CERT_HINT}" if isinstance(reason, ssl.SSLCertVerificationError) else ""
+        raise LookupFailure(f"cannot read {clean(source)}: {clean(reason)}{hint}") from e
     if len(raw) > MAX_BYTES:
         raise LookupFailure(f"{clean(source)} is larger than {MAX_BYTES} bytes")
     try:
@@ -176,6 +189,11 @@ def check_version(data: Any, source: str = "matrix.json") -> None:
         for f in info.values()
     ):
         raise LookupFailure(f"{source} is malformed: invalid family_info model list")
+    aliases = data.get("aliases", [])
+    if not isinstance(aliases, list) or not all(
+        isinstance(a, dict) and all(isinstance(a.get(k), str) and a[k] for k in ALIAS_FIELDS) for a in aliases
+    ):
+        raise LookupFailure(f"{source} is malformed: invalid aliases")
     for e in data["engines"]:
         if not isinstance(e, dict) or not isinstance(e.get("name"), str):
             raise LookupFailure(f"{source} is malformed: an engine entry has no string name")
@@ -317,6 +335,9 @@ def _check_result(r: Mapping[str, Any], source: str) -> None:
         raise LookupFailure(f"{source} is malformed: invalid unsupported_reasons")
     if "disputed" in r:
         _check_disputed(r["disputed"], source)
+    failing = r.get("failing_fixtures", [])
+    if not isinstance(failing, list) or not all(isinstance(i, str) for i in failing):
+        raise LookupFailure(f"{source} is malformed: failing_fixtures must be a list of fixture IDs")
 
 
 def _check_disputed(d: Any, source: str) -> None:
@@ -372,7 +393,27 @@ def _unsupported(r: Mapping[str, Any]) -> list[dict[str, Any]]:
 
 
 def _norm(text: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "", text.lower())
+    """Lowercase, without punctuation, except what keeps numbers apart: ``qwen3.8`` is not ``qwen3 8b``."""
+    text = re.sub(r"(?<!\d)\.|\.(?!\d)|[^a-z0-9.]+", " ", text.lower())
+    return re.sub(r"(?<!\d) +| +(?!\d)", "", text)
+
+
+def _name(repo: str) -> str:
+    """The normalised name of a repo ID, without its organisation."""
+    return _norm(repo.rsplit("/", 1)[-1])
+
+
+def _contains(text: str, part: str) -> bool:
+    """Whether normalised ``text`` contains ``part`` without cutting a version number in two."""
+    before = r"(?<!\d)(?<!\d\.)" if part[:1].isdigit() else ""
+    after = r"(?!\.?\d)" if part[-1:].isdigit() else ""
+    return bool(part) and re.search(before + re.escape(part) + after, text) is not None
+
+
+def _repo_id(query: str) -> str:
+    """``query`` without a Hugging Face URL around the repo ID."""
+    url = re.match(r"(?:https?://)?(?:www\.)?(?:huggingface\.co|hf\.co)/([^/\s]+/[^/\s?#]+)", query.strip(), re.I)
+    return url[1] if url else query.strip()
 
 
 def resolve_family(data: Mapping[str, Any], query: str) -> tuple[str, str]:
@@ -384,15 +425,17 @@ def resolve_family(data: Mapping[str, Any], query: str) -> tuple[str, str]:
 def resolve(data: Mapping[str, Any], query: str) -> tuple[str, str, str | None]:
     """Map a slug, family name or model name to ``(slug, how, model)``.
 
-    ``model`` is the repo id when the query named exactly one model, else None.
-    Matching order: exact slug; family display name; a model repo id (full or
-    the part after ``org/``) from ``family_info``; then a unique slug/name/model
-    substring (only for queries of at least ``MIN_PARTIAL`` characters).
-    Case-insensitive throughout.
+    ``model`` is the tested repo ID when the query named exactly one model, else None.
+    Matching order: exact slug; family display name; a model repo ID (full or
+    the part after ``org/``) from ``family_info``, then from ``aliases``; then a
+    unique part of a slug or display name (only for queries of at least
+    ``MIN_PARTIAL`` characters). Part of a model name never resolves: the failure
+    lists the repos it could mean. Case-insensitive throughout.
     """
     families: list[str] = list(data["families"])
     info: Mapping[str, Any] = data.get("family_info") or {}
-    q = _norm(query)
+    repo = _repo_id(query)
+    q = _norm(repo)
     if not q:
         raise LookupFailure("empty family or model name")
 
@@ -403,49 +446,56 @@ def resolve(data: Mapping[str, Any], query: str) -> tuple[str, str, str | None]:
         if _norm(str(info.get(slug, {}).get("name", ""))) == q:
             return slug, "family name", None
 
-    if ":" in query:  # a repo ID never has one; normalising would turn qwen3:8b into Qwen/Qwen3-8B
-        raise _refusal(query, "a runtime tag (Ollama-style name:tag)", info)
+    if ":" in repo:  # a repo ID never has one; normalising would turn qwen3:8b into Qwen/Qwen3-8B
+        raise _unknown(data, query, "a runtime tag (Ollama-style name:tag)")
 
     def is_model(m: str) -> bool:
-        return q in {_norm(m), _norm(m.split("/", 1)[-1])}
+        return q in {_norm(m), _name(m)}
 
-    exact = _hits(families, info, is_model, models_only=True)
+    exact = [slug for slug in families if any(is_model(m) for m in info.get(slug, {}).get("models", []))]
     if len(exact) == 1:
-        models = sorted(str(m) for m in info[exact[0]].get("models", []) if is_model(str(m)))
+        models = sorted(m for m in info[exact[0]]["models"] if is_model(m))
         if len(models) > 1:
-            raise LookupFailure(
-                clean(f"{query!r} matches several models; pass one Hugging Face repo ID: {_list(models)}")
-            )
+            raise LookupFailure(f"{query!r} matches several models; pass one Hugging Face repo ID: {_list(models)}")
         return exact[0], "model name", models[0]
     if len(exact) > 1:
         raise _ambiguous(query, exact, _models(info, is_model))
+    if (alias := find_alias(data, query)) is not None:
+        for slug in families:
+            if alias["model"] in info.get(slug, {}).get("models", []):
+                return slug, SAME_TEMPLATE, alias["model"]
 
-    def is_partial(s: str) -> bool:
-        return q in _norm(s)
+    if "/" not in repo and len(q) >= MIN_PARTIAL:  # a name with an organisation is a whole repo ID
+        slugs = [slug for slug in families if _contains(_norm(slug), q)]
+        if len(slugs) == 1:
+            return slugs[0], "partial match", None
+        models = _models(info, lambda m: _contains(_norm(m), q))
+        named = [slug for slug in families if set(models) & set(info.get(slug, {}).get("models", []))]
+        if slugs or len(named) > 1:
+            raise _ambiguous(query, [slug for slug in families if slug in (*slugs, *named)], models)
+        if models:
+            raise LookupFailure(
+                f"{query!r} is only part of a model name, so there is no verdict to show. Pass one of these "
+                f"Hugging Face repo IDs: {_list(models)}; or {named[0]} for the whole family"
+            )
+        slugs = [slug for slug in families if _contains(_norm(str(info.get(slug, {}).get("name", ""))), q)]
+        if len(slugs) == 1:
+            return slugs[0], "partial match", None
+        if slugs:
+            raise _ambiguous(query, slugs, [])
+    quantized = _QUANT.search(repo.lower())
+    raise _unknown(data, query, "a quantized or converted build (GGUF, AWQ, MLX, ...)" if quantized else None)
 
-    loose = _hits(families, info, is_partial) if len(q) >= MIN_PARTIAL else []
-    if len(loose) == 1:
-        return loose[0], "partial match", None
-    if len(loose) > 1:
-        raise _ambiguous(query, loose, _models(info, is_partial))
-    if _QUANT.search(query.lower()):
-        raise _refusal(query, "a quantized or converted build (GGUF, AWQ, MLX, ...)", info)
-    note = f" (partial matches need at least {MIN_PARTIAL} characters)" if len(q) < MIN_PARTIAL else ""
-    if not info:
-        note += " (this matrix.json has no model list, so only family slugs and names were matched)"
-    raise LookupFailure(clean(f"unknown family or model {query!r}; families: {', '.join(families)}{note}"))
 
-
-def _hits(families: list[str], info: Mapping[str, Any], match: Any, models_only: bool = False) -> list[str]:
-    out: list[str] = []
-    for slug in families:
-        meta = info.get(slug, {})
-        names = [str(m) for m in meta.get("models", [])]
-        if not models_only:
-            names += [slug, str(meta.get("name", ""))]
-        if any(match(n) for n in names):
-            out.append(slug)
-    return out
+def find_alias(data: Mapping[str, Any], query: str) -> Mapping[str, Any] | None:
+    """The ``aliases`` row for a repo ID (or its name without the organisation), if exactly one matches."""
+    q = _norm(_repo_id(query))
+    rows: list[Mapping[str, Any]] = [
+        a
+        for a in data.get("aliases", [])
+        if a["basis"] == "same_template" and q in {_norm(a["repo"]), _name(a["repo"])}
+    ]
+    return rows[0] if len(rows) == 1 else None
 
 
 def _models(info: Mapping[str, Any], match: Any) -> list[str]:
@@ -459,17 +509,72 @@ def _list(names: list[str]) -> str:
 
 def _ambiguous(query: str, slugs: list[str], models: list[str]) -> LookupFailure:
     repos = f", or one of these Hugging Face repo IDs: {_list(models)}" if models else ""
-    return LookupFailure(clean(f"{query!r} matches several families ({', '.join(slugs)}); use a family slug{repos}"))
+    return LookupFailure(f"{query!r} matches several families ({', '.join(slugs)}); use a family slug{repos}")
 
 
-def _refusal(query: str, kind: str, info: Mapping[str, Any]) -> LookupFailure:
-    """Refuse a runtime tag or quantized name, listing original repos it may come from (never picking one)."""
-    key = _norm(_QUANT.sub("", query.lower().replace(":", "-").rsplit("/", 1)[-1]))
-    near = []
-    if len(key) >= MIN_PARTIAL:
-        near = _models(info, lambda m: key in _norm(m.split("/", 1)[-1]) or _norm(m.split("/", 1)[-1]) in key)
-    hint = f" Candidates only, not an answer: {_list(near)}." if near else ""
-    return LookupFailure(clean(f"{query!r} looks like {kind}, not a Hugging Face repo ID. {_REFUSAL}{hint}"))
+def _originals(name: str, repos: Iterable[str]) -> list[str]:
+    """Repos whose name starts ``name``, allowing for a vendor word in front (``Meta-Llama-3.1-8B-Instruct``)."""
+
+    def starts(repo: str) -> bool:
+        before, found, _ = name.partition(_name(repo))
+        return bool(found) and re.fullmatch("[a-z]*", before) is not None and _contains(name, _name(repo))
+
+    return [r for r in repos if starts(r)]
+
+
+def _relatives(name: str, models: Iterable[str]) -> list[str]:
+    """Tested models with the same leading name and version as ``name``, else the same major version, nearest first."""
+
+    def lead(text: str, version: str) -> str:
+        found = re.match(r"[a-z]+" + version, text)
+        return found[0] if found else ""
+
+    for version in (r"\d+(?:\.\d+)*", r"\d+"):
+        q = lead(name, version)
+        near = [m for m in models if q and (own := lead(_name(m), version)) and (q.endswith(own) or own.endswith(q))]
+        if near:
+            return sorted(near, key=lambda m: (-len(commonprefix([name, _name(m)])), m))
+    return []
+
+
+def _unknown(data: Mapping[str, Any], query: str, kind: str | None) -> LookupFailure:
+    """Why a name has no answer, with the tested models nearest to it. Never picks one.
+
+    ``kind`` names a runtime tag or quantized build, whose original repo is then worth looking up instead.
+    """
+    info: Mapping[str, Any] = data.get("family_info") or {}
+    models = _models(info, lambda m: True)
+    repos = sorted({*models, *(a["repo"] for a in data.get("aliases", []))})
+    name = _norm(_QUANT.sub("", _repo_id(query).lower().replace(":", "-").rsplit("/", 1)[-1]))
+    near = _originals(name, repos)
+    if kind and not near and len(name) >= MIN_PARTIAL:  # a tag can shorten the name: gemma4:26b
+        near = [r for r in repos if _contains(_name(r), name)]
+    parts = [
+        f"{query!r} looks like {kind}, not a Hugging Face repo ID. {_KEYED}."
+        if kind
+        else f"unknown family or model {query!r}; families: {', '.join(data['families'])}."
+    ]
+    if near:
+        parts.append(
+            f"Candidates only, not an answer: {_list(near)}. If one is the original of this model, look that up; "
+            "a copy can have another chat template."
+        )
+    elif related := _relatives(name, models):
+        parts.append(f"Not tested. Tested relatives, not a result for this model: {_list(related)}.")
+    elif info:
+        parts.append(f"Not covered: no tested model shares its name and version. To ask for it: {NEW_FAMILY}")
+    else:
+        parts.append("This matrix.json has no model list, so only family slugs and names were matched.")
+    if len(name) < MIN_PARTIAL:
+        parts.append(f"Partial matches need at least {MIN_PARTIAL} characters.")
+    return LookupFailure(" ".join(parts))
+
+
+def _as_shared(evidence: Mapping[str, Any]) -> dict[str, Any]:
+    """A tested model's evidence as seen from an untested repo with the same template: nothing is direct."""
+    shared = {k: v + evidence["shared"].get(k, 0) for k, v in evidence["direct"].items()}
+    direct = dict.fromkeys(shared, 0)
+    return {**evidence, "basis": _evidence_basis(direct, shared), "direct": direct, "shared": shared}
 
 
 def model_row(cell: Mapping[str, Any], model: str | None) -> Mapping[str, Any] | None:
@@ -496,6 +601,7 @@ def lookup(
     Each row's ``freshness`` is judged at ``now`` (default: the current time).
     """
     family, how, model = resolve(data, query)
+    same = find_alias(data, query) if how == SAME_TEMPLATE else None
     checked = now or datetime.now(timezone.utc)
     hours, freshness = engine_freshness(data, checked)
     engines = sorted({str(e["name"]) for e in data["engines"]})
@@ -509,7 +615,10 @@ def lookup(
                 raise LookupFailure(
                     clean(f"{engine!r} has no evidence in this matrix (latest attempt at {when}: {f['last_attempt']})")
                 )
-            raise LookupFailure(clean(f"unknown engine {engine!r}; engines in this matrix: {', '.join(engines)}"))
+            raise LookupFailure(
+                f"unknown engine {engine!r}; engines in this matrix: {', '.join(engines)}. There are no recorded "
+                "results for any other app, but `canitoolcall probe` can test an OpenAI-compatible server."
+            )
         alias, engine = {"query": clean(engine), "engine": name}, name
     cells = [
         c
@@ -531,6 +640,8 @@ def lookup(
         r = model_row(c, model)
         page = r.get("page") if r else None
         evidence = r.get("evidence") if r else None
+        if evidence is not None and same is not None:
+            evidence = _as_shared(evidence)
         url = clean(urljoin(base_url, page or c["page"]))
         commit = commits.get((str(c["engine"]), str(c["engine_version"])))
         version_date = came_out.get((str(c["engine"]), str(c["engine_version"])))
@@ -557,6 +668,9 @@ def lookup(
                     "direct": {clean(k): v for k, v in evidence["direct"].items()},
                     "shared": {clean(k): v for k, v in evidence["shared"].items()},
                 },
+                "failing_fixtures": None
+                if "failing_fixtures" not in (r or {})
+                else [clean(i) for i in (r or {})["failing_fixtures"]],
                 "page_scope": "model" if page else "family",
                 "url": url,
                 # Only public facts; a local or private matrix location never goes into the draft.
@@ -567,7 +681,8 @@ def lookup(
                     pin=clean(pin(c["engine_version"], None if commit is None else str(commit))),
                     run_date=_date(clean(c["run_at"])),
                     status=row_status_label(r or c),
-                    scope="family" if r is None else f"model, {evidence['basis']} evidence" if evidence else "model",
+                    scope=("family" if r is None else f"model, {evidence['basis']} evidence" if evidence else "model")
+                    + (f"; asked for {clean(same['repo'])}, same template" if same is not None else ""),
                     page=url if url.startswith(DEFAULT_SITE) else None,
                 ),
                 "freshness": freshness.get(clean(c["engine"])),
@@ -587,19 +702,37 @@ def lookup(
     }
     if alias is not None:
         result["engine_alias"] = alias
+    if same is not None:
+        result["alias"] = {k: clean(same[k]) for k in ALIAS_FIELDS}
+    if note := _note(result):
+        result["note"] = note
     return result
+
+
+def _note(result: Mapping[str, Any]) -> str:
+    """What the rows do not say about the name that was asked for; empty when they are about exactly that."""
+    parts = []
+    if result["matched_by"] == "partial match":
+        parts.append(
+            f"{result['query']!r} only partly matches a name, so these rows cover the whole {result['family']} "
+            "family. They give no verdict on one model; pass its full Hugging Face repo ID for that."
+        )
+    if alias := result.get("alias"):
+        parts.append(
+            f"{alias['repo']} was not tested. At the pinned revisions its chat template and tokenizer are identical "
+            f"to those of {alias['model']}, and every model row is a result for {alias['model']}. An engine that "
+            "chooses its parser by model name can still choose another one."
+        )
+    if result["model"] is not None and any(c["scope"] == "family" for c in result["cells"]):
+        parts.append("A family row covers the whole family. It gives no verdict for this model.")
+    return clean(" ".join(parts))
 
 
 def format_table(result: Mapping[str, Any]) -> str:
     """A short human table for :func:`lookup` output."""
     lines = [clean(f"{result['family']} (matched {result['query']!r} by {result['matched_by']})")]
-    if result["matched_by"] == "partial match":
-        lines.append(
-            clean(
-                f"{result['query']!r} only partly matches a name, so these rows cover the whole {result['family']} "
-                "family. They give no verdict on one model; pass its full Hugging Face repo ID for that."
-            )
-        )
+    if result.get("note"):
+        lines.append(clean(result["note"]))
     model = result.get("model")
     if model is not None:
         resolved = f" (resolved from {result['query']!r})" if model != result["query"] else ""
@@ -631,6 +764,12 @@ def format_table(result: Mapping[str, Any]) -> str:
     for r in [head, *rows]:
         lines.append("  ".join(r[i].ljust(w) for i, w in enumerate(widths)) + "  " + r[-1])
     for c in result["cells"]:
+        if failing := c.get("failing_fixtures"):
+            shown = failing[:MAX_SHOWN_FAILING]
+            more = c["counts"].get("fail", 0) - len(shown)
+            rest = f" (and {more} more)" if more > 0 else ""
+            lines.append(clean(f"Failing on {c['engine']}: {', '.join(shown)}{rest}"))
+    for c in result["cells"]:
         if d := c.get("disputed"):
             shown = " ".join(f"{k}={v}" for k, v in d["counts"].items() if v)
             verdict = " They would change the status, so there is none." if d["headline_withheld"] else ""
@@ -645,8 +784,6 @@ def format_table(result: Mapping[str, Any]) -> str:
     lines.extend(_freshness_notes(result))
     if model is not None:
         bases = {r[4] for r in rows}
-        if "family" in bases:
-            lines.append("A family row covers the whole family. It gives no verdict for this model.")
         if any(c.get("fixtures_digest_matches") is False for c in result["cells"]):
             lines.append("Unverified fixtures prevent model attribution for the affected runs.")
         if "shared" in bases:

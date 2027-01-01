@@ -43,7 +43,7 @@ show_user(found.text)  # found.outcome and found.data are for logs or a richer U
 | `unknown_model`, `unknown_engine`, `no_replay` | The matrix has nothing for this query. Family names and partial matches are treated as unknown, not guessed. |
 | `unavailable` | The matrix could not be read. The text is the bare original error. |
 
-When the engine version is given, the text says whether it matches the tested pin. It ignores a leading `v` and a local `+build` label, and accepts an abbreviated commit hash. Pass a repository ID such as `Qwen/Qwen3-8B`; a local alias such as an Ollama tag is reported as unknown. The lookup JSON has reason codes for unsupported cases (`unsupported_reasons`) but no fixture IDs. The text shows neither, and links the page that lists both. The matrix is loaded once per source and process with a 3-second timeout.
+When the engine version is given, the text says whether it matches the tested pin. It ignores a leading `v` and a local `+build` label, and accepts an abbreviated commit hash. Pass a repository ID such as `Qwen/Qwen3-8B`; a local alias such as an Ollama tag is reported as unknown. The lookup JSON has reason codes for unsupported cases (`unsupported_reasons`) and the IDs of failing fixtures (`failing_fixtures`). The text shows neither, and links the page that lists both. The matrix is loaded once per source and process with a 3-second timeout.
 
 Try it offline with the December snapshot:
 

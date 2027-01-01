@@ -17,6 +17,7 @@ from canitoolcall.cli import EXIT_ERROR, EXIT_OK, main
 from canitoolcall.fixtures import fixtures_digest, load_fixtures
 from canitoolcall.lookup import lookup
 from canitoolcall.matrix import (
+    ALIAS_FIELDS,
     Matrix,
     anchor_for,
     build_matrix,
@@ -537,7 +538,7 @@ def test_matrix_json_validates_against_schema(tmp_path: Path, sample_fixtures_di
     jsonschema.Draft202012Validator.check_schema(schema)
     data = json.loads(_built_matrix_json(tmp_path, sample_fixtures_dir).read_text(encoding="utf-8"))
     jsonschema.validate(data, schema)
-    assert data["schema_version"] == "1.5"
+    assert data["schema_version"] == "1.6"
     assert "qwen3-hermes" in data["family_info"]
 
 
@@ -694,7 +695,8 @@ def test_lookup_resolution(tmp_path: Path) -> None:
     assert resolve_family(doc, "alpha") == ("alpha", "family slug")  # exact beats the longer "alphabet"
     assert resolve_family(doc, "ORG/beta-3b") == ("beta", "model name")
     assert resolve_family(doc, "beta-3b") == ("beta", "model name")
-    assert resolve_family(doc, "beta-3") == ("beta", "partial match")
+    with pytest.raises(LookupFailure, match=r"only part of a model name.*org/Beta-3B; or beta for the whole family"):
+        resolve_family(doc, "beta-3")
     with pytest.raises(LookupFailure, match="several families"):
         resolve_family(doc, "alp")
     with pytest.raises(LookupFailure, match="at least 3"):
@@ -969,6 +971,11 @@ def test_matrix_json_has_per_model_counts_from_fixture_models() -> None:
     empty = {"pass": 0, "soft_pass": 0, "fail": 0, "error": 0, "unsupported": 0}
     passed = {**empty, "pass": 1}
     skipped = {**empty, "unsupported": 2}
+    alias = dict.fromkeys(ALIAS_FIELDS, "0" * 64) | {"repo": "org/A3", "model": "org/A", "basis": "same_template"}
+    alias |= {"revision": "1" * 40, "model_revision": "2" * 40}
+    with_alias = matrix_json(matrix, aliases=[alias])
+    jsonschema.validate(with_alias, schema)
+    assert with_alias["aliases"] == [alias] and "aliases" not in data
     for model, basis in (("org/A", "direct"), ("org/A2", "shared")):
         assert fam["models"][model] == {
             "page": model_path("vllm", "0.30.0", "fam", model),
@@ -976,6 +983,7 @@ def test_matrix_json_has_per_model_counts_from_fixture_models() -> None:
             "counts": passed,
             "pass_rate": 1.0,
             "unsupported_reasons": [],
+            "failing_fixtures": [],
             "evidence": {
                 "basis": basis,
                 "reference_models": ["org/A"],
@@ -990,6 +998,7 @@ def test_matrix_json_has_per_model_counts_from_fixture_models() -> None:
         "pass_rate": None,
         # A reason without a recorded code that is not a known legacy message stays unknown.
         "unsupported_reasons": [{"code": "unknown", "reason": "no parser", "count": 2}],
+        "failing_fixtures": [],
         "evidence": {"basis": "unscored", "reference_models": ["org/B"], "direct": skipped, "shared": empty},
     }
     assert fam["unsupported_reasons"] == fam["models"]["org/B"]["unsupported_reasons"]
@@ -1033,6 +1042,8 @@ def test_model_evidence_separates_scored_cases_from_errors_and_unsupported() -> 
     matrix = build_matrix([_run(cases=cases)])
     cell = matrix_json(matrix, fixture_models=models, verified_runs=matrix.engines)["cells"][0]
     rows = cell["models"]
+    assert rows["org/A"]["failing_fixtures"] == rows["org/B"]["failing_fixtures"] == ["fam/shared"]
+    assert rows["org/C"]["failing_fixtures"] == []  # a soft pass, a harness error and a skip are not failures
     mixed = rows["org/B"]["evidence"]
     assert mixed["basis"] == "mixed"
     assert mixed["reference_models"] == ["org/A", "org/B"]

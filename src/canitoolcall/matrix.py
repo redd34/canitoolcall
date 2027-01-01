@@ -739,6 +739,7 @@ def _date(ts: str) -> str:
 class _Corpus:
     fixtures: dict[str, Fixture] = field(default_factory=dict)
     families: dict[str, Family] = field(default_factory=dict)
+    aliases: list[dict[str, str]] = field(default_factory=list)
     root: Path | None = None
     note: str | None = None
 
@@ -751,12 +752,14 @@ def _load_corpus(fixtures_dir: Path | None) -> _Corpus:
     try:
         fixtures = {f.id: f for f in load_fixtures([root])}
         families = load_families(root)
+        table = root / "aliases.json"
+        aliases = json.loads(table.read_text(encoding="utf-8"))["aliases"] if table.is_file() else []
     except (OSError, ValueError, KeyError, TypeError) as e:
         detail = type(e).__name__ if isinstance(e, OSError) else str(e).replace(str(root.resolve()), root.name)
         return _Corpus(
             root=root, note=f"could not read the fixture corpus {root.name!r} ({detail}); raw outputs are not shown"
         )
-    return _Corpus(fixtures=fixtures, families=families, root=root)
+    return _Corpus(fixtures=fixtures, families=families, aliases=aliases, root=root)
 
 
 def _digest_matches(run: RunResults, corpus: _Corpus) -> bool:
@@ -790,8 +793,22 @@ def _environment(templates_dir: Path) -> jinja2.Environment:
     return env
 
 
-MATRIX_SCHEMA_VERSION = "1.5"
+MATRIX_SCHEMA_VERSION = "1.6"
 """``matrix.json`` schema version (``MAJOR.MINOR``, see ``spec/README.md``)."""
+
+ALIAS_FIELDS = (
+    "repo",
+    "revision",
+    "model",
+    "model_revision",
+    "basis",
+    "template_sha256",
+    "tokenizer_sha256",
+    "tokenizer_config_sha256",
+)
+"""Fields of one ``aliases`` row, written by ``scripts/fixtures/aliases.py``."""
+MAX_FAILING = 20
+"""Most fixture IDs a model row lists in ``failing_fixtures``; ``counts.fail`` has the total."""
 
 
 # --------------------------------------------------------------------------- freshness
@@ -940,6 +957,7 @@ def _per_model(cell: Cell, fixture_models: Mapping[str, Sequence[str]]) -> dict[
             return cell.disputes_for(case, model, fixture_models[case.fixture_id][0])
 
         counts, status, disputed = tally(cases, cell.synthetic, disputes_of)
+        failing = [c.fixture_id for c in cases if case_status(c, cell.synthetic) is Status.FAIL and not disputes_of(c)]
         total = sum(counts[s.value] for s in COUNTED)
         withheld = disputed is not None and disputed["headline_withheld"]
         out[model] = {
@@ -948,6 +966,7 @@ def _per_model(cell: Cell, fixture_models: Mapping[str, Sequence[str]]) -> dict[
             "counts": counts,
             "pass_rate": counts[Status.PASS.value] / total if total and not withheld else None,
             "unsupported_reasons": unsupported_reasons(cases),
+            "failing_fixtures": sorted(failing)[:MAX_FAILING],
             **({"disputed": disputed} if disputed else {}),
             "evidence": {
                 "basis": _evidence_basis(direct, shared),
@@ -970,6 +989,7 @@ def matrix_json(
     family_info: Mapping[str, Any] | None = None,
     fixture_models: Mapping[str, Sequence[str]] | None = None,
     *,
+    aliases: Sequence[Mapping[str, str]] = (),
     verified_runs: Collection[tuple[str, str]] = (),
     data_files: Mapping[tuple[str, str], str] | None = None,
     attempt: Attempt | None = None,
@@ -999,6 +1019,7 @@ def matrix_json(
         "generated_at": _utc_iso(at),
         "families": list(matrix.families),
         **({"family_info": dict(family_info)} if family_info else {}),
+        **({"aliases": [dict(a) for a in aliases]} if aliases else {}),
         "engines": [
             {
                 "name": r.engine.name,
@@ -1163,6 +1184,7 @@ def render_site(
         matrix,
         _family_info(corpus),
         fixture_models,
+        aliases=corpus.aliases,
         verified_runs=verified_runs,
         data_files=data_files,
         attempt=attempt,

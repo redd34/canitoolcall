@@ -23,7 +23,10 @@ ERROR = "Tool call could not be parsed."
 @pytest.fixture(scope="module")
 def matrix(tmp_path_factory: pytest.TempPathFactory) -> Path:
     out = tmp_path_factory.mktemp("site")
-    render_site(ROOT / "results" / "2026-12-17", out)
+    # The snapshot can be older than the corpus. That check has its own tests (test_matrix.py); these are about a match.
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("canitoolcall.matrix._digest_matches", lambda run, corpus: True)
+        render_site(ROOT / "results" / "2026-12-17", out)
     return out / "matrix.json"
 
 
@@ -81,6 +84,12 @@ def test_disputed_results_beside_a_verdict_are_mentioned(matrix: Path) -> None:
 @pytest.mark.parametrize("model", ["Devstral-Small-2-24B-Instruct-2512", "Magistral-Small-2509"])
 def test_ollama_models_without_a_built_in_parser_get_no_shared_pass(matrix: Path, model: str) -> None:
     assert run(matrix, f"mistralai/{model}", "ollama").outcome == "disputed"
+
+
+def test_repo_with_the_same_template_is_not_called_the_tested_model(matrix: Path) -> None:
+    found = run(matrix, "Qwen/Qwen3-14B", "vllm", "0.34.0")
+    assert found.outcome == "fail" and "replay of Qwen/Qwen3-0.6B on vllm" in found.text
+    assert "the scored fixtures came from Qwen/Qwen3-0.6B, not Qwen/Qwen3-14B." in found.text
 
 
 def test_unsupported_says_no_scored_replay(matrix: Path) -> None:

@@ -124,7 +124,7 @@ For Codex, use `codex mcp add` with the same name and command. If you move the c
 - Why is `deepseek-ai/DeepSeek-V3.2` unsupported on Ollama?
 - Full server only: probe `http://localhost:11434/v1` with model `qwen3:8b`.
 
-A good answer gives the engine version, run date, counts and evidence basis. It does not treat a result for the family, or for another version, as a result for your model. Use Hugging Face repository IDs for lookup, because Ollama tags are refused. See [how to read a result](../spec/README.md#matrixjson), the [symptom guide](troubleshooting.md) and the [diagnostic skill](../skills/canitoolcall-diagnose/SKILL.md).
+A good answer gives the engine version, run date, counts and evidence basis. It does not treat a result for the family, or for another version, as a result for your model. Use Hugging Face repository IDs for lookup, because Ollama tags are refused. If the result has an `alias` or a `note`, a good answer says so. See [how to read a result](../spec/README.md#matrixjson), the [symptom guide](troubleshooting.md) and the [diagnostic skill](../skills/canitoolcall-diagnose/SKILL.md).
 
 ## Remove the server
 

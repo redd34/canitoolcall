@@ -116,13 +116,14 @@ def _explain(
         note = f"CanIToolCall has no record of the model {clean(model)!r}, so it cannot say which parser applies."
         return Diagnostic(f"{error}\n{note}", "unknown_model")
     try:
-        result = lookup(data, repo, engine, page_base(matrix))
+        result = lookup(data, model, engine, page_base(matrix))
     except LookupFailure:  # the model's family was never replayed on this engine
         note = f"CanIToolCall has no replay of {clean(repo)} on {clean(engine)}."
         return Diagnostic(f"{error}\n{note}", "no_replay")
 
     cell = result["cells"][0]
     pin = f"{cell['engine']} {cell['engine_version']}"
+    asked = result.get("alias", {}).get("repo", result["model"])  # an alias repo shares a tested model's template
     head = f"CanIToolCall replay of {result['model']} on {pin} ({cell['run_at'][:10]}): "
     version, matches = _version_line(engine_version, cell["engine_version"])
     if cell["scope"] == "family":
@@ -145,7 +146,7 @@ def _explain(
         ]
     else:
         outcome = cell["status"]
-        body = [head + f"{cell['status']} ({_counts(cell['counts'])}).", _evidence_line(cell, result["model"])]
+        body = [head + f"{cell['status']} ({_counts(cell['counts'])}).", _evidence_line(cell, asked)]
         body.append(_status_line(cell))
         if left_out := sum((cell.get("disputed") or {}).get("counts", {}).values()):
             body.append(f"{left_out} more results are disputed and not counted. The page says why.")
