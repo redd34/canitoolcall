@@ -36,6 +36,7 @@ import json
 import re
 import shlex
 import shutil
+import sys
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
@@ -304,6 +305,8 @@ class Matrix:
     cells: tuple[Cell, ...]
     runs: tuple[RunResults, ...] = ()
     """The run behind each column, aligned with ``engines``."""
+    ignored: tuple[RunResults, ...] = ()
+    """Runs newer than their column's run, left out because that one covers more."""
 
     def cell(self, family: str, engine: str, version: str) -> Cell | None:
         return next(
@@ -329,15 +332,39 @@ def _parse_time(ts: str) -> datetime:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
+def _covers(run: RunResults, other: RunResults) -> bool:
+    """True when ``run`` replayed every fixture and every strategy that ``other`` did."""
+    fixtures, others = ({c.fixture_id for c in r.cases} for r in (run, other))
+    return fixtures >= others and set(run.run.strategies) >= set(other.run.strategies)
+
+
+def _select_run(runs: Sequence[RunResults]) -> tuple[RunResults, list[RunResults]]:
+    """The newest of one engine@version's runs that covers all the others, and the newer runs it beats."""
+    by_time = sorted(runs, key=lambda r: _parse_time(r.run.finished_at))
+    for i in reversed(range(len(by_time))):
+        if all(_covers(by_time[i], other) for other in by_time):
+            return by_time[i], by_time[i + 1 :]
+    found = ", ".join(f"{r.run.finished_at} ({len(r.cases)} cases)" for r in by_time)
+    raise ValueError(
+        f"{runs[0].engine.name} {runs[0].engine.version} has runs that cover different fixtures or strategies, "
+        f"and showing one would hide the others: finished {found}; replay everything in one run, "
+        "or move the files you do not want out of the results directory"
+    )
+
+
 def build_matrix(runs: Sequence[RunResults], disputes: Sequence[Dispute] = ()) -> Matrix:
-    """Aggregate runs into a Matrix (latest run wins per engine@version).
+    """Aggregate runs into a Matrix, with one run per engine@version.
+
+    That is the latest run, unless an earlier one covers fixtures or strategies
+    that it does not. Then the latest run that covers all the others is used,
+    and the newer ones are listed in ``Matrix.ignored``.
 
     Cases covered by ``disputes`` are left out of every status, count and rate.
     Without any, the matrix counts what the runs recorded.
 
-    Raises ``ValueError`` when release and development runs share an
-    engine@version: one must not stand in for the other. An unknown track
-    (older reports) conflicts with neither.
+    Raises ``ValueError`` when no run of an engine@version covers all the others,
+    and when release and development runs share an engine@version: one must not
+    stand in for the other. An unknown track (older reports) conflicts with neither.
     """
     tracks: dict[tuple[str, str], set[str]] = {}
     for run in runs:
@@ -345,19 +372,18 @@ def build_matrix(runs: Sequence[RunResults], disputes: Sequence[Dispute] = ()) -
             tracks.setdefault((run.engine.name, run.engine.version), set()).add(run.run.track)
     if mixed := sorted(f"{n} {v}" for (n, v), t in tracks.items() if len(t) > 1):
         raise ValueError(f"release and development runs share a version ({', '.join(mixed)}); build them separately")
-    latest: dict[tuple[str, str], RunResults] = {}
+    by_version: dict[tuple[str, str], list[RunResults]] = {}
     for run in runs:
-        key = (run.engine.name, run.engine.version)
-        prev = latest.get(key)
-        if prev is None or _parse_time(run.run.finished_at) >= _parse_time(prev.run.finished_at):
-            latest[key] = run
-    engines = tuple(sorted(latest, key=lambda k: (k[0], _natural_key(k[1]))))
-    chosen = tuple(latest[k] for k in engines)
+        by_version.setdefault((run.engine.name, run.engine.version), []).append(run)
+    engines = tuple(sorted(by_version, key=lambda k: (k[0], _natural_key(k[1]))))
+    selected = [_select_run(by_version[k]) for k in engines]
+    chosen = tuple(run for run, _ in selected)
     families = tuple(sorted({c.family for r in chosen for c in r.cases}))
     cells = tuple(
         build_cell(fam, run, disputes) for fam in families for run in chosen if any(c.family == fam for c in run.cases)
     )
-    return Matrix(families=families, engines=engines, cells=cells, runs=chosen)
+    ignored = tuple(run for _, newer in selected for run in newer)
+    return Matrix(families=families, engines=engines, cells=cells, runs=chosen, ignored=ignored)
 
 
 # --------------------------------------------------------------------------- loading
@@ -579,6 +605,7 @@ def _rel_source(fx: Fixture, fixtures_dir: Path | None) -> str | None:
 def repro_command(case: CaseResult, engine: str, source: str | None, synthetic: Collection[str] = ()) -> str:
     """A minimal command that replays just this fixture (``--id``) with the failing strategies.
 
+    It writes to its own directory: ``results/`` is what ``canitoolcall matrix`` reads.
     Every interpolated value is shell-quoted: results files are untrusted input.
     """
     strategies = sorted(
@@ -593,7 +620,10 @@ def repro_command(case: CaseResult, engine: str, source: str | None, synthetic: 
     q = shlex.quote
     target = f"--fixtures {q(source)}" if source else f"--family {q(case.family)}"
     flags = " ".join(f"--strategy {q(s)}" for s in strategies)
-    return f"uv run canitoolcall run --engine {q(engine)} {target} --id {q(case.fixture_id)} {flags} --observed all"
+    return (
+        f"uv run canitoolcall run --engine {q(engine)} {target} --id {q(case.fixture_id)} {flags} "
+        "--observed all --out results/repro"
+    )
 
 
 def _http_url(url: str) -> str | None:
@@ -1130,7 +1160,18 @@ def render_site(
         raise FileNotFoundError(f"no site templates in {templates_dir}")
     files = results_files(results_dir)
     runs = load_results(results_dir)
+    for path in files:
+        if path.name.endswith(".gz") and path.with_name(_data_name(path)) in files:
+            raise ValueError(f"{_data_name(path)} and {path.name} in {results_dir} have one published name; rename one")
     matrix = build_matrix(runs, load_disputes() if disputes is None else disputes)
+    for path, run in zip(files, runs, strict=True):
+        if any(run is r for r in matrix.ignored):
+            used = matrix.run_for(run.engine.name, run.engine.version)
+            wider = next(p.name for p, r in zip(files, runs, strict=True) if r is used)
+            print(
+                f"canitoolcall matrix: ignored {path.name}: it is newer, but {wider} covers more cases or strategies",
+                file=sys.stderr,
+            )
     if attempt is not None:
         _check_attempt(attempt, matrix.runs)
     generated_at = generated_at or datetime.now(timezone.utc)
@@ -1261,6 +1302,7 @@ def render_site(
                 **common,
             ),
             encoding="utf-8",
+            errors="backslashreplace",  # parser output can hold lone surrogates
         )
         for model, row in models.items():
             # Use exactly the row published in matrix.json for the verdict and totals.
@@ -1321,6 +1363,7 @@ def render_site(
                     **common,
                 ),
                 encoding="utf-8",
+                errors="backslashreplace",
             )
     index = out_dir / "index.html"
     index.write_text(
