@@ -406,7 +406,9 @@ def load_results_file(path: Path) -> RunResults:
 def _load_run(path: Path, validator: Any) -> RunResults:
     try:
         data = json.loads(read_results_text(path))
-    except (json.JSONDecodeError, OSError, EOFError) as e:
+    except OSError as e:
+        raise ValueError(f"{path}: cannot read: {e.strerror or e}") from e
+    except (json.JSONDecodeError, EOFError) as e:
         raise ValueError(f"{path}: invalid JSON: {e}") from e
     errors = sorted(validator.iter_errors(data), key=lambda e: list(e.absolute_path))
     if errors:

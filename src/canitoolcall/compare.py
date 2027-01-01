@@ -1,9 +1,11 @@
 """What changed between two runs: the upgrade check behind ``canitoolcall compare``.
 
 Verdicts are compared fixture by fixture, over realistic strategies only, and
-separately for non-streaming and streaming replays. A comparison is refused
-(:class:`CompareError`) when a difference could come from different fixtures or
-a different check policy, or when a harness error leaves a verdict unknown.
+separately for non-streaming and streaming replays. Checks that compare parses
+with each other blame neither mode; they count through the overall status only.
+A comparison is refused (:class:`CompareError`) when a difference could come
+from different fixtures, strategies or check policy, or when a harness error
+leaves a verdict unknown.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from canitoolcall.breakdowns import scenario_label
+from canitoolcall.checks import CROSS_MODE_CHECKS, NONSTREAM
 from canitoolcall.fixtures import Fixture
 from canitoolcall.matrix import (
     _digest_matches,
@@ -42,7 +45,7 @@ KINDS: dict[str, str] = {
 BREAKING = ("regressed", "lost")
 """Kinds that fail the default gate."""
 
-NON_STREAMING, STREAMING = "non-streaming", "streaming"
+NON_STREAMING, STREAMING, CROSS_MODE = "non-streaming", "streaming", "cross-mode"
 _GOOD = (Status.PASS, Status.SOFT_PASS)
 _RANK = {Status.PASS: 0, Status.SOFT_PASS: 1, Status.FAIL: 2}
 
@@ -59,7 +62,8 @@ class Change:
     base: str
     head: str
     modes: Mapping[str, tuple[str, str]]
-    """Mode -> (base, head) status, for modes both runs have a verdict for."""
+    """Mode -> (base, head) status, for modes both runs have a verdict for. ``cross-mode`` holds the checks
+    that compare parses with each other."""
     detail: str | None
     """The first check behind the new verdict, or why the case is unsupported."""
     scenario: str | None
@@ -193,6 +197,12 @@ def compare_runs(
                 f"harness error in the {side} run ({run.engine.name} {run.engine.version}), so these verdicts are "
                 f"unknown: {', '.join(broken[:5])}{more}"
             )
+    if uneven := [i for i in ids if _ran_differently(old[i], new[i], base, head)]:
+        more = f" and {len(uneven) - 5} more" if len(uneven) > 5 else ""
+        raise CompareError(
+            f"a strategy was skipped in one run only, so these verdicts do not cover the same streams: "
+            f"{', '.join(uneven[:5])}{more}"
+        )
     if all(old[i].status is Status.UNSUPPORTED and new[i].status is Status.UNSUPPORTED for i in ids):
         raise CompareError("no parser verdict in either run for this selection (every case is unsupported)")
 
@@ -251,11 +261,25 @@ def _harness_error(case: CaseResult, synthetic: Collection[str]) -> bool:
     return any(c.status is Status.ERROR and is_realistic(c.strategy, synthetic) for c in case.checks)
 
 
+def _ran_differently(old: CaseResult, new: CaseResult, base: RunResults, head: RunResults) -> bool:
+    if Status.UNSUPPORTED in (old.status, new.status):  # lost, gained or never covered: nothing ran on one side
+        return False
+    before, after = (
+        {s for s in case.skipped_strategies if is_realistic(s, run.run.synthetic_strategies)}
+        for case, run in ((old, base), (new, head))
+    )
+    return before != after
+
+
 def _mode_checks(case: CaseResult, synthetic: Collection[str]) -> dict[str, list[CheckResult]]:
-    modes: dict[str, list[CheckResult]] = {NON_STREAMING: [], STREAMING: []}
+    modes: dict[str, list[CheckResult]] = {NON_STREAMING: [], STREAMING: [], CROSS_MODE: []}
     for check in case.checks:
-        if check.status is not Status.UNSUPPORTED and is_realistic(check.strategy, synthetic):
-            modes[NON_STREAMING if check.strategy == "nonstream" else STREAMING].append(check)
+        if check.status is Status.UNSUPPORTED or not is_realistic(check.strategy, synthetic):
+            continue
+        if check.check in CROSS_MODE_CHECKS:
+            modes[CROSS_MODE].append(check)
+        else:
+            modes[NON_STREAMING if check.strategy == NONSTREAM else STREAMING].append(check)
     return {m: checks for m, checks in modes.items() if checks}
 
 
@@ -286,7 +310,7 @@ def _change(
         for m in old_modes
         if m in new_modes
     }
-    kind = _classify(before, after, modes.values())
+    kind = _classify(before, after, [pair for m, pair in modes.items() if m != CROSS_MODE])
     if kind is None:
         return None
     return Change(
@@ -307,8 +331,8 @@ def _detail(
 ) -> str | None:
     if case.status is Status.UNSUPPORTED:
         return case.reason
-    # Explain the mode that got worse before one that was already failing.
-    order = sorted(checks, key=lambda m: m not in modes or _RANK[modes[m][1]] <= _RANK[modes[m][0]])
+    # Explain the mode that got worse before one that was already failing, and either before a cross-mode check.
+    order = sorted(checks, key=lambda m: (m == CROSS_MODE, m not in modes or _RANK[modes[m][1]] <= _RANK[modes[m][0]]))
     rows = [c for m in order for c in checks[m]]
     for status in (Status.FAIL, Status.SOFT_PASS):
         if first := next((c for c in rows if c.status is status), None):
@@ -409,7 +433,10 @@ def render_text(c: RunComparison) -> str:
             lines += ["", f"{kind} ({len(rows)}): {meaning}"]
         for x in rows:
             scenario = f"  [{x.scenario}]" if x.scenario else ""
-            modes = "; ".join(f"{m} {b} -> {h}" if b != h else f"{m} still {h}" for m, (b, h) in x.modes.items())
+            # A cross-mode change only needs a mention when neither mode changed by itself.
+            own = {m: pair for m, pair in x.modes.items() if m != CROSS_MODE}
+            shown = own if any(b != h for b, h in own.values()) else x.modes
+            modes = "; ".join(f"{m} {b} -> {h}" if b != h else f"{m} still {h}" for m, (b, h) in shown.items())
             lines.append(f"  {x.fixture_id}{scenario}")
             lines.append(f"    {modes or f'{x.base} -> {x.head}'}")
             if x.detail and kind in (*BREAKING, "weaker"):
