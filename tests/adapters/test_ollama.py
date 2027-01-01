@@ -514,6 +514,9 @@ def test_fixture_corpus_replays(worker: Worker, record: dict[str, Any] | None, f
     tok = record.get("tokenizer") or {}
     _need_gguf(tok.get("repo") or record["models"][0])
     reply = worker.replay(record, family)
+    if record.get("assumes"):  # the worker refuses replay conditions the adapter does not implement
+        assert not reply["supported"] and "replay assumption not implemented" in reply["reason"]
+        return
     assert reply["supported"]
     assert reply["parser_config"]["parser"]
     assert set(reply["streams"]) | set(reply.get("skipped", {})) == set(STRATEGIES)
@@ -522,12 +525,13 @@ def test_fixture_corpus_replays(worker: Worker, record: dict[str, Any] | None, f
 @pytest.mark.engine("ollama")
 def test_interior_stop_token_ends_generation(worker: Worker) -> None:
     """gpt-oss/vllm-sequential-calls has an interior <|call|> (an EOG id). llama-server,
-    which Ollama runs, stops there, so only the first call can reach Ollama's parser."""
+    which Ollama runs, stops there, so only the first call can reach Ollama's parser.
+    The fixture assumes the stop token is ignored, so this drops that assumption."""
     fam_dir = ROOT / "fixtures" / "gpt-oss"
     rec = next(r for _, r in read_jsonl(fam_dir / "imported.jsonl") if r["id"] == "gpt-oss/vllm-sequential-calls")
     family = json.loads((fam_dir / "family.json").read_text(encoding="utf-8"))
     _need_gguf(rec["tokenizer"]["repo"])
-    reply = worker.replay(rec, family)
+    reply = worker.replay({k: v for k, v in rec.items() if k != "assumes"}, family)
     for sid, result in _all_results(reply).items():
         assert result["exception"] is None, sid
         assert [name for name, _ in _args(result)] == ["get_weather"], sid
