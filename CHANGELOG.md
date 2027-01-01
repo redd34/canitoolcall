@@ -10,10 +10,76 @@ All notable changes to this project are documented here. The format follows
 
 - MiniMax-M3 and M3.1-Flash in the `minimax` family ([#4](https://github.com/redd34/canitoolcall/issues/4)), as a second sub-format (`m3-xml`, tag `x-m3`, IDs `minimax/m3-*`). There are 28 new fixtures, 616 in total: 22 renders through the pinned MiniMax-M3 chat template (rev `d95e30c`; M3.1-Flash is checked to render identically) and 6 token-prefix truncations. vLLM and vLLM Rust (`minimax_m3`) and SGLang (`minimax-m3`) replay them with their M3 tool and reasoning parsers. llama.cpp, Ollama, transformers and mlx-lm report them `unsupported`. The M2.x fixtures and their results are unchanged. [Results and failures](docs/formats/minimax.md#m3-results).
 - **These 28 fixtures are not Apache-2.0.** They are under the MiniMax Community License for MiniMax M3, which grants non-commercial use and sets conditions for commercial use. They ship in the wheel, with the license in `LICENSES/minimax-m3-community.txt`. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md#minimax-m3-fixtures).
+- `lookup` answers for 51 repos whose chat template and tokenizer files are identical to a tested model's, such as Qwen3-14B, Qwen3.5-4B, Qwen3.6-27B and official FP8 builds. Hashes are compared at pinned revisions, never names. The result is the tested model's, marked `shared`, with an `alias` field that says what matched. `scripts/fixtures/aliases.py` writes the table.
+- `matrix.json` schema 1.6: optional `aliases`, and `failing_fixtures` on model rows (at most 20 IDs). `lookup` shows failing fixtures in text, `--json` and MCP.
+- `lookup --json` and MCP have a `note` when the rows do not describe exactly the name you asked for.
+- An unknown model lists candidates or tested relatives, labelled as not a result for that model.
+- `llama-server` is accepted as a name for the llama.cpp engine.
+- `docs/outside-use.md`: a dated list of public places that used a fixture, a check or a finding from this project, and of reported bugs fixed in a release.
+- `scripts/check_template_drift.py`: compares the Hugging Face file linked in each rendered fixture's provenance with the repo's main branch, and lists those that changed after our pin. Run it by hand before a release. On 2027-01-01 four files had changed, and the 63 fixtures rendered from them came out the same, text and token ids.
+- mlx-lm now replays the 23 MiniMax M2.x fixtures with `minimax_m2`, the parser that mlx-lm 0.32.2 selects for MiniMax-M2.1: 4 pass, 17 soft pass, 2 fail (macOS arm64). They were `unsupported` before because our adapter did not map the model. The failures are `minimax/marker-in-arguments` and `minimax/significant-whitespace`.
+
+### Changed
+
+- Part of a model name, such as `llama3.1` or `devstral-small-2`, no longer returns the whole family's results. `lookup` exits with an error that lists the repository IDs it could mean. Part of a family name still returns family rows, with a note.
+- `lookup` compares version numbers whole. A hyphen or underscore can still stand for the dot (`glm-4-5`), but a name without any separator (`glm45`) no longer matches GLM-4.5.
+- The DeepSeek family name no longer mentions R1, which has no fixtures.
+- `canitoolcall matrix` no longer lets a later, narrower run replace a wider one. For each engine version it uses the latest run that covers every fixture and strategy of the others, and names any newer file it ignored. Before, a one-fixture replay written to the same directory could turn a failing column into a 100% pass.
+- `canitoolcall matrix` now exits 2 when the runs of one engine version each cover something the others do not, for example one run per family. Replay the families in one run (`--family a --family b`), or move the files you do not want. It also refuses a directory that holds both `X.json` and `X.json.gz`, because one would overwrite the other's published data file.
+- The replay commands on case pages write to `results/repro`, so they no longer add a run to the directory that `canitoolcall matrix` reads by default. When that directory has no results files, `matrix` and `compare` now suggest only dated snapshot directories.
+- `canitoolcall run` says on stderr when every selected case was unsupported, with the main reason. The exit code is still 0.
+- **`probe` is stricter, so a CI job that was green can turn red.** These now fail:
+  - Replies the server did not finish: a chat `finish_reason` of `abort`, `cancelled`, `content_filter`, `error`, `max_tokens`, `model_length`, `repetition`, `server_interrupted` or `timeout` (`length` already failed), and a Responses status of `failed`, `cancelled`, `in_progress` or `queued`, also inside `response.completed` (`incomplete` already failed).
+  - Fields with the wrong JSON type, such as `content` or reasoning that is not a string, a numeric call ID, or a negative or boolean `index` in a stream.
+  - More leaked format markers: closing markers such as `</arg_value>`, `<|tool_call_end|>` and `<｜tool▁calls▁end｜>`, and turn markers such as `<|im_start|>`, `<turn|>` and `<|endoftext|>`. Turn markers fail in the reasoning too. The list covers the `markers` in each `family.json`, not every special token in the format notes.
+  - A format marker that appears only in the final events of a Responses stream.
+  - An empty `start` in `nested-args`. In custom scenarios, a tool listed in `required_argument_keys` may have no empty value in those keys or in any other argument its schema declares, optional ones included.
+- These are now an `error`: a reply that takes longer than twice `--timeout` in total (120 seconds by default), and a chat stream chunk with `"object": "error"`.
+- A missing or unknown chat `finish_reason` is now a warning, and so is a missing or unknown status inside `response.completed` in a Responses stream. Warnings do not change the exit code.
+- `probe` sends one request at a time to a server on this machine, and 4 at once to others. `--concurrency` overrides both. This avoids false timeouts on servers that handle one request at a time, but a local vLLM or SGLang takes longer unless you raise it. The MCP `probe` tool does the same, within its 5-minute limit.
+- `probe` refuses an API key with a line break, a control character or a non-ASCII character. It exits with code 2 and sends nothing. From Python, `probe()` and `chat_response()` raise `ValueError`. The MCP `probe` tool names the problem without showing the key.
+- The pytest plugin stops with exit code 4 when its options select no fixture: a family and a tag that share none, or an empty `--canitoolcall-fixtures` directory. Before, the tests were skipped and pytest exited 0.
+- `replay` treats the same finish reasons as `probe` as cut off, and refuses a saved JSON reply with a field of the wrong type.
+- `probe --json` and `--summary-json` write non-ASCII characters as `\u` escapes. The parsed data is the same.
+- Site: grid cells and result pages keep the status and now lead with how many tested ordinary cases match, for example "37 of 42 ordinary cases match". They then show how many cases were tested, the exact and whitespace-only matches, and cut-off or malformed output counted apart. A pass with more than half of its cases unsupported is no longer green. `matrix.json` and the badges are unchanged.
+- Site: result pages have plain titles such as "gemma-4-31B-it tool calling on llama.cpp", and engines are written as people write them. Page descriptions give the counts, and model page descriptions say whether the scored cases used that model or another one with the same format.
+- Site: `sitemap.xml` leaves out pages with no scored and no disputed case. The pages stay online.
+- `canitoolcall compare` judges streaming and non-streaming by their own checks. The checks that compare parses with each other (`stream_equals_nonstream`, `split_invariance`) count only toward the overall outcome and appear as `cross-mode`. Before, a streaming regression was hidden when the case already failed without streaming. `compare` also refuses (exit 2) when a strategy that counts toward the verdict was skipped for a case in one run only.
+- The nightly publishes nothing when an engine test fails or is skipped, for every engine. Before, only a transformers failure stopped it, and five failing tests in the vLLM, llama.cpp and Ollama jobs went unnoticed in a green run. Those five were faults in the tests and are fixed. No published result changes.
+- At a new engine pin, a passing fixture that becomes `unsupported` now stops publication until [`scripts/acknowledged_changes.jsonl`](scripts/acknowledged_changes.jsonl) explains it. Other changes at a new pin are still only listed.
+- `scripts/check_release.py` refuses a release when the Action's default version, the MCP Registry entry, the newest changelog heading or the release notes do not match the package version.
+- The package is built and checked with fixed versions of Twine, hatchling and its README plugin ([`scripts/build-constraints.txt`](scripts/build-constraints.txt)). CI and the release workflow also use a fixed uv version.
+- CI runs the tests in parallel. macOS is tested on release branches and on demand, no longer on every pull request and push to `main`.
+- `docs/upstream-reports.md`: every thread was read again on 2027-01-01. It now lists newer fix PRs, which ones have conflicts, and the closest upstream threads for #117 and #119.
+- ollama#18663 (`6a6a3cf2`) and ollama#20900 (`985142e9`) were replayed against their merge bases. Each fixes one GLM fixture with no regressions, with 33 fixtures tested and 21 unsupported. Hand-written inputs show that #18663 can still lose or merge one of two calls.
+- `docs/formats/README.md`: the list of current models and the "Not covered yet" table are dated 2027-01-01. MiniMax-H3 is removed because it is a video model.
+- The transformers `unsupported` reason for Qwen models now says that `transformers serve` has built-in templates for Qwen model types, which we do not replay. The reason code for `qwen3-hermes` changes from `missing_parser` to `unmapped_route`. No status changes.
 
 ### Fixed
 
 - SGLang parser rules no longer match a model name that continues with another digit, so `MiniMax-M20` is not treated as `MiniMax-M2`. No model in the corpus is affected.
+- `lookup qwen3.8` no longer offers Qwen3-8B, and huggingface.co links to a repo are accepted.
+- `lookup` explains how to fix a missing CA bundle when the certificate issuer is unknown.
+- `probe` suggests adding `/v1` when every request gets 404 and the base URL has no path.
+- `lookup` (CLI and MCP) judges each row's freshness by that row's own run date. It could call old evidence fresh when a newer version of the engine had been tested without that family.
+- Half of a surrogate pair (such as `\ud83d`) in parser output no longer crashes the worker in `run` and `replay`. Results files keep it as a JSON escape, and site pages show the escape.
+- `run` checks `--out` before it replays, and exits 2 with a message if the results cannot be written. Before, it lost the results and ended in a traceback.
+- `run` no longer writes `X.json` next to an existing `X.json.gz`.
+- One malformed reply, or an HTTP error whose body stalls or resets, no longer ends `probe` with a traceback and loses the other results.
+- `"error": null` in stream chunks no longer turns every streamed scenario into an error.
+- `nested-args` no longer fails because of an empty value under an extra key that the schema does not declare. The same holds for undeclared keys nested inside an argument in custom scenarios.
+- Characters that the terminal's encoding lacks, or broken Unicode in a reply, no longer stop the report. Control and bidirectional formatting characters from a server are escaped in the table output.
+- `chat_response()` no longer puts an echoed API key in its exception. Keys under 8 characters are not filtered there.
+- Requests to `http://0.0.0.0` no longer go through `http_proxy`.
+- Site: the model finder accepts names such as "gemma 4", "llama3.3" and "gpt oss", and a pasted Hugging Face model address. For an Ollama tag or a converted build it lists original repositories as candidates only.
+- Site: a link to an engine version the site no longer lists now opens a page that links to the listed version and says it is another version (built with `--site-url`).
+- Site: failure details keep repeated spaces, so two different strings no longer look the same.
+- Site: result pages no longer scroll sideways on a phone because of hidden labels, long links or failure tables. Wide result tables still scroll inside their own box.
+- `scripts/verify_upstream_pr.py`, for Python and compiled engines, compared only the overall status. A case that already failed in one mode and started failing in the other was reported as `regressed: 0` with exit 0. It now counts as a regression and exits 1. Each line names the modes that changed, and the JSON report has a new `changed_modes` field. `changed` can now list a case whose overall status is the same on both sides. Between SGLang 1.0.0 and 1.0.1 the old comparison missed one such case (`gemma4/vllm-multiple-arguments-cut-before-outer-close`, non-streaming).
+- A results file that is missing or can't be opened is reported as `cannot read` instead of `invalid JSON`.
+- `docs/formats/recovery.md` said vLLM had fixed the Qwen3 missing-close case in vllm#57707. That PR is still open.
+- The license text for the MiniMax M2.1 fixtures is now included (`LICENSES/minimax-m2.1-modified-MIT.txt`). It is the MIT text plus a condition for commercial products.
+- The November 15 triage no longer counts `mistral/llamacpp-ministral3-marker-in-reasoning` as an SGLang bug. Our adapter had selected no reasoning parser for that model (#105).
 
 ## [0.5.0] - 2027-01-01
 
