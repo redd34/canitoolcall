@@ -15,13 +15,13 @@
 #   5. put the unpacked wheel on sys.path through a .pth file.
 # No model weights are downloaded, nothing is published.
 #
-# Env overrides: VLLM_VERSION (default 0.35.0), CANITOOLCALL_VLLM_WHEEL (use a
+# Env overrides: VLLM_VERSION (default 0.36.0), CANITOOLCALL_VLLM_WHEEL (use a
 # local copy of the exact wheel instead of downloading; the sha256 is still
 # checked against PyPI).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-VLLM_VERSION="${VLLM_VERSION:-0.35.0}"
+VLLM_VERSION="${VLLM_VERSION:-0.36.0}"
 ENGINE_DIR="$ROOT/.engines/vllm"
 SRC_DIR="$ENGINE_DIR/vllm-$VLLM_VERSION"
 VENV="$ROOT/.venvs/vllm"
@@ -56,8 +56,8 @@ print(f["filename"], f["url"], f["digests"]["sha256"])
 # JSON is only used to find the URL). Other versions fall back to PyPI's digest.
 pinned_sha() {
   case "$1" in
-    vllm-0.35.0-cp38-abi3-manylinux_2_28_aarch64.whl) echo c83a6cbd23f42e80015d7952c68addc8c4d5605fe13f8374c48d927024ddfe4c ;;
-    vllm-0.35.0-cp38-abi3-manylinux_2_28_x86_64.whl) echo c1d271311e83a8272ef2b596f28f1145599dde26acdcc38046bb306fc762475b ;;
+    vllm-0.36.0-cp311-abi3-manylinux_2_28_aarch64.whl) echo e85d962c84a5b1187ff8521b716669be83b97e2d667bf01a5219c6e9b8559c45 ;;
+    vllm-0.36.0-cp311-abi3-manylinux_2_28_x86_64.whl) echo 5c3646be753395bb16f0f393ff9d9c4b2200037fa76ecf3438d0cbc8d08ca675 ;;
     *) echo "" ;;
   esac
 }
@@ -103,14 +103,14 @@ uv venv -q --allow-existing -p 3.12 "$VENV"
 
 # --- 4. minimal pinned deps ---------------------------------------------------
 # The set the parser / tokenizer / detokenizer imports need, pinned to the
-# versions the adapter was verified with. They satisfy vLLM 0.35.0's
-# requirements/common.txt (transformers>=5.16.1,<5.26, huggingface_hub>=2,
+# versions the adapter was verified with. They satisfy vLLM 0.36.0's
+# requirements/common.txt (transformers>=5.18.0,<5.28, huggingface_hub>=2.6.0,
 # tokenizers>=0.23.3, mistral_common>=1.13.0, aiohttp>=3.14.4, oss-harmony>=0.0.11,
-# xgrammar==0.2.9). Of these, 0.35 moved only the xgrammar pin and the transformers
-# ceiling. Versions bumped for a vLLM pin match that release's
-# requirements/test/cpu.txt.
+# xgrammar==0.2.9). Of these, 0.36 moved only the transformers range and the
+# huggingface_hub floor. Versions bumped for a vLLM pin match that release's
+# requirements/test/cpu.txt. meteorjson, new in 0.36, is not imported on this path.
 DEPS=(
-  "transformers==5.22.0" "tokenizers==0.23.3" "huggingface-hub==2.4.0"
+  "transformers==5.22.0" "tokenizers==0.23.3" "huggingface-hub==2.6.0"
   "pydantic==2.13.5" "openai==3.19.2" "partial-json-parser==0.2.1.1.post7" "regex==2026.9.10"
   "oss-harmony==0.0.11" "mistral-common==1.13.0" "fastapi==0.136.3"
   "msgspec==0.21.1" "cachetools==7.2.0" "psutil==7.2.2" "jsonschema==4.26.0"

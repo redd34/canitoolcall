@@ -92,16 +92,16 @@ Exit code 2 means the capture could not be replayed. `--json` prints the full re
 
 ## How far to trust it
 
-There is no expected answer to compare with, so it can miss problems. We ran every fixture it can replay through it without showing it the expected parse. These are the well-formed ones that were not cut off (vLLM on 2026-12-22, SGLang on 2026-12-27, macOS arm64). `scripts/replay_calibration.py` reproduces the counts:
+There is no expected answer to compare with, so it can miss problems. We ran every fixture it can replay through it without showing it the expected parse. These are the well-formed ones that were not cut off (vLLM on 2027-01-01, SGLang on 2026-12-27, macOS arm64). `scripts/replay_calibration.py` reproduces the counts:
 
-| | vLLM 0.35.0 | SGLang 1.0.1 |
+| | vLLM 0.36.0 | SGLang 1.0.1 |
 |---|---:|---:|
-| **Correct parses** | 409 | 360 |
-| no problem found | 399 | 351 |
+| **Correct parses** | 410 | 360 |
+| no problem found | 400 | 351 |
 | can't tell | 10 | 9 |
 | blamed on the parser or the model | 0 | 0 |
-| **Wrong parses** | 66 | 91 |
-| the parser | 45 | 79 |
+| **Wrong parses** | 65 | 91 |
+| the parser | 44 | 79 |
 | can't tell | 9 | 11 |
 | no problem found | 12 | 1 |
 

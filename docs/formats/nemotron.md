@@ -195,7 +195,7 @@ llama.cpp ships the Nano template as
 
 | Engine (pin) | Tool parser | Reasoning parser |
 |---|---|---|
-| vLLM v0.35.0 (`4cc0dd4`) | `qwen3_coder` → `Qwen3EngineToolParser` ([`vllm/tool_parsers/__init__.py#L206-L209`](https://github.com/vllm-project/vllm/blob/4cc0dd4cb95e7cbe783e2532778520cfda95b914/vllm/tool_parsers/__init__.py#L206-L209)) | `nemotron_v3` → `NemotronV3ParserReasoningAdapter` ([`vllm/reasoning/__init__.py#L143-L146`](https://github.com/vllm-project/vllm/blob/4cc0dd4cb95e7cbe783e2532778520cfda95b914/vllm/reasoning/__init__.py#L143-L146)); grammar [`vllm/parser/nemotron_v3.py`](https://github.com/vllm-project/vllm/blob/4cc0dd4cb95e7cbe783e2532778520cfda95b914/vllm/parser/nemotron_v3.py): `qwen3_config` with `strip_trailing_reasoning_whitespace=True`, and reasoning/content swapped when `enable_thinking=false` and the content is empty. `nemotron_v3.py` has the same code as v0.30.0 (v0.35.0 edits only its docstring markup) and both adapter modules are byte-identical to v0.30.0; the inherited `Qwen3Parser` gained a streaming argument-value extender in v0.34.0 |
+| vLLM v0.36.0 (`770a0d5`) | `qwen3_coder` → `Qwen3EngineToolParser` ([`vllm/tool_parsers/__init__.py#L210-L213`](https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/tool_parsers/__init__.py#L210-L213)) | `nemotron_v3` → `NemotronV3ParserReasoningAdapter` ([`vllm/reasoning/__init__.py#L147-L150`](https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/reasoning/__init__.py#L147-L150)); grammar [`vllm/parser/nemotron_v3.py`](https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/parser/nemotron_v3.py): `qwen3_config` with `strip_trailing_reasoning_whitespace=True`, and reasoning/content swapped when `enable_thinking=false` and the content is empty. `nemotron_v3.py` has the same code as v0.30.0 (v0.35.0 edits only its docstring markup) and both adapter modules are byte-identical to v0.30.0; the inherited `Qwen3Parser` gained a streaming argument-value extender in v0.34.0. All of these files are byte-identical in v0.36.0 except `qwen3.py`, whose constructor was reordered |
 | SGLang (links are to the v0.5.20 source; the pin is now 1.0.1, which has the same parser names and classes and gave the same status for every fixture as 1.0.0 and 0.5.23, see below) | `qwen3_coder` → `Qwen3CoderDetector` ([`function_call_parser.py#L98`](https://github.com/sgl-project/sglang/blob/94602c9c2b7cbdb8efd5c52802dac6a1c180089e/python/sglang/srt/function_call/function_call_parser.py#L98)) | `nemotron_3` → `Nemotron3Detector` ([`reasoning_parser.py#L1018-L1043`](https://github.com/sgl-project/sglang/blob/94602c9c2b7cbdb8efd5c52802dac6a1c180089e/python/sglang/srt/parser/reasoning_parser.py#L1018-L1043), registered at [#L2190](https://github.com/sgl-project/sglang/blob/94602c9c2b7cbdb8efd5c52802dac6a1c180089e/python/sglang/srt/parser/reasoning_parser.py#L2190)): `<think>`/`</think>`, `tool_start_token="<tool_call>"`, default from `enable_thinking` |
 | llama.cpp `a25c9865` | specialized handler "Qwen3-Coder", selected from the template ([`common/chat.cpp#L1212-L1220`](https://github.com/ggml-org/llama.cpp/blob/a25c9865fe03c954c93fd755b5d79ae86ba99750/common/chat.cpp#L1212-L1220): "Qwen3-Coder XML tool calls, also used by Nemotron Nano 3, …"). Tests: [`tests/test-chat.cpp#L2686-L2687`](https://github.com/ggml-org/llama.cpp/blob/a25c9865fe03c954c93fd755b5d79ae86ba99750/tests/test-chat.cpp#L2686-L2687) | same handler |
 | Ollama v0.40.26 | `nemotron-3-nano` and `nemotron-3.5-nano` both construct `Nemotron3NanoParser` ([`model/parsers/parsers.go#L104-L105`](https://github.com/ollama/ollama/blob/e26e8ad74e547a85e3c723c7410cee2ffe87cedf/model/parsers/parsers.go#L104-L105)), which wraps `Qwen3CoderParser` ([`model/parsers/nemotron3nano.go`](https://github.com/ollama/ollama/blob/e26e8ad74e547a85e3c723c7410cee2ffe87cedf/model/parsers/nemotron3nano.go)). Imports of every `nemotron_h` architecture get `nemotron-3-nano` ([`create/metadata.go#L368-L369`](https://github.com/ollama/ollama/blob/e26e8ad74e547a85e3c723c7410cee2ffe87cedf/create/metadata.go#L368-L369) for safetensors, [`server/create.go#L896-L898`](https://github.com/ollama/ollama/blob/e26e8ad74e547a85e3c723c7410cee2ffe87cedf/server/create.go#L896-L898) for GGUF); the library's `nemotron-3.5-lightning` names `nemotron-3.5-nano` (read 2027-01-01) | built in (`Nemotron3NanoParser`) |
@@ -215,8 +215,8 @@ has all 33 fixtures in each of its six reports. Four engines were scored. The ot
 | transformers 5.27.1 | 0 | 0 | 0 | 33 |
 
 Three things changed after the snapshot. The mlx-lm adapter now maps this family, and a 2026-12-21 replay scored all 33 (see
-the mlx-lm observations below). The vLLM pin moved to 0.35.0, which gave the same counts as 0.34.0 on 2026-12-21. The Ollama pin moved
-to v0.40.26, which gave the same status for all 33 fixtures as `7af39318` on 2027-01-01.
+the mlx-lm observations below). The vLLM pin moved to 0.35.0 and then 0.36.0, which gave the same counts as 0.34.0 on
+2026-12-21 and 2027-01-01. The Ollama pin moved to v0.40.26, which gave the same status for all 33 fixtures as `7af39318` on 2027-01-01.
 
 **Official recommendations (model cards):**
 - Nemotron-3-Super-120B-A12B ([README.md#L279-L281](https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16/blob/2dc98e2afe4face0e4ce40972a915c45368bd34a/README.md#L279-L281)) and Nemotron-3.5-Lightning ([README.md#L295-L296](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16/blob/a9904d24bcc1d289a1950fa9d2b978c47cf903b9/README.md#L295-L296)): vLLM `--reasoning-parser nemotron_v3 --tool-call-parser qwen3_coder`.
@@ -232,7 +232,7 @@ Open engine issues that name Nemotron 3 / 3.5 (read 2026-11-19):
   then `\n</parameter>`, so a value's own trailing `\n` and the wrapper `\n` are adjacent, and the report says the
   models **generate** only one of them. The parser strips exactly one leading and one trailing newline
   (`_trim_wrapping_newlines`, present at the pin:
-  [`vllm/parser/qwen3.py#L62-L68`](https://github.com/vllm-project/vllm/blob/4cc0dd4cb95e7cbe783e2532778520cfda95b914/vllm/parser/qwen3.py#L62-L68)),
+  [`vllm/parser/qwen3.py#L62-L68`](https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/parser/qwen3.py#L62-L68)),
   which is correct for the template's own rendering. The issue proposes a template change plus a no-trim converter.
   The `*-trailing-newline-string` fixtures are the template-rendered form (two newlines, recoverable); there is no
   `bug_report` fixture, because the issue quotes the parsed arguments, not the raw model output.
@@ -246,7 +246,7 @@ Open engine issues that name Nemotron 3 / 3.5 (read 2026-11-19):
 
 The tool-call parsers are the Qwen3-Coder ones, so the [`qwen3-xml`](qwen3-xml.md) edge cases apply too. In the
 December 17 snapshot, vLLM 0.34.0 and SGLang 1.0.0 fail the same 11 fixtures. Local macOS arm64 replays agreed: SGLang
-0.5.23 and 1.0.0 (2026-12-15), SGLang 1.0.1 against 1.0.0 (2026-12-27) and vLLM 0.35.0 against 0.34.0 (2026-12-21) gave the same status for every fixture. The
+0.5.23 and 1.0.0 (2026-12-15), SGLang 1.0.1 against 1.0.0 (2026-12-27), vLLM 0.35.0 against 0.34.0 (2026-12-21) and vLLM 0.36.0 against 0.35.0 (2027-01-01) gave the same status for every fixture. The
 contributing session (commit `646d869`) reported the same counts on SGLang 0.5.20. They show:
 
 | Fixture | Observation |

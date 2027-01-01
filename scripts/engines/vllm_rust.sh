@@ -17,15 +17,15 @@ command -v setpriv >/dev/null || { echo "vllm_rust: not set up: setpriv (util-li
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PY="$ROOT/.venvs/vllm_rust/bin/python"
-VLLM_VERSION=0.35.0
-VLLM_COMMIT=4cc0dd4cb95e7cbe783e2532778520cfda95b914  # tag v0.35.0, for the .proto the binary was built from
-PROTO_SHA256=d26377bd8e33861c4bb83ed0abf94dd7ddd1cf2c9a45f244d0ceebb73a4b8f5b
+VLLM_VERSION=0.36.0
+VLLM_COMMIT=770a0d5eab903ce8c34f7fd24334cb190dabae94  # tag v0.36.0, for the .proto the binary was built from
+PROTO_SHA256=07eee8e7d8dbfea7a40817d45a14f333475d4d01e686262dda4190eeab8ea5f8
 
 uv venv -q --allow-existing -p 3.12 "$ROOT/.venvs/vllm_rust"
 uv pip install -q -p "$PY" --no-deps --require-hashes -r - <<EOF
 vllm==$VLLM_VERSION \
-  --hash=sha256:c83a6cbd23f42e80015d7952c68addc8c4d5605fe13f8374c48d927024ddfe4c \
-  --hash=sha256:c1d271311e83a8272ef2b596f28f1145599dde26acdcc38046bb306fc762475b
+  --hash=sha256:e85d962c84a5b1187ff8521b716669be83b97e2d667bf01a5219c6e9b8559c45 \
+  --hash=sha256:5c3646be753395bb16f0f393ff9d9c4b2200037fa76ecf3438d0cbc8d08ca675
 EOF
 uv pip install -q -p "$PY" grpcio-tools==1.86.1 grpcio==1.86.1 protobuf==7.37.0 huggingface-hub==1.33.0
 

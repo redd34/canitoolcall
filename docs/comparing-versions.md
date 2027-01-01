@@ -31,7 +31,7 @@ Avoid replaying an old engine version with a new checkout. Each adapter follows 
 ## Read the answer
 
 ```text
-vllm 0.34.0 -> 0.35.0: 2 regressed
+vllm 0.34.0 -> 0.36.0: 2 regressed, 1 fixed
   25 fixtures compared, 25 with a parser verdict in both runs
 
 regressed (2): passed before and fails now, in at least one mode
@@ -40,7 +40,7 @@ regressed (2): passed before and fails now, in at least one mode
     expected_error: returned 1 tool call(s) ['get_weather'] for max_tokens hit inside the first <argument> element.
 ```
 
-This is a real change ([vllm#67021](https://github.com/vllm-project/vllm/pull/67021)): vLLM 0.35.0 streams Kimi K3 arguments as they arrive, so a call cut off by `max_tokens` reaches a streaming client with unfinished JSON. The label in brackets is the scenario. Whether a truncated call matters to you depends on how your client handles `finish_reason: "length"`.
+This is a real change ([vllm#67021](https://github.com/vllm-project/vllm/pull/67021)): since 0.35.0, vLLM streams Kimi K3 arguments as they arrive, so a call cut off by `max_tokens` reaches a streaming client with unfinished JSON. The label in brackets is the scenario. Whether a truncated call matters to you depends on how your client handles `finish_reason: "length"`.
 
 | Kind | Meaning | Fails the default gate |
 |---|---|---|

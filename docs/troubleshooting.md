@@ -53,7 +53,7 @@ This sends 22 scripted requests, half of them streaming. Compare the `non-stream
 
 This is the model's text before a parser changes it. We have tried the vLLM and SGLang methods on [live servers](replay.md#on-live-servers) with one small model. The Ollama method comes from its documentation and source, and we have not run it.
 
-- **vLLM:** add `"return_token_ids": true` to the [chat request](https://github.com/vllm-project/vllm/blob/v0.35.0/docs/serving/online_serving/openai_compatible_server.md). Decode `choices[0].token_ids` with the model's tokenizer and `skip_special_tokens=False`.
+- **vLLM:** add `"return_token_ids": true` to the [chat request](https://github.com/vllm-project/vllm/blob/v0.36.0/docs/serving/online_serving/openai_compatible_server.md). Decode `choices[0].token_ids` with the model's tokenizer and `skip_special_tokens=False`.
 - **SGLang:** the same option works without streaming, and the IDs are in `choices[0].response_token_ids`.
 - **Ollama, with a `PARSER` line:** start the server with `OLLAMA_DEBUG=2` and look for `builtin parser input` in the [server log](https://docs.ollama.com/troubleshooting). The log then contains your model's replies.
 

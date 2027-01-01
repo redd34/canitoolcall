@@ -57,7 +57,7 @@ def test_supports(family: str, model: str, supported: bool) -> None:
 
 def test_template_info_reads_what_the_server_logged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def info(renderer: str, *lines: str) -> dict[str, Any]:
-        loaded = f'INFO loaded chat backend with Hugging Face model files model_id="x/y" renderer={renderer}'
+        loaded = f'INFO loaded chat backend with Hugging Face model files model_id="x/y" renderer="{renderer}"'
         return template_info("\n".join([*lines, loaded]), "x/y", "abc")
 
     def sha256(text: str) -> str:
