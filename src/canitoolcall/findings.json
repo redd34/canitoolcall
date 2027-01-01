@@ -3,7 +3,7 @@
     {
       "id": "marker-text-in-argument",
       "title": "Tool call is cut off or lost when an argument contains </tool_call> or other marker text",
-      "symptom": "An argument quotes the model's own tool-call syntax, such as `</tool_call>`, `</parameter>` or `[TOOL_CALLS]`. This can happen when the model writes a file or a message about tool calling. The argument then ends at that text, the rest arrives as normal content, a second call with a made-up name appears, or the whole call comes back as text or as an error.",
+      "symptom": "An argument quotes the model's own tool-call syntax, such as `</tool_call>`, `</parameter>` or `[TOOL_CALLS]`. This can happen when the model writes a file or a message about tool calling. The argument then ends at that text, the rest arrives as normal content, a second call with a made-up name appears, the marker text is missing from the argument, or the whole call comes back as text or as an error.",
       "fixtures": [
         "deepseek/v31-marker-in-arguments",
         "gemma4/marker-in-arguments",
@@ -11,6 +11,7 @@
         "glm/glm47-marker-in-arguments",
         "kimi/k26-marker-terminator-in-string",
         "kimi/k3-control-marker-text-in-value",
+        "llama/l3-marker-in-arguments",
         "minimax/marker-in-arguments",
         "mistral/v13think-marker-in-arguments",
         "nemotron/v3-marker-in-arguments",
@@ -30,15 +31,15 @@
         },
         "vllm_rust": {
           "checked": "0.36.0",
-          "text": "For GLM, Qwen3-Coder, Qwen3.8, Qwen4, Nemotron and Seed-OSS the call is no longer recognised and comes back as content. For Qwen3 (Hermes) the call is returned, but its arguments stop at the quoted `<think>`."
+          "text": "For GLM, Qwen3-Coder, Qwen3.8, Qwen4, Nemotron and Seed-OSS the call is no longer recognised and comes back as content. For Qwen3 (Hermes) the call is returned, but its arguments stop at the quoted `<think>`. For Llama 3.3 the call is returned, but the marker tokens are missing from the argument."
         },
         "sglang": {
           "checked": "1.0.1",
-          "text": "Several detectors cut the argument at the first marker. Some cases are correct without streaming and wrong with it. DeepSeek V3.1 is the reverse: without streaming, the whole call comes back as content."
+          "text": "Several detectors cut the argument at the first marker. Some cases are correct without streaming and wrong with it. DeepSeek V3.1 is the reverse: without streaming, the whole call comes back as content. Llama 3.3 is wrong both ways: without streaming, the call comes back as content, and in streams it is cut or missing."
         },
         "ollama": {
           "checked": "0.40.26",
-          "text": "The built-in parsers end the call at the first closing marker. The cut text is returned as a shorter argument, or fails to parse and the request returns an error. DeepSeek V3.1 uses the parser for Ollama's Go templates instead. There the call arrives, but the marker tokens are missing from the argument, because llama-server does not print them."
+          "text": "The built-in parsers end the call at the first closing marker. The cut text is returned as a shorter argument, or fails to parse and the request returns an error. DeepSeek V3.1 and Llama 3.3 use the parser for Ollama's Go templates instead. There the call arrives, but the marker tokens are missing from the argument, because llama-server does not print them."
         },
         "transformers": {
           "checked": "5.27.1",
