@@ -290,6 +290,8 @@ A failed engine job, an incomplete report, an [unexplained status change](#unexp
 
 Read the job summaries for the failed stage, then that job's log. The `results-*` artifacts stay available for 90 days, including reports from failed replays.
 
+The Ollama setup script downloads library Go templates from `registry.ollama.ai` by digest. If they are not in the workflow cache and the registry no longer has one, the Ollama job fails. Then update the table with `scripts/engines/ollama_routes.py` and review what changed.
+
 Each engine job also runs that engine's `@pytest.mark.engine` tests after the replay. The job summary shows how many ran, passed, failed and were skipped, and the artifact holds the counts in `engine-tests/<engine>.json`. The job fails, and nothing is published that night, if a test fails, if one is skipped (a file it needs is missing) or if none ran (the selection or the skip logic is broken). To reproduce one, run the engine's setup script and then `HF_HUB_OFFLINE=1 uv run pytest -q --engine <engine>`.
 
 For an offline dry run, unpack one run's report files into an empty `nightly-results/` and check out the same revision. Add `--skip mlx_lm` to the validator only if that run supplied `mlx_lm.setup-exit` containing `3`.

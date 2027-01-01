@@ -25,7 +25,7 @@ Run this from the release commit, before the [publishing steps](PUBLISHING.md). 
 set -e
 work=$(mktemp -d)
 curl -fsS https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json -o "$work/schema.json"
-uv build --out-dir "$work/dist"
+uv build --build-constraints scripts/build-constraints.txt --out-dir "$work/dist"
 uv venv "$work/venv"
 wheel=$(find "$work/dist" -name '*.whl' -print -quit)
 uv pip install --python "$work/venv/bin/python" "${wheel}[mcp]"

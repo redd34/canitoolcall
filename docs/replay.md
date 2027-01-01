@@ -96,14 +96,14 @@ There is no expected answer to compare with, so it can miss problems. We ran eve
 
 | | vLLM 0.36.0 | SGLang 1.0.1 |
 |---|---:|---:|
-| **Correct parses** | 434 | 380 |
-| no problem found | 423 | 370 |
-| can't tell | 11 | 10 |
+| **Correct parses** | 458 | 411 |
+| no problem found | 446 | 395 |
+| can't tell | 12 | 16 |
 | blamed on the parser or the model | 0 | 0 |
-| **Wrong parses** | 66 | 96 |
-| the parser | 45 | 84 |
-| can't tell | 9 | 11 |
-| no problem found | 12 | 1 |
+| **Wrong parses** | 77 | 100 |
+| the parser | 53 | 84 |
+| can't tell | 9 | 13 |
+| no problem found | 15 | 3 |
 
 - **"No problem found" does not prove the values are right.** Both modes can agree on the same wrong value. Read the call next to the raw text.
 - **Broken JSON is only checked in formats that write arguments as JSON:** Hermes-style Qwen3, Kimi K2, DeepSeek V3 and V3.1, Mistral, Llama 3 after `<|python_tag|>`, and gpt-oss.

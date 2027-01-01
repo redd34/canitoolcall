@@ -2,7 +2,7 @@
 
 One file for each model family. Each file gives the exact raw text the model emits for tool calls, and for reasoning where the family has it. It also lists the special tokens, the source template (URL and revision), the engine parsers that handle the format, and known edge cases with bug-report URLs.
 
-These notes are the reference for writing fixtures. Every rendered example in these files came from **running the official template or encoder locally**. Nothing here was typed in by hand. Section 3 lists the tools used.
+These notes are the reference for writing fixtures. Some pages count a family's fixtures without `derived-truncated.jsonl`, which holds cut-off versions of other fixtures. Every rendered example in these files came from **running the official template or encoder locally**. Nothing here was typed in by hand. Section 3 lists the tools used.
 
 ## 1. Families covered
 

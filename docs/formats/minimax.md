@@ -218,7 +218,7 @@ Checked in the source at each adapter's pin (2027-01-01).
 | llama.cpp `a25c9865` | a specialized handler, `common_chat_params_init_minimax_m3` (`common/parsers/minimax-m3.cpp`, format `peg-minimax-m3`), chosen when the template contains `]<]minimax[>[`, `<tool_call>` and `<invoke name=` ([`common/chat.cpp` L1173-L1180](https://github.com/ggml-org/llama.cpp/blob/a25c9865fe03c954c93fd755b5d79ae86ba99750/common/chat.cpp#L1173-L1180)). **Not replayed:** the adapter has no `minimax` entry (it would need a vocab-only GGUF and a llama.cpp build), so the family stays `unsupported`. | (same handler: `<mm:think>` / `</mm:think>`) |
 | Ollama v0.40.26 | none: `model/parsers/parsers.go` has no MiniMax parser and no path in the tree names MiniMax. `unsupported`. | |
 | transformers 5.27.1 | none: neither M3 nor M3.1-Flash ships a `response_template` in `tokenizer_config.json` at the pinned revisions. `unsupported`. | |
-| mlx-lm 0.32.2 | none: `mlx_lm/tool_parsers/` has `minimax_m2.py` but no M3 parser. The adapter maps no `minimax` repo. | |
+| mlx-lm 0.32.2 | none: `mlx_lm/tool_parsers/` has `minimax_m2.py` but no M3 parser. The adapter maps only MiniMax-M2.1, so M3 is `unsupported`. | |
 
 **Official recommendation:** vLLM's recipe `recipes/models/MiniMaxAI/MiniMax-M3.yaml` (at `4cc0dd4`) uses `--tool-call-parser minimax_m3 --reasoning-parser minimax_m3` and recommends `--default-chat-template-kwargs '{"thinking_mode": "enabled"}'` for agentic workloads. The adapters map M3 to the same parsers. All M3 fixtures leave `thinking` unset (the template default, adaptive), so the `enabled` mode is not covered yet; see the notes below.
 

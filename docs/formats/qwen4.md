@@ -132,7 +132,7 @@ From the [January 1, 2027 snapshot](../../results/2027-01-01/README.md) (macOS a
 **vLLM**
 - *Quoted control tags* (`marker-tool-call-tags-in-value`, `quoted-call-in-content`, `think-close-in-reasoning`, `tool-call-tag-in-reasoning`): only non-streaming fails. Streams use the token ids. `DelegatingParser.parse` receives the ids but reads only the text ([`abstract_parser.py` L844-L858](https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/parser/abstract_parser.py#L844-L858)). In `quoted-call-in-content` it returns a call the model never made.
 - *Quoted parameter and function tags* (`marker-close-parameter-in-value`, `marker-open-parameter-in-value`, `marker-close-function-in-value`, `marker-call-end-in-value`): a tag in the middle of a line counts as markup, so the value is cut, or split into an extra argument. In the last two, non-streaming returns `{}` and streams return unterminated JSON ([vllm#74802](https://github.com/vllm-project/vllm/issues/74802)).
-- `sglang-crlf-line-endings`: only `\n` is removed around a value, so `\r` stays in it.
+- `sglang-crlf-line-endings`: only a `\n` right next to a value is removed. The whole CRLF before the value and the `\r` after it stay in it.
 - `sglang-missing-close-parameter-before-function`: `{}` without streaming, invalid JSON in streams.
 - `sglang-prose-between-and-after-calls`: non-streaming drops the text after the first call.
 - `truncated-in-parameter-value`, `truncated-before-close-tool-call`, `truncated-second-parallel-call`: an unfinished call is returned.

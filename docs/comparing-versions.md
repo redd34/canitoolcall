@@ -32,6 +32,8 @@ Avoid replaying an old engine version with a new checkout. Each adapter follows 
 
 ## Read the answer
 
+This output is from another comparison. The commands above do not reproduce it.
+
 ```text
 vllm 0.34.0 -> 0.36.0: 2 regressed, 1 fixed
   25 fixtures compared, 25 with a parser verdict in both runs

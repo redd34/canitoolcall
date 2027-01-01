@@ -14,6 +14,8 @@
 
 [![Find a model in the December 17 matrix. Gemma 4 parallel calls on SGLang 1.0.0 show one failure and two passes.](https://raw.githubusercontent.com/redd34/canitoolcall/main/docs/img/matrix.png)](https://redd34.github.io/canitoolcall/)
 
+*Screenshot from December 17, 2026. The live matrix is newer.*
+
 <a id="using-it"></a>
 
 ## Two commands
