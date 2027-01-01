@@ -1,6 +1,6 @@
 # MCP Registry entry
 
-`io.github.redd34/canitoolcall` **0.4.0** has been in the [MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=canitoolcall) since 2026-12-22. The entry is [server.json](mcp-registry/server.json). It starts the lookup-only server, with `lookup`, `list_families` and `list_engines` and no `probe`.
+`io.github.redd34/canitoolcall` **0.4.0** has been in the [MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=canitoolcall) since 2026-12-22. [server.json](mcp-registry/server.json) is the entry for 0.5.0, which is submitted once that version is on PyPI. It starts the lookup-only server, with `lookup`, `list_families` and `list_engines` and no `probe`.
 
 To add the server to Claude Code, Codex or another client yourself, follow [the MCP page](agent-clients.md).
 
@@ -9,7 +9,7 @@ To add the server to Claude Code, Codex or another client yourself, follow [the 
 A client that supports [Registry runtime and package arguments](https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json) should build this command:
 
 ```sh
-uvx --with 'canitoolcall[mcp]==0.4.0' canitoolcall@0.4.0 mcp --lookup-only
+uvx --with 'canitoolcall[mcp]==0.5.0' canitoolcall@0.5.0 mcp --lookup-only
 ```
 
 Check the command your client resolved before you enable it. Without `--with`, the server stops and asks for the `mcp` extra. Without `--lookup-only`, it also offers `probe`, which can send requests to localhost. If the client drops either one, configure it by hand.

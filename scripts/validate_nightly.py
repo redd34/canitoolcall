@@ -20,6 +20,9 @@ the night is incomplete), failed or unavailable (an explicit platform skip).
 Use --skip mlx_lm only when its setup explicitly reported an unavailable
 platform (exit 3). Never infer a skip from a missing artifact. Point --results
 at a fresh directory containing one night's reports. Only --attempt-out writes a file.
+
+--predates is for a committed snapshot that is older than an engine (the release
+rehearsal checks one). A nightly must never use it, so it excludes --attempt-out.
 """
 
 from __future__ import annotations
@@ -191,7 +194,7 @@ def compare_published(
 
 
 def check_nightly(
-    results: Path, skipped: list[str], previous: Path | None = None
+    results: Path, skipped: list[str], previous: Path | None = None, predates: Collection[str] = ()
 ) -> tuple[dict[str, str], list[str], str, list[str]]:
     """Check every report, and its status changes since the published results in ``previous``.
 
@@ -204,7 +207,9 @@ def check_nightly(
         raise ValueError("duplicate engine skip")
     if invalid := set(skipped) - OPTIONAL:
         raise ValueError(f"cannot skip: {', '.join(sorted(invalid))}")
-    expected = ENGINES.keys() - set(skipped)
+    if unknown := set(predates) - ENGINES.keys():
+        raise ValueError(f"unknown engine: {', '.join(sorted(unknown))}")
+    expected = ENGINES.keys() - set(skipped) - set(predates)
     fixtures = load_fixtures([FIXTURES])
     inventory = {fx.id: fx.family for fx in fixtures}
     if not inventory or len(inventory) != len(fixtures):
@@ -236,7 +241,7 @@ def check_nightly(
             if engine in seen:
                 raise ValueError(f"{path.name}: duplicate report for {engine}")
             seen.add(engine)
-            _check_report(engine, run, data, inventory, digest)
+            _check_report(engine, run, data, inventory, digest, snapshot=bool(predates))
             ok[engine] = run
             failures += data["summary"]["totals"]["fail"]
         except ValueError as exc:
@@ -266,10 +271,14 @@ def check_nightly(
     return outcomes, problems, summary, changes
 
 
-def _check_report(engine: str, run: RunResults, data: dict[str, Any], inventory: dict[str, str], digest: str) -> None:
+def _check_report(
+    engine: str, run: RunResults, data: dict[str, Any], inventory: dict[str, str], digest: str, snapshot: bool = False
+) -> None:
     # Otherwise an engine that drifted from its pin looks like a deliberate pin change, which blocks nothing.
-    if run.run.track != "release":
-        pin = run.engine.details.get("pinned_version")
+    pin = run.engine.details.get("pinned_version")
+    # A committed snapshot can be older than the track field. Its engine must match the pin it recorded.
+    at_old_pin = snapshot and run.run.track is None and str(pin).startswith(run.engine.version)
+    if run.run.track != "release" and not at_old_pin:
         raise ValueError(f"{engine}: ran version {run.engine.version}, which is not the pinned release ({pin})")
     ids = Counter(case.fixture_id for case in run.cases)
     for fid, count in ids.items():
@@ -325,6 +334,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--results", type=Path, required=True, help="directory containing the nightly reports")
     parser.add_argument("--skip", action="append", default=[], metavar="ENGINE", help="explicit platform skip (mlx_lm)")
     parser.add_argument(
+        "--predates", action="append", default=[], metavar="ENGINE", help="engine added after this committed snapshot"
+    )
+    parser.add_argument(
         "--previous",
         type=Path,
         metavar="DIR",
@@ -342,8 +354,10 @@ def main(argv: list[str] | None = None) -> int:
         help="the engine jobs' overall result; anything but success withholds every report in the attempt record",
     )
     args = parser.parse_args(argv)
+    if args.predates and args.attempt_out is not None:
+        parser.error("--predates is for committed snapshots, not for a nightly attempt")
     try:
-        outcomes, problems, summary, changes = check_nightly(args.results, args.skip, args.previous)
+        outcomes, problems, summary, changes = check_nightly(args.results, args.skip, args.previous, args.predates)
     except (OSError, ValueError) as exc:
         print(f"Nightly validation failed: {exc}", file=sys.stderr)
         return 1

@@ -45,7 +45,8 @@ The probe reads the `output` list of the `response` object:
 Failures: `arguments` that are not a string, a call without a `name`, and a
 call without a `call_id`. The reference marks `call_id` as required, and a
 `function_call_output` can only refer to a call by its `call_id`. (In chat, a
-missing `id` is only a warning.) A `status` other than `completed` is a warning.
+missing `id` is only a warning.) A `status` of `incomplete` also fails, because
+the reply was cut off. Any other `status` except `completed` is a warning.
 An `error` object with no output is reported as an error.
 
 ## Follow-up with the received call IDs
@@ -63,7 +64,7 @@ snapshot:
 - `response.output_text.delta` is content. `response.reasoning_text.delta` is
   reasoning, with `response.reasoning_summary_text.delta` as the fallback.
 - `error` and `response.failed` are reported as errors.
-  `response.incomplete` is a warning.
+  `response.incomplete` fails, because the reply was cut off.
 
 It then checks the result against the final events:
 

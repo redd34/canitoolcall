@@ -8,16 +8,16 @@
     "source": "github"
   },
   "websiteUrl": "https://redd34.github.io/canitoolcall/",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "canitoolcall",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "transport": {"type": "stdio"},
       "runtimeHint": "uvx",
       "runtimeArguments": [
-        {"type": "named", "name": "--with", "value": "canitoolcall[mcp]==0.4.0"}
+        {"type": "named", "name": "--with", "value": "canitoolcall[mcp]==0.5.0"}
       ],
       "packageArguments": [
         {"type": "positional", "value": "mcp"},

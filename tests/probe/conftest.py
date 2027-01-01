@@ -39,6 +39,7 @@ class Canned:
     tool_calls: tuple[tuple[str, Any], ...] = ()
     """(name, arguments); arguments is the JSON string sent (or an object with ``args_as_object``)."""
     finish_reason: str | None = None
+    """Chat ``finish_reason``, or the Responses ``status`` (and final event)."""
     status: int = 200
     error_body: str | None = None
     reasoning_key: str = "reasoning_content"
@@ -49,6 +50,8 @@ class Canned:
     omit_id: bool = False
     ignore_stream: bool = False
     error_event: bool = False
+    drop_stream: bool = False
+    """Chat stream: close the connection after the last delta, without a ``finish_reason`` or ``[DONE]``."""
     done_arguments: str | None = None
     """Responses stream: arguments sent in ``response.function_call_arguments.done`` instead of the real ones."""
     omit_completed: bool = False
@@ -120,6 +123,8 @@ def render_sse(c: Canned, model: str) -> Iterator[str]:
             if not c.omit_index:
                 part["index"] = i
             yield chunk({"tool_calls": [part]})
+    if c.drop_stream:
+        return
     yield chunk({}, c.finish_reason or ("tool_calls" if c.tool_calls else "stop"))
     usage = {"id": "chatcmpl-mock", "object": "chat.completion.chunk", "choices": [], "usage": {"total_tokens": 1}}
     yield f"data: {json.dumps(usage)}\n\n"
@@ -149,7 +154,7 @@ def render_responses_json(c: Canned, model: str) -> dict[str, Any]:
         "id": "resp_mock",
         "object": "response",
         "model": model,
-        "status": "completed",
+        "status": c.finish_reason or "completed",
         "error": None,
         "output": out,
     }
@@ -193,7 +198,8 @@ def render_responses_sse(c: Canned, model: str) -> Iterator[str]:
             yield ev("response.function_call_arguments.done", **ids, arguments=done)
         yield ev("response.output_item.done", output_index=idx, item=item)
     if not c.omit_completed:
-        yield ev("response.completed", response={**resp, "status": "completed", "output": items})
+        status = c.finish_reason or "completed"
+        yield ev(f"response.{status}", response={**resp, "status": status, "output": items})
 
 
 def _args(obj: dict[str, Any]) -> str:

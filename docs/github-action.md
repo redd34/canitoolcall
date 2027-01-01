@@ -26,7 +26,7 @@ For details, rerun the probe locally with `--json private-report.json` and keep 
 | `model` | (required) | model name sent in each request |
 | `api-key-env` | `""` | the **name** of the environment variable that holds the API key, never the key. Set the variable from a secret in the step's `env:`. Empty uses canitoolcall's default, `CANITOOLCALL_API_KEY`; an unset variable means no key is sent. |
 | `args` | `""` | extra `probe` arguments, split on whitespace with no shell quoting, e.g. `--no-stream --timeout 120` |
-| `version` | the current release (`0.4.0`) | canitoolcall release installed from PyPI |
+| `version` | the current release (`0.5.0`) | canitoolcall release installed from PyPI |
 | `package` | `""` | install this instead of `canitoolcall==<version>` (passed to `uvx --from`), e.g. a checkout path or a git URL |
 | `json-report` | `canitoolcall-probe.json` | Relative path for the summary in an existing directory. Each component must start with an ASCII letter, digit or underscore. Remaining characters can also include dots and hyphens. Use a `.json` suffix. No symlinks or glob patterns. |
 | `artifact-name` | `canitoolcall-probe` | Name of the uploaded summary artifact. An empty string skips upload. |

@@ -140,6 +140,14 @@ def test_exact_repo_with_a_quantization_word_still_resolves() -> None:
     assert lookup(_doc(), "org/Gamma-2B-FP8")["model"] == "org/Gamma-2B-FP8"
 
 
+def test_partial_match_says_it_is_not_a_verdict_on_the_model() -> None:
+    caveat = "'beta-3b-inst' only partly matches a name, so these rows cover the whole gamma family."
+    text = format_table(lookup(_doc(), "beta-3b-inst"))
+    assert caveat in text and text.index(caveat) < text.index("ENGINE")  # read before any status
+    for exact in ("gamma", "org/Beta-3B-Instruct"):
+        assert "only partly matches" not in format_table(lookup(_doc(), exact))
+
+
 def test_unknown_model() -> None:
     with pytest.raises(LookupFailure, match="unknown family or model 'delta-9b'"):
         lookup(_doc(), "delta-9b")

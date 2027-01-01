@@ -219,6 +219,7 @@ The last command must list the server at `$VERSION`. It is the only one of the f
 ## 9. After the release
 
 - Leave `__version__` and the `action.yml` default at `$VERSION` until the next release commit. Don't bump to a `.dev0` version. A test requires the two to match, and `action-selftest` on `main` installs that version from PyPI.
+- Update the version and date in the first line of [`docs/mcp-registry.md`](mcp-registry.md).
 - Remove finished rows from `WISHLIST.md` and add their IDs to its "Retired IDs".
 - After committing a new snapshot, run `uv run python scripts/coverage_facts.py`. It rewrites [`docs/coverage-facts.json`](coverage-facts.json) and the generated results tables in `README.md` and the snapshot's `README.md` (copy the `generated:snapshot-table` markers from the previous snapshot's README first). Then it lists each hand-written count, date, pin or link that no longer matches, for you to fix. `--check` changes nothing, and `tests/core/test_coverage_facts.py` runs the same check. Older snapshot READMEs and release notes are historical and stay as written.
 

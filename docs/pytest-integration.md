@@ -5,7 +5,7 @@ For maintainers of an inference engine. The `canitoolcall` package contains the 
 ## Install
 
 ```sh
-pip install 'canitoolcall==0.4.0'
+pip install 'canitoolcall==0.5.0'
 ```
 
 The fixtures ship inside the package, so the version pin also fixes the set of tests.
@@ -80,7 +80,7 @@ pytest tests/test_canitoolcall.py --canitoolcall-family qwen3-hermes --canitoolc
 | `--canitoolcall-strategy ID` | How the stream is split. The default is eight: `one`, `special`, `token` and `rand:1:8` to `rand:5:8`. If your server sends one token per event, use `token` |
 | `--canitoolcall-fixtures PATH` | Your own copy of the fixtures |
 
-For CI, start with one family, such as the first command. Check that tests ran. A misspelled family selects nothing, and pytest then reports skipped tests and exits 0.
+For CI, start with one family, such as the first command. An unknown family or tag stops pytest with exit code 4. Still check that tests ran: a family and a tag that share no fixture select nothing, and pytest then reports skipped tests and exits 0.
 
 Each test name contains the fixture ID, so you can run one case:
 
