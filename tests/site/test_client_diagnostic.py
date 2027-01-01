@@ -83,6 +83,12 @@ def test_ollama_models_without_a_built_in_parser_get_no_shared_pass(matrix: Path
     assert run(matrix, f"mistralai/{model}", "ollama").outcome == "disputed"
 
 
+def test_repo_with_the_same_template_is_not_called_the_tested_model(matrix: Path) -> None:
+    found = run(matrix, "Qwen/Qwen3-14B", "vllm", "0.34.0")
+    assert found.outcome == "fail" and "replay of Qwen/Qwen3-0.6B on vllm" in found.text
+    assert "the scored fixtures came from Qwen/Qwen3-0.6B, not Qwen/Qwen3-14B." in found.text
+
+
 def test_unsupported_says_no_scored_replay(matrix: Path) -> None:
     found = run(matrix, "deepseek-ai/DeepSeek-V3.2", "mlx_lm", "0.31.0")
     assert found.outcome == "unsupported" and "no scored replay" in found.text

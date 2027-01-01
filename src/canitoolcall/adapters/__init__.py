@@ -37,6 +37,7 @@ ENGINE_ALIASES: dict[str, str] = {
     "mlx": "mlx_lm",
     "hf": "transformers",
     "huggingface": "transformers",
+    "llamaserver": "llamacpp",
     "vllmrs": "vllm_rust",
 }
 """Common names (lowercase, punctuation removed) that are not just a respelling of a registry name."""

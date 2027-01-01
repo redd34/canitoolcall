@@ -971,3 +971,11 @@ def test_cli_probe_does_not_read_openai_api_key_by_default(
     monkeypatch.delenv("CANITOOLCALL_API_KEY", raising=False)
     cli.main(["probe", "--base-url", mock_openai.base_url, "--model", "m", "--no-stream"])
     assert {h.get("Authorization") for h, _ in mock_openai.requests} == {None}
+
+
+def test_all_404_without_a_path_suggests_v1(mock_openai: Any) -> None:
+    root = mock_openai.base_url.removesuffix("/v1")
+    hint = f"Every request got 404. Did you mean {root}/v1?"
+    assert hint in probe(root + "/", "m").render_text().splitlines()
+    assert "Did you mean" not in probe(root + "/api", "m").render_text()  # a path was given
+    assert "Did you mean" not in probe(mock_openai.base_url, "m").render_text()

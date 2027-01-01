@@ -403,6 +403,10 @@ class ProbeReport:
         if problems:
             out += ["", "problems:"]
             out += [f"  {_label(o)} {o.status}: {clean(o.detail or '')}" for o in problems]
+            sent = [o for o in self.outcomes if o.check != EQUIVALENCE_CHECK]
+            no_path = not urllib.parse.urlsplit(self.base_url).path.strip("/")
+            if no_path and all(o.status == "error" and (o.detail or "").startswith("HTTP 404") for o in sent):
+                out += ["", f"Every request got 404. Did you mean {self.base_url.rstrip('/')}/v1?"]
         if warned:
             out += ["", "warnings (*, do not affect the exit code):"]
             out += [f"  {_label(o)}: {clean(w)}" for o in warned for w in o.warnings]

@@ -401,9 +401,12 @@ def build_server(matrix: str | None = None, policy: ProbePolicy | None = None, *
         """Does a model family parse on an engine? `name` is a family slug, family name or model name
         (e.g. "qwen3-hermes" or "Qwen/Qwen3.5-9B"); `engine` optionally limits to one engine and accepts
         aliases such as "llama.cpp", "mlx-lm" or "hf" (engine_alias then says which engine was used).
-        Results are keyed by Hugging Face repo ID: `model` is the exact repo a name resolved to. An
-        ambiguous name, an Ollama tag ("qwen3:8b") or a quantized build ("...-GGUF", "Q4_K_M") is an
-        error that may list candidate repo IDs; they are candidates, not an answer.
+        Results are keyed by Hugging Face repo ID: `model` is the tested repo a name resolved to, or null
+        for a family. matched_by says how the name matched. With `alias`, the repo asked for was not tested:
+        its chat template and tokenizer are identical to those of `model`, so report the result as shared.
+        Always pass on `note`, which says what the rows do not cover. Part of a model name, an Ollama tag
+        ("qwen3:8b"), a quantized build ("...-GGUF", "Q4_K_M") or an unknown model is an error that may list
+        candidates or tested relatives; they are not an answer about the model that was asked for.
         Check scope before quoting a verdict. Family rows cover the entire format. For a model row,
         evidence.basis distinguishes direct, shared, mixed or unscored cases. Null evidence means unknown.
         page_scope describes the linked page, which can be broader on older matrices.
@@ -413,6 +416,7 @@ def build_server(matrix: str | None = None, policy: ProbePolicy | None = None, *
         does not mean the parser is missing.
         unsupported_reasons says why cases were not replayed: a code (missing_parser, unmapped_route,
         unavailable_assets, unsupported_assumption or unknown) with the adapter's recorded reason.
+        failing_fixtures lists IDs of failed cases, at most 20 (counts.fail has the total; null is unknown).
         report_url opens a GitHub issue draft prefilled with the row's public facts; only the user may
         review and submit it."""
         return await run(tool_lookup, source, name, engine)

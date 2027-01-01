@@ -71,6 +71,24 @@
         }
       }
     },
+    "aliases": {
+      "description": "Since 1.6, optional. Untested repos whose chat template and tokenizer files are identical to a tested reference model's, compared at pinned revisions by scripts/fixtures/aliases.py.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["repo", "revision", "model", "model_revision", "basis", "template_sha256", "tokenizer_sha256", "tokenizer_config_sha256"],
+        "properties": {
+          "repo": { "type": "string", "description": "The untested repo." },
+          "revision": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+          "model": { "type": "string", "description": "The tested reference model with the same files." },
+          "model_revision": { "type": "string", "pattern": "^[0-9a-f]{40}$", "description": "Its revision in the fixtures." },
+          "basis": { "type": "string", "description": "Why the repo matches. Only same_template so far; ignore a row with another value." },
+          "template_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The chat template." },
+          "tokenizer_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "tokenizer.json." },
+          "tokenizer_config_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "tokenizer_config.json without its chat template, as JSON with sorted keys." }
+        }
+      }
+    },
     "engines": {
       "type": "array",
       "items": {
@@ -151,6 +169,12 @@
                 "pass_rate": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
                 "unsupported_reasons": { "$ref": "#/$defs/unsupported_reasons" },
                 "disputed": { "$ref": "#/$defs/disputed" },
+                "failing_fixtures": {
+                  "description": "Since 1.6. Sorted IDs of the undisputed cases with status fail, at most 20; counts.fail has the total. Absent means unknown.",
+                  "type": "array",
+                  "maxItems": 20,
+                  "items": { "type": "string" }
+                },
                 "page": { "type": "string", "minLength": 1, "description": "Since 1.3. Model evidence page relative to the site root, for this engine version and family." },
                 "evidence": {
                   "description": "Since 1.1. Direct counts use this repo as fixture reference (models[0]). Shared counts use another reference. Missing evidence means unknown attribution.",
