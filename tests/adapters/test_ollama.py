@@ -53,7 +53,8 @@ from canitoolcall.adapters.ollama import (
     utf8_complete_len,
 )
 from canitoolcall.chunking import DEFAULT_STRATEGIES
-from canitoolcall.fixtures import read_jsonl, repo_root
+from canitoolcall.disputes import load_disputes
+from canitoolcall.fixtures import load_fixtures, read_jsonl, repo_root
 from canitoolcall.results import ParsedToolCall
 
 ROOT = repo_root() or Path(__file__).resolve().parents[2]
@@ -101,6 +102,8 @@ def test_route_table_is_from_the_pin_and_agrees_with_the_parser_rules() -> None:
     corpus = [r for p in sorted((ROOT / "fixtures").glob("*/*.jsonl")) for _, r in read_jsonl(p)]
     families = {model: r["family"] for r in corpus for model in r["models"]}
     assert library_routes().keys() <= families.keys()
+    manifests = [row["manifest"] for row in library_routes().values()]
+    assert len(set(manifests)) == len(manifests), "two models point at one library build: one of the tags is wrong"
     for model, row in library_routes().items():
         rule = select_rule(families[model], model)
         if row["route"] in ("renderer_parser", "parser", "harmony"):
@@ -110,6 +113,29 @@ def test_route_table_is_from_the_pin_and_agrees_with_the_parser_rules() -> None:
         else:
             assert row["route"] in ("go_template", "gguf_chat_template", "cloud"), model
             assert row["parser"] is None, model
+
+
+def test_shared_results_from_another_route_are_disputed() -> None:
+    """A model's row must not show, undisputed, what Ollama does with another model on another route."""
+    version = OllamaAdapter.pinned_version
+    disputes = [d for d in load_disputes() if d.applies_to("ollama", version)]
+
+    def route(family: str, model: str) -> str | None:
+        name = library_routes().get(model, {}).get("route")
+        if name in ("go_template", "gguf_chat_template", "cloud"):
+            return str(name)
+        rule = select_rule(family, model)
+        return rule.parser if rule else None
+
+    undisputed = {
+        (model, f.reference_model)
+        for f in load_fixtures()
+        if OllamaAdapter().supports(f.family, f.reference_model)
+        for model in f.models[1:]
+        if route(f.family, model) != route(f.family, f.reference_model)
+        and not any(d.covers(f.id, model, f.reference_model) for d in disputes)
+    }
+    assert not undisputed
 
 
 @pytest.mark.parametrize(
@@ -152,7 +178,7 @@ def test_models_on_the_template_route_are_supported(family: str, model: str) -> 
 def test_unsupported_is_honest(family: str, model: str) -> None:
     sup = OllamaAdapter().supports(family, model)
     assert not sup
-    assert sup.reason is not None and "no tag for this checkpoint" in sup.reason
+    assert sup.reason is not None and "no tag we could match" in sup.reason
 
 
 @pytest.mark.parametrize(

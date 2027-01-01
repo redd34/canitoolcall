@@ -208,10 +208,10 @@
   },
   {
    "model": "deepseek-ai/DeepSeek-V3.1",
-   "tag": "deepseek-v3.1:671b",
-   "manifest": "sha256:044d50a3d79c6d71afca5f36a8142be8925d74ba9df8445dec43edc10f1ab283",
+   "tag": "deepseek-v3.1:671b-q8_0",
+   "manifest": "sha256:259bac2eba806b818c993e97c32bba3cdf5b26d706852ecdaf7375eb7e119de8",
    "format": "gguf",
-   "gguf_name": null,
+   "gguf_name": "DeepSeek V3.1 Fp16",
    "parser": null,
    "renderer": null,
    "go_template": "sha256:c82f46373555dcb161cb483c8ff543d8bef3598d65bccf88434a25fb64e74e04",

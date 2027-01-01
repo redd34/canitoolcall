@@ -49,7 +49,7 @@ TAGS: dict[str, str] = {
     "Qwen/Qwen3.5-9B": "qwen3.5:9b",
     "Qwen/Qwen3.6-35B-A3B": "qwen3.6:35b",
     "Qwen/Qwen3.8-27B": "qwen3.8:27b",
-    "deepseek-ai/DeepSeek-V3.1": "deepseek-v3.1:671b",
+    "deepseek-ai/DeepSeek-V3.1": "deepseek-v3.1:671b-q8_0",  # 671b and latest are the Terminus build
     "deepseek-ai/DeepSeek-V3.1-Terminus": "deepseek-v3.1:671b-terminus-q4_K_M",
     "deepseek-ai/DeepSeek-V4-Pro": "deepseek-v4-pro:cloud",
     "google/gemma-4-12B-it": "gemma4:12b",

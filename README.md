@@ -200,7 +200,7 @@ Each failure’s page in the matrix has a diff, the parser configuration and a c
 ## Coverage limits
 
 - Offline replay has not been compared systematically with live engines.
-- Ollama results describe the Ollama library’s build of a model. Other builds can use another parser. Results at `7af39318` for Qwen3 and DeepSeek-V3.1, and all results for Devstral-Small-2 and Magistral-Small-2509, used built-in parsers that the library models do not select.
+- Ollama results describe the Ollama library’s build of a model. Other builds can use another parser. Results at `7af39318` for Qwen3 and DeepSeek-V3.1, and all results for Devstral-Small-2 and Magistral-Small-2509, used built-in parsers that the library models do not select. Nemotron-3-Ultra has only a cloud build there, so its Ollama results, shared from Nemotron-3.5-Lightning, do not apply to it.
 - llama.cpp replay does not apply the server’s tool grammar, so some failing inputs could not occur on a live server.
 - Results that these two limits put in doubt are labelled [disputed](spec/README.md#disputed-results-15).
 - The llama.cpp pin dates from September 2026.
@@ -209,7 +209,7 @@ Each failure’s page in the matrix has a diff, the parser configuration and a c
 
 ## FAQ
 
-**Which names does lookup accept?** A Hugging Face repository ID or a family slug such as `qwen3-hermes`. For an Ollama tag (`qwen3:8b`) or a quantized build, use the original model’s repository ID. For Qwen3, DeepSeek-V3.1, Devstral-Small-2 and Magistral-Small-2509 on Ollama, read the [coverage limits](https://github.com/redd34/canitoolcall#coverage-limits) first.
+**Which names does lookup accept?** A Hugging Face repository ID or a family slug such as `qwen3-hermes`. For an Ollama tag (`qwen3:8b`) or a quantized build, use the original model’s repository ID. For Qwen3, DeepSeek-V3.1, Devstral-Small-2, Magistral-Small-2509 and Nemotron-3-Ultra on Ollama, read the [coverage limits](https://github.com/redd34/canitoolcall#coverage-limits) first.
 
 **Can I show a badge?** Yes. Copy the [badge](spec/README.md#badges) snippet from a cell or model page. On a model card, use the model badge. A family badge can overstate what was tested.
 

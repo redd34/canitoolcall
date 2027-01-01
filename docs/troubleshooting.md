@@ -36,7 +36,7 @@ This reads the published matrix and does not contact your server. Compare the te
 - **`shared`** evidence comes from another model with the same format.
 - **`unsupported`** means there is no verdict, not a pass.
 - **`disputed`** results are not counted, because we doubt that they describe a real server. The row says why. Test your own server instead.
-- **Ollama:** results describe the Ollama library's build of a model. Results at `7af39318` for Qwen3 and DeepSeek-V3.1, and all results for Devstral-Small-2 and Magistral-Small-2509, used a parser the library model [does not select](DESIGN.md#known-fidelity-limits), so they do not apply to `ollama run`.
+- **Ollama:** results describe the Ollama library's build of a model. Results at `7af39318` for Qwen3 and DeepSeek-V3.1, and all results for Devstral-Small-2 and Magistral-Small-2509, used a parser the library model [does not select](DESIGN.md#known-fidelity-limits), so they do not apply to `ollama run`. Nor do the results for Nemotron-3-Ultra, which the library has only as a cloud model.
 
 ## 4. Probe your server
 

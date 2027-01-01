@@ -122,8 +122,8 @@ model exists, else as ``create/metadata.go`` or ``ParserForName`` define it.
 Models that :func:`library_routes` puts on another route never reach these rules."""
 
 NO_LIBRARY_MODEL_REASON = (
-    "the Ollama library had no tag for this checkpoint when the route table was made (harnesses/ollama/routes.json), "
-    "so there is no library route to replay"
+    "the Ollama library had no tag we could match to the model these cases replay when the route table was made "
+    "(harnesses/ollama/routes.json), so there is no library route to replay"
 )
 
 NATIVE_CHAT_REASON = (
