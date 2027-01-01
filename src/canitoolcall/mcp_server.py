@@ -417,6 +417,7 @@ def build_server(matrix: str | None = None, policy: ProbePolicy | None = None, *
         unsupported_reasons says why cases were not replayed: a code (missing_parser, unmapped_route,
         unavailable_assets, unsupported_assumption or unknown) with the adapter's recorded reason.
         failing_fixtures lists IDs of failed cases, at most 20 (counts.fail has the total; null is unknown).
+        findings links pages on known bugs that some of those failures show, with cause and workaround.
         report_url opens a GitHub issue draft prefilled with the row's public facts; only the user may
         review and submit it."""
         return await run(tool_lookup, source, name, engine)

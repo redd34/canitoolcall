@@ -64,8 +64,8 @@ Run `bash scripts/check_candidate.sh` on the release commit, with no uncommitted
 It works on an export of the commit in a temporary directory and publishes nothing. It runs:
 
 - the local suite, including the [loopback Action pilot](github-action.md#loopback-pilot), and lint for `examples/` as well as the directories CI lints
-- the December snapshot check, the package build and Twine's strict check
-- the core wheel, installed outside the checkout, then the MCP extra with the [ten stdio checks](agent-clients.md#ten-checks)
+- the January 1, 2027 snapshot check, the package build and Twine's strict check
+- the core wheel, installed outside the checkout, then the MCP extra with the [eleven stdio checks](agent-clients.md#eleven-checks)
 
 It is also the dependable macOS check: GitHub often has no macOS runner for the one `ci` starts on release branches. Ruff, mypy and pytest come from `uv.lock`. Twine and the build tools come from [`scripts/build-constraints.txt`](../scripts/build-constraints.txt), as in `ci` and the release workflow. Those two also install the uv version named there. The script uses your own uv.
 
@@ -77,7 +77,7 @@ In the release review, record the SHA, package version, test counts, skips, CI l
 Don't publish until every release-blocking item in [WISHLIST.md](../WISHLIST.md) passes on this commit.
 A rehearsal of a commit that still carries the previous version does not count.
 
-Some assertions depend on the December snapshot's fixture digest. If the corpus has changed, refresh the reference data and review the expected cases first.
+Some assertions depend on the January 1, 2027 snapshot's fixture digest. If the corpus has changed, refresh the reference data and review the expected cases first.
 
 ## 3. Merge and tag
 
@@ -193,7 +193,7 @@ If a nightly stops, see [Troubleshoot a stopped nightly](#troubleshoot-a-stopped
 
 Only do this after step 4 shows the package and its README marker on PyPI. The Registry checks for that marker, and a submitted version cannot be changed.
 
-Repeat the ten stdio checks with the released package, from a checkout of the tag:
+Repeat the eleven stdio checks with the released package, from a checkout of the tag:
 
 ```sh
 (
@@ -201,7 +201,7 @@ set -e
 work=$(mktemp -d)
 uv venv --python 3.12 "$work/venv"
 uv pip install --python "$work/venv/bin/python" "canitoolcall[mcp]==$VERSION"
-"$work/venv/bin/canitoolcall" matrix --results results/2026-12-17 --out "$work/site"
+"$work/venv/bin/canitoolcall" matrix --results results/2027-01-01 --out "$work/site"
 "$work/venv/bin/python" scripts/check_agent_clients.py --matrix "$work/site/matrix.json"
 )
 ```
@@ -289,6 +289,8 @@ To delete a tag before anything reached PyPI (see [Rollback](#rollback)), set th
 A failed engine job, an incomplete report, an [unexplained status change](#unexplained-status-changes) or a failed site build stops the Pages deployment of the [nightly workflow](../.github/workflows/nightly.yml). The public matrix, badges and timestamps then stay at the last successful deployment. Parser failures count as results and stop nothing.
 
 Read the job summaries for the failed stage, then that job's log. The `results-*` artifacts stay available for 90 days, including reports from failed replays.
+
+The Ollama setup script downloads library Go templates from `registry.ollama.ai` by digest. If they are not in the workflow cache and the registry no longer has one, the Ollama job fails. Then update the table with `scripts/engines/ollama_routes.py` and review what changed.
 
 Each engine job also runs that engine's `@pytest.mark.engine` tests after the replay. The job summary shows how many ran, passed, failed and were skipped, and the artifact holds the counts in `engine-tests/<engine>.json`. The job fails, and nothing is published that night, if a test fails, if one is skipped (a file it needs is missing) or if none ran (the selection or the skip logic is broken). To reproduce one, run the engine's setup script and then `HF_HUB_OFFLINE=1 uv run pytest -q --engine <engine>`.
 

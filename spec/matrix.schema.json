@@ -4,6 +4,12 @@
   "title": "CanIToolCall matrix.json",
   "description": "The aggregated family x engine grid written by `canitoolcall matrix` and published as matrix.json. Readers must check schema_version before use (see spec/README.md).",
   "$defs": {
+    "finding_ids": {
+      "description": "Since 1.6. Ids from the top-level findings: bugs with a confirmed cause on this engine that at least one undisputed failing case shows. Absent means unknown.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string" }
+    },
     "evidence_counts": {
       "type": "object",
       "required": ["pass", "soft_pass", "fail", "error", "unsupported"],
@@ -68,6 +74,19 @@
         "properties": {
           "name": { "type": "string" },
           "models": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "findings": {
+      "description": "Since 1.6, optional. Known bugs with a page on the site. Ids and pages do not change between engine versions.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "page"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+          "title": { "type": "string" },
+          "page": { "type": "string", "description": "Finding page relative to the site root." }
         }
       }
     },
@@ -151,6 +170,7 @@
           "checks": { "type": "object", "additionalProperties": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } } },
           "unsupported_reasons": { "$ref": "#/$defs/unsupported_reasons" },
           "disputed": { "$ref": "#/$defs/disputed" },
+          "findings": { "$ref": "#/$defs/finding_ids" },
           "run_at": { "type": "string" },
           "page": { "type": "string", "description": "Cell page path relative to the site root." },
           "fixtures_digest_matches": {
@@ -175,6 +195,7 @@
                   "maxItems": 20,
                   "items": { "type": "string" }
                 },
+                "findings": { "$ref": "#/$defs/finding_ids" },
                 "page": { "type": "string", "minLength": 1, "description": "Since 1.3. Model evidence page relative to the site root, for this engine version and family." },
                 "evidence": {
                   "description": "Since 1.1. Direct counts use this repo as fixture reference (models[0]). Shared counts use another reference. Missing evidence means unknown attribution.",

@@ -1,0 +1,302 @@
+{
+  "findings": [
+    {
+      "id": "marker-text-in-argument",
+      "title": "Tool call is cut off or lost when an argument contains </tool_call> or other marker text",
+      "symptom": "An argument quotes the model's own tool-call syntax, such as `</tool_call>`, `</parameter>` or `[TOOL_CALLS]`. This can happen when the model writes a file or a message about tool calling. The argument then ends at that text, the rest arrives as normal content, a second call with a made-up name appears, the marker text is missing from the argument, or the whole call comes back as text or as an error.",
+      "fixtures": [
+        "deepseek/v31-marker-in-arguments",
+        "gemma4/marker-in-arguments",
+        "glm/glm45-marker-in-arguments",
+        "glm/glm47-marker-in-arguments",
+        "kimi/k26-marker-terminator-in-string",
+        "kimi/k3-control-marker-text-in-value",
+        "llama/l3-marker-in-arguments",
+        "minimax/marker-in-arguments",
+        "mistral/v13think-marker-in-arguments",
+        "nemotron/v3-marker-in-arguments",
+        "nemotron/v35-marker-in-arguments",
+        "qwen3-hermes/marker-in-arguments",
+        "qwen3-xml/coder-marker-in-arguments",
+        "qwen3-xml/q38-marker-in-arguments",
+        "qwen3-xml/q38-tool-call-token-in-arguments",
+        "qwen4/marker-call-end-in-value",
+        "qwen4/marker-close-parameter-in-value",
+        "seed-oss/marker-in-arguments"
+      ],
+      "causes": {
+        "vllm": {
+          "checked": "0.36.0",
+          "text": "The parsers treat marker text as markup even inside an argument value. Depending on the format, the value ends there, or `<function=NAME>` in the value starts a second call named `NAME`. For Qwen3 (Hermes), the non-streaming reply has no call at all and returns it as content."
+        },
+        "vllm_rust": {
+          "checked": "0.36.0",
+          "text": "For GLM, Qwen3-Coder, Qwen3.8, Qwen4, Nemotron and Seed-OSS the call is no longer recognised and comes back as content. For Qwen3 (Hermes) the call is returned, but its arguments stop at the quoted `<think>`. For Llama 3.3 the call is returned, but the marker tokens are missing from the argument."
+        },
+        "sglang": {
+          "checked": "1.0.1",
+          "text": "Several detectors cut the argument at the first marker. Some cases are correct without streaming and wrong with it. DeepSeek V3.1 is the reverse: without streaming, the whole call comes back as content. Llama 3.3 is wrong both ways: without streaming, the call comes back as content, and in streams it is cut or missing."
+        },
+        "ollama": {
+          "checked": "0.40.26",
+          "text": "The built-in parsers end the call at the first closing marker. The cut text is returned as a shorter argument, or fails to parse and the request returns an error. DeepSeek V3.1 and Llama 3.3 use the parser for Ollama's Go templates instead. There the call arrives, but the marker tokens are missing from the argument, because llama-server does not print them."
+        },
+        "transformers": {
+          "checked": "5.27.1",
+          "text": "The response templates of Gemma 4 and Qwen3.8 stop at the marker. Gemma 4 raises an error. Qwen3.8 returns wrong arguments."
+        },
+        "mlx_lm": {
+          "checked": "0.32.2",
+          "text": "The server ends the tool block at the first closing marker token. The call is dropped or shortened, and the rest becomes content or reasoning."
+        }
+      },
+      "upstream": [
+        "https://github.com/vllm-project/vllm/issues/45167",
+        "https://github.com/vllm-project/vllm/issues/73537",
+        "https://github.com/sgl-project/sglang/pull/54175",
+        "https://github.com/ollama/ollama/issues/18659",
+        "https://github.com/ollama/ollama/pull/16075",
+        "https://github.com/ml-explore/mlx-lm/issues/1992"
+      ],
+      "note": "JSON formats such as Hermes and Kimi K2 quote their strings, so the right parse is clear. XML-style formats such as Qwen3-Coder and GLM do not escape values, so for them some inputs are ambiguous. The expected parse is the value that the model's own template rendered."
+    },
+    {
+      "id": "none-returned-as-string",
+      "title": "Tool argument is the string \"None\" instead of null",
+      "symptom": "An optional argument that the model left empty arrives as the text `\"None\"`, not as `null`. Your code then fails on a type check, or treats `\"None\"` as a real value.",
+      "fixtures": [
+        "nemotron/v3-python-literals",
+        "nemotron/v35-python-literals"
+      ],
+      "causes": {
+        "vllm": {
+          "checked": "0.36.0",
+          "text": "The Nemotron 3 template writes an empty value as Python's `None`. vLLM's `coerce_to_schema_type` accepts only `null` for a null type, so `None` stays a string. `False` is converted correctly."
+        },
+        "sglang": {
+          "checked": "1.0.1",
+          "text": "The Nemotron 3 template writes an empty value as Python's `None`. SGLang's Qwen3-Coder detector, which also parses Nemotron, accepts only `null`. It then tries to read `None` as an integer and falls back to the string. In its code, a boolean argument becomes `false` instead. We have no fixture for that."
+        },
+        "ollama": {
+          "checked": "0.40.26",
+          "text": "The Nemotron 3 template writes an empty value as Python's `None`. Ollama's Qwen3-Coder value parser, which also parses Nemotron, accepts only `null` and otherwise keeps the text."
+        }
+      },
+      "upstream": [
+        "https://github.com/vllm-project/vllm/pull/47643",
+        "https://github.com/sgl-project/sglang/pull/59180"
+      ],
+      "note": "The tested argument has the schema type `[\"integer\", \"null\"]`. For an argument that may also be a string, the text `None` is ambiguous."
+    },
+    {
+      "id": "gemma4-nested-number-as-string",
+      "title": "Gemma 4 on vLLM: numbers and booleans inside objects or arrays arrive as strings",
+      "symptom": "A Gemma 4 tool call returns `{\"temp\": \"25\"}` where the model wrote the number 25, or `\"true\"` where it wrote true. Only values inside a nested object or array are affected.",
+      "fixtures": [
+        "gemma4/nested-objects-and-arrays",
+        "gemma4/sglang-nested-array-with-spaces",
+        "gemma4/sglang-nested-object"
+      ],
+      "causes": {
+        "vllm": {
+          "checked": "0.36.0",
+          "text": "vLLM reads every unquoted Gemma 4 value as a string and then converts it with the tool's schema. If the schema does not give a type for the nested value, it stays a string. Gemma 4 marks real strings with `<|\"|>`, so the type is known from the output."
+        }
+      },
+      "workaround": {
+        "text": "Give every nested field a type in the tool schema, with `properties` for objects and `items` for arrays. We replayed `gemma4/sglang-nested-object` with the nested fields typed, and vLLM 0.35.0 and 0.36.0 then returned the number 25. This was a local replay on 2027-01-01, not a published fixture.",
+        "url": "https://github.com/vllm-project/vllm/blob/v0.36.0/vllm/parser/engine/parser_engine.py"
+      },
+      "upstream": [
+        "https://github.com/vllm-project/vllm/issues/47906"
+      ]
+    },
+    {
+      "id": "gemma4-key-with-spaces",
+      "title": "Gemma 4 tool call disappears or errors when an argument key contains a space",
+      "symptom": "The reply has no tool call and no content, or the request fails with a JSON error such as `invalid character 'B' looking for beginning of object key string`. The model used an object key with a space, such as `Basic LLM Chain`.",
+      "fixtures": [
+        "gemma4/bug-ollama-18390-key-with-spaces",
+        "gemma4/edge-values-key-with-space"
+      ],
+      "causes": {
+        "ollama": {
+          "checked": "0.40.26",
+          "text": "Gemma 4 writes keys without quotes. Ollama adds the quotes only to keys made of letters, digits and `_`, so the result is not valid JSON. At commit `7af39318` the call was dropped without an error. v0.40.26 returns an error."
+        },
+        "transformers": {
+          "checked": "5.27.1",
+          "text": "Gemma 4 writes keys without quotes. The response parser adds them only to keys made of word characters, then raises `could not parse after dialect transforms`."
+        },
+        "mlx_lm": {
+          "checked": "0.32.2",
+          "text": "Gemma 4 writes keys without quotes. The parser adds them only to keys made of word characters, so the JSON does not parse and the call is dropped."
+        }
+      },
+      "workaround": {
+        "text": "Avoid spaces in the keys that the model has to write. The reporter of the Ollama issue renamed two keys to single words, and the same request then worked.",
+        "url": "https://github.com/ollama/ollama/issues/18390"
+      },
+      "upstream": [
+        "https://github.com/ollama/ollama/issues/18390"
+      ],
+      "note": "vLLM's Python frontend (checked on 0.36.0) keeps the key. It fails these two cases because it returns the nested numbers as strings. That is a separate finding, `gemma4-nested-number-as-string`."
+    },
+    {
+      "id": "llama3-json-answer-missing",
+      "title": "Llama 3 answer that starts with { is missing or empty",
+      "symptom": "You ask a Llama 3 model for JSON, or its answer starts with `{`, and the reply arrives empty, loses its first object or fails with an error. The model did not call a tool.",
+      "fixtures": [
+        "llama/l3-bug-empty-json-object-in-content",
+        "llama/l3-bug-leading-json-object-in-content",
+        "llama/l3-json-answer-not-a-call",
+        "llama/l3-vllm-json-without-name-is-content"
+      ],
+      "causes": {
+        "vllm": {
+          "checked": "0.36.0",
+          "text": "Llama 3 tool calls are plain JSON, so the `llama3_json` parser takes any output that starts with `{` as a possible call. When it turns out not to be one, the streaming parser does not give the text back."
+        },
+        "sglang": {
+          "checked": "1.0.1",
+          "text": "The Llama 3 detector takes any output that starts with `{` as a call. It removes the JSON object, finds no tool name and does not put the text back."
+        },
+        "llamacpp": {
+          "checked": "a25c9865",
+          "text": "The parser generated from the chat template accepts only a tool call after `{`. Other JSON raises `The model produced output that does not match the expected peg-native format`."
+        }
+      },
+      "upstream": [
+        "https://github.com/vllm-project/vllm/issues/58824",
+        "https://github.com/sgl-project/sglang/issues/35562"
+      ]
+    },
+    {
+      "id": "gpt-oss-call-as-content",
+      "title": "gpt-oss tool call is missing or arrives as <|channel|> text in SGLang",
+      "symptom": "`tool_calls` is empty. The content holds raw Harmony text such as `<|channel|>commentary to=functions.get_weather`, or with streaming nothing arrives after the reasoning.",
+      "fixtures": [
+        "gpt-oss/harmony-multiline-reasoning",
+        "gpt-oss/harmony-single-call",
+        "gpt-oss/harmony-test-channel-first-constrain-adjacent",
+        "gpt-oss/harmony-test-role-recipient-constrain-adjacent",
+        "gpt-oss/hf-template-single-call",
+        "gpt-oss/llamacpp-recipient-in-channel-commentary",
+        "gpt-oss/llamacpp-recipient-in-role-constrain"
+      ],
+      "causes": {
+        "sglang": {
+          "checked": "1.0.1",
+          "text": "The detector looks for `<|start|>assistant<|channel|>commentary` and then `<|constrain|>json`. Without streaming, it misses a call that is the first message. It also misses one that has no `<|constrain|>`, or names the tool before the channel (`<|start|>assistant to=functions.NAME<|channel|>`). Harmony allows these forms."
+        }
+      },
+      "upstream": [
+        "https://github.com/sgl-project/sglang/issues/41315"
+      ],
+      "note": "gpt-oss normally writes the tool name after the channel, a form that SGLang parses (`gpt-oss/harmony-spec-receiving-tool-calls`). Most cases listed here are rendered history or engine tests. They do not show how often the model writes these forms."
+    },
+    {
+      "id": "deepseek-v3-streamed-call-lost",
+      "title": "DeepSeek V3 and V3.1 on vLLM: streamed tool call is missing",
+      "symptom": "A streamed reply has no tool call, or loses the text before it. The same output without streaming gives the correct call.",
+      "fixtures": [
+        "deepseek/v3-parallel-two-calls",
+        "deepseek/v3-single-call",
+        "deepseek/v31-parallel-two-calls",
+        "deepseek/v31-single-call",
+        "deepseek/vllm-v3-single-call"
+      ],
+      "causes": {
+        "vllm": {
+          "checked": "0.36.0",
+          "text": "The streaming parser expects the start and end markers of a call in different chunks. When one chunk holds both, it treats the call as already closed and drops it. One token per chunk works. The issue names `--stream-interval` above 1 and batching under load as ways to get larger chunks."
+        }
+      },
+      "upstream": [
+        "https://github.com/vllm-project/vllm/issues/48020"
+      ]
+    },
+    {
+      "id": "glm45-think-tag-in-reasoning",
+      "title": "GLM-4.5 on SGLang: reasoning_content starts with <think>",
+      "symptom": "Without streaming, `reasoning_content` starts with a line break and a literal `<think>`. The tag should have been removed.",
+      "fixtures": [
+        "glm/glm45-content-before-call",
+        "glm/glm45-no-call",
+        "glm/glm45-parallel-same-tool",
+        "glm/glm45-single-call"
+      ],
+      "causes": {
+        "sglang": {
+          "checked": "1.0.1",
+          "text": "The reasoning parser removes `<think>` only at the very start of the output. GLM-4.5 writes a line break before it, so the tag stays. The streaming parser removes it."
+        }
+      },
+      "upstream": [
+        "https://github.com/sgl-project/sglang/issues/35083"
+      ]
+    },
+    {
+      "id": "deepseek-v4-self-closing-call",
+      "title": "DeepSeek V4 call without arguments gets a broken tool name or arrives as text",
+      "symptom": "The model calls a tool that takes no arguments. The client gets a tool name such as `submit\"/>` followed by more markup, or no call and raw `<｜DSML｜invoke name=\"submit\"/>` text.",
+      "fixtures": [
+        "deepseek/sglang-v4-self-closing-invoke"
+      ],
+      "causes": {
+        "vllm": {
+          "checked": "0.36.0",
+          "text": "The Python parser ends the tool name only at `\">`. With the short form `\"/>` it reads the markup after it as part of the name."
+        },
+        "vllm_rust": {
+          "checked": "0.36.0",
+          "text": "The Rust parser expects `>` right after the name. The `/` makes it fail, and the block is returned as text."
+        }
+      },
+      "upstream": [
+        "https://github.com/vllm-project/vllm/issues/77892"
+      ],
+      "note": "The short form is not DeepSeek's documented format. Its own encoder always writes an opening and a closing tag. The input comes from an SGLang test, added because SGLang users saw the model write it."
+    },
+    {
+      "id": "missing-closing-tag-drops-argument",
+      "title": "Tool call has empty arguments {} or loses its last argument",
+      "symptom": "The call arrives with `{}`, without its last argument, or with JSON that ends in the middle. Some engines return the call as text or an error. The model closed the call but forgot the closing tag of the last argument.",
+      "fixtures": [
+        "glm/glm47-missing-last-close-arg-value",
+        "qwen3-xml/bug-missing-close-parameter-before-function"
+      ],
+      "causes": {
+        "vllm": {
+          "checked": "0.36.0",
+          "text": "An argument counts only if it has its own closing tag, so the last one is dropped. With streaming, its text has already been sent and the JSON is never finished."
+        },
+        "vllm_rust": {
+          "checked": "0.36.0",
+          "text": "The call is not recognised without the closing tag, and the block is returned as content."
+        },
+        "sglang": {
+          "checked": "1.0.1",
+          "text": "For GLM-4.7, the last argument is dropped without streaming. With streaming, its string is never closed. The Qwen3-Coder case is correct."
+        },
+        "ollama": {
+          "checked": "0.40.26",
+          "text": "For Qwen3-Coder, the XML parser rejects the unclosed tag and the request returns an error. The GLM-4.7 case is correct."
+        },
+        "llamacpp": {
+          "checked": "a25c9865",
+          "text": "For GLM-4.7, `</tool_call>` ends up inside the value. For Qwen3-Coder, the call comes back as content or with unfinished JSON."
+        },
+        "mlx_lm": {
+          "checked": "0.32.2",
+          "text": "An argument counts only if it has its own closing tag, so the last one is dropped."
+        }
+      },
+      "upstream": [
+        "https://github.com/vllm-project/vllm/issues/57699",
+        "https://github.com/vllm-project/vllm/issues/57826"
+      ],
+      "note": "This output is malformed, so the model is partly at fault. The value is complete, because the call itself is closed."
+    }
+  ]
+}

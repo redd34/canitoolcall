@@ -9,8 +9,10 @@ You need a results file for the version you run now and one for the version you 
 ```sh
 bash scripts/engines/vllm.sh
 uv run canitoolcall run --engine vllm --family kimi --out results/upgrade
-uv run canitoolcall compare results/2026-12-17 results/upgrade --engine vllm --model moonshotai/Kimi-K3
+uv run canitoolcall compare results/2027-01-01 results/upgrade --engine vllm --model moonshotai/Kimi-K3
 ```
+
+Today the snapshot and the pin are both vLLM 0.36.0, so this shows no change until the pin moves.
 
 `run` exits 1 when any fixture fails, which is normal here. Omit `--family` to replay the whole corpus.
 
@@ -19,9 +21,9 @@ uv run canitoolcall compare results/2026-12-17 results/upgrade --engine vllm --m
 The site publishes a results file for each engine, but only at the current pin. Older versions are only in `results/`. `compare` reads files and directories, not URLs, so download what you need first:
 
 ```sh
-curl -fLO https://raw.githubusercontent.com/redd34/canitoolcall/main/results/2026-12-17/vllm-0.34.0.json.gz
-curl -fLO https://redd34.github.io/canitoolcall/data/vllm-0.35.0.json
-uv run canitoolcall compare vllm-0.34.0.json.gz vllm-0.35.0.json
+curl -fLO https://raw.githubusercontent.com/redd34/canitoolcall/main/results/2027-01-01/vllm-0.36.0.json.gz
+curl -fLO https://redd34.github.io/canitoolcall/data/vllm-0.36.0.json   # use the version the site lists
+uv run canitoolcall compare vllm-0.36.0.json.gz vllm-0.36.0.json
 ```
 
 This works while both files were made from the same fixtures. Otherwise `compare` normally refuses.
@@ -30,8 +32,10 @@ Avoid replaying an old engine version with a new checkout. Each adapter follows 
 
 ## Read the answer
 
+This output is from another comparison. The commands above do not reproduce it.
+
 ```text
-vllm 0.34.0 -> 0.35.0: 2 regressed
+vllm 0.34.0 -> 0.36.0: 2 regressed, 1 fixed
   25 fixtures compared, 25 with a parser verdict in both runs
 
 regressed (2): passed before and fails now, in at least one mode
@@ -40,7 +44,7 @@ regressed (2): passed before and fails now, in at least one mode
     expected_error: returned 1 tool call(s) ['get_weather'] for max_tokens hit inside the first <argument> element.
 ```
 
-This is a real change ([vllm#67021](https://github.com/vllm-project/vllm/pull/67021)): vLLM 0.35.0 streams Kimi K3 arguments as they arrive, so a call cut off by `max_tokens` reaches a streaming client with unfinished JSON. The label in brackets is the scenario. Whether a truncated call matters to you depends on how your client handles `finish_reason: "length"`.
+This is a real change ([vllm#67021](https://github.com/vllm-project/vllm/pull/67021)): since 0.35.0, vLLM streams Kimi K3 arguments as they arrive, so a call cut off by `max_tokens` reaches a streaming client with unfinished JSON. The label in brackets is the scenario. Whether a truncated call matters to you depends on how your client handles `finish_reason: "length"`.
 
 | Kind | Meaning | Fails the default gate |
 |---|---|---|

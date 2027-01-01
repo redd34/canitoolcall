@@ -2,7 +2,7 @@
 
 One file for each model family. Each file gives the exact raw text the model emits for tool calls, and for reasoning where the family has it. It also lists the special tokens, the source template (URL and revision), the engine parsers that handle the format, and known edge cases with bug-report URLs.
 
-These notes are the reference for writing fixtures. Every rendered example in these files came from **running the official template or encoder locally**. Nothing here was typed in by hand. Section 3 lists the tools used.
+These notes are the reference for writing fixtures. Some pages count a family's fixtures without `derived-truncated.jsonl`, which holds cut-off versions of other fixtures. Every rendered example in these files came from **running the official template or encoder locally**. Nothing here was typed in by hand. Section 3 lists the tools used.
 
 ## 1. Families covered
 
@@ -20,12 +20,13 @@ These notes are the reference for writing fixtures. Every rendered example in th
 | [`gemma4`](gemma4.md) | Gemma 4 (and a note on Gemma 3) | gemma-4-31B-it, 26B-A4B-it, 12B-it, E4B/E2B-it | `<\|tool_call>call:NAME{key:<\|"\|>str<\|"\|>,n:3}<tool_call\|>`: **not JSON** |
 | [`nemotron`](nemotron.md) | NVIDIA Nemotron 3 and 3.5 (added 2026-11-19) | Nemotron-3-Nano-4B, 3-Nano-30B-A3B, 3-Super-120B-A12B, 3.5-Lightning-30B-A3B, 3-Ultra-550B-A55B | the `qwen3-xml` call block (`<tool_call>\n<function=NAME>\n<parameter=K>\nV\n</parameter>…`) + `<think>` pre-filled; before a call it closes with `\n</think>\n` (3) or `</think>\n` (3.5), before an answer with `\n</think>\n` (3) or a bare `</think>` (3.5) |
 | [`seed-oss`](seed-oss.md) | ByteDance Seed-OSS (added 2026-11) | Seed-OSS-36B-Instruct | `<seed:tool_call>\n<function=NAME>\n<parameter=K>V</parameter>…` + `<seed:think>`; non-string values are Python `str()` |
+| [`qwen4`](qwen4.md) | Qwen4 (added 2027-01-01) | Qwen4-35B-A3B | the `qwen3-xml` call block with no newline before or between calls + `<think>` pre-filled; a tag counts only as its control token |
 
 Cross-family rules for malformed and truncated output are in [`recovery.md`](recovery.md) (accepted, [#36](https://github.com/redd34/canitoolcall/issues/36)).
 
 ### How currency was checked
 The HF API was queried by author on 2027-01-01, sorted by creation date. "New" means released after the models in the table above, and not covered unless it says so.
-- **Qwen:** Qwen4 (2026-12) is new. Qwen3.8 (2026-08) is the newest covered.
+- **Qwen:** Qwen4 (2026-12) is the newest and is covered.
 - **DeepSeek:** V4.1-Flash-1017 and V4.1-Flash-1214 are new. V4.1-Flash (2026-09) is covered.
 - **Moonshot:** Kimi-K3.1-Pro (2026-11) is new. Its `encoding_k3.py` differs from Kimi-K3's current one only in formatting and comments, and `tiktoken.model` is the same file. Its `tokenizer_config.json` differs only in key order and in leaving out an empty `extra_special_tokens`. We have rendered nothing with it.
 - **Z.ai:** GLM-5.4 (2026-12) is new. Its chat template and `tokenizer.json` are the same files as GLM-5.3-Flash's.
@@ -41,7 +42,7 @@ Ranked by how much they are used and how many of our engines parse them, as judg
 
 | Model | License | Format | Parser names |
 |---|---|---|---|
-| Qwen4-35B-A3B | Apache-2.0 | like `qwen3-xml`, rendered by the vendor's `encoding_qwen4.py` | `qwen4` in vLLM 0.36.0, SGLang 1.0.1 and Ollama v0.40.26 |
+
 | Muse-Glimmer-1.5-30B | Apache-2.0 | one message per call, with `<atem:invoke name="…">` inside | vLLM `muse` and `muse_glimmer`, SGLang `muse`, Ollama `glimmer` |
 | Inkling-2-Mini, Inkling-2-Small | Apache-2.0 | `<\|message_model\|>NAME<\|content_invoke_tool_json\|>{…}<\|end_message\|>`. Inkling 1 uses another template | vLLM `inkling`, SGLang and Ollama `inkling2` |
 | MiniCPM5-2B, MiniCPM5-15B-A2.5B | Apache-2.0 | `<function name="N"><param name="K">V</param></function>`. The 2B model writes Python literals (`True`, `None`) | `minicpm5` in vLLM and SGLang, none in Ollama |
@@ -67,10 +68,10 @@ We ran the four generators at the new revisions. The 63 fixtures rendered from t
 
 | Engine | Version | Commit | Where parsers live |
 |---|---|---|---|
-| vLLM | v0.35.0 (2026-12-08) | `4cc0dd4cb95e7cbe783e2532778520cfda95b914` | Names in `vllm/tool_parsers/__init__.py` and `vllm/reasoning/__init__.py`. Most grammars are now in `vllm/parser/<family>.py`, which is the new "parser engine". The `*_tool_parser.py` classes are thin adapters over it. |
+| vLLM | v0.36.0 (2026-12-25) | `770a0d5eab903ce8c34f7fd24334cb190dabae94` | Names in `vllm/tool_parsers/__init__.py` and `vllm/reasoning/__init__.py`. Most grammars are now in `vllm/parser/<family>.py`, which is the new "parser engine". The `*_tool_parser.py` classes are thin adapters over it. |
 | SGLang | v1.0.1 (2026-12-19) | `48602b700b00aab999a28a1925c8012bec4c604a` | `python/sglang/srt/function_call/function_call_parser.py` (`ToolCallParserEnum`), `python/sglang/srt/parser/reasoning_parser.py` (`DetectorMap`). With `deepseekv4`/`deepseekv41` the server parses output token ids through sgl-deepseek-recipe instead (`python/sglang/srt/entrypoints/openai/serving_deepseek_recipe.py`). v1.0.0 removed the tool-call parser names `qwen25` and `glm45` (`python/sglang/srt/arg_groups/choices.py`, `REMOVED_CHOICES`); `qwen` and `glm` name the same detectors |
 | llama.cpp | v0.5.0 (2026-09-23) | tag `v0.5.0` | `common/chat.cpp`, `common/chat-auto-parser*.cpp`, `common/chat-peg-parser.cpp`. There are no per-model format enums any more: formats are `PEG_SIMPLE`/`PEG_NATIVE`/`PEG_GEMMA4`/`PEG_MINIMAX_M3`, derived from the chat template. Test templates are in `models/templates/`. |
-| Ollama | v0.34.4 (2026-09-23) | tag `v0.34.4` | `model/parsers/parsers.go` (names such as `qwen3`, `qwen3.5`, `qwen3-coder`, `harmony`, `deepseek3`, `glm-4.7`, `gemma4`, `ministral`). Other families go through the generic template-driven `tools/` package. |
+| Ollama | v0.40.26 (2026-12-24) | `e26e8ad74e547a85e3c723c7410cee2ffe87cedf` | `model/parsers/parsers.go` (names such as `qwen3`, `qwen3.5`, `qwen3-coder`, `harmony`, `deepseek3`, `deepseek-v41`, `glm-4.7`, `glm-5.3`, `gemma4`, `ministral`). Other families go through the generic template-driven `tools/` package. |
 
 vLLM and SGLang **names differ** for the same format. For example, DeepSeek V3.1 is `deepseek_v31` in vLLM and `deepseekv31` in SGLang, and gpt-oss is `openai` in vLLM and `gpt-oss` in SGLang. Each family file gives both.
 
@@ -92,6 +93,7 @@ This covers unicode, embedded quotes, nested objects, arrays, integers and paral
 - `mistral-common==1.12.0` for tekken-tokenizer Mistral models
 - DeepSeek's own `encoding/*.py` files for V3.2, V4 and V4.1
 - Moonshot's `encoding_k3.py` for Kimi K3
+- Qwen's `encoding_qwen4.py` for Qwen4
 
 Each HF file was downloaded at the pinned revision (`/resolve/<sha>/…`).
 

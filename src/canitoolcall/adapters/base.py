@@ -43,6 +43,8 @@ REMOTE_CODE_ALLOWLIST: frozenset[tuple[str, str]] = frozenset(
         ("moonshotai/Kimi-K2-Instruct-0905", "ac6c49f04883bd0a0598b790693a72061c676629"),
         ("moonshotai/Kimi-K2.6", "7eb5002f6aadc958aed6a9177b7ed26bb94011bb"),
         ("moonshotai/Kimi-K3", "f831ab66814297da540d832a5235f8e904f29d06"),
+        # Qwen4's tokenizer is tiktoken-based too (tokenization_qwen4.py, which imports encoding_qwen4.py).
+        ("Qwen/Qwen4-35B-A3B", "c93e56b88723044caa5fb44d752795e41f7a0cc8"),
     }
 )
 """Hub ``(repo, revision)`` pairs whose tokenizer needs ``trust_remote_code``.

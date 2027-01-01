@@ -111,11 +111,11 @@ The older templates use Jinja `| string` on Python values, which yields `True`/`
 
 | Engine | Tool parser | Reasoning parser |
 |---|---|---|
-| vLLM v0.35.0 | `qwen3_coder` or `qwen3_xml`: both map to `Qwen3EngineToolParser` (`vllm/tool_parsers/qwen3_engine_tool_parser.py`), with the grammar in `vllm/parser/qwen3.py`. (`mimo` reused it up to v0.30.0; since v0.34.0 it has its own `MiMoToolParser`.) | `qwen3` |
+| vLLM v0.36.0 | `qwen3_coder` or `qwen3_xml`: both map to `Qwen3EngineToolParser` (`vllm/tool_parsers/qwen3_engine_tool_parser.py`), with the grammar in `vllm/parser/qwen3.py`. (`mimo` reused it up to v0.30.0; since v0.34.0 it has its own `MiMoToolParser`.) | `qwen3` |
 | SGLang v1.0.1 | `qwen3_coder` (`Qwen3CoderDetector`); also reused by `step3p5`, `step5` and `nanbeige` | `qwen3` |
 | llama.cpp v0.5.0 | Automatic (PEG), from template. Test templates: `models/templates/Qwen3-Coder.jinja`, `Qwen3.5-4B.jinja` | same |
-| Ollama v0.34.4 | `qwen3-coder`, `qwen3.5` | built in |
-| HF transformers 5.27.1 | Qwen3.8-27B only: the `response_template` in [`tokenizer_config.json` at `3756181`](https://huggingface.co/Qwen/Qwen3.8-27B/blob/37561816e66b5b9153b1b64c10968c18c1e6f4a0/tokenizer_config.json) (Hub commit "Add a response template and generation tags (#236)", 2026-11-07; `tool_calls` with `xml-inline` arguments). The fixtures pin `1d4bf0f`, which has no template; `tokenizer.json` is unchanged between the two, `tokenizer_config.json` differs only in `chat_template`/`response_template`, and `chat_template.jinja` differs (`3756181` adds the `{% generation %}` tags). The replay therefore combines the prompt and tokenizer of `1d4bf0f` with the `response_template` of `3756181`. Qwen3.6-35B-A3B ships the same template at `345d467` but leads no fixture. The Qwen3.5 and Qwen3-Coder repos ship none. For those, `transformers serve` falls back to a built-in template chosen by `model_type`, which we do not replay: an XML one for Qwen3.5, and a JSON one for Qwen3-Coder (`qwen3_moe`, `qwen3_next`), which writes XML calls. | same template (`reasoning_content`) |
+| Ollama v0.40.26 | `qwen3-coder`, `qwen3.5` | built in |
+| HF transformers 5.27.1 | Qwen3.8-27B and Qwen3.6-35B-A3B only. For Qwen3.8-27B: the `response_template` in [`tokenizer_config.json` at `3756181`](https://huggingface.co/Qwen/Qwen3.8-27B/blob/37561816e66b5b9153b1b64c10968c18c1e6f4a0/tokenizer_config.json) (Hub commit "Add a response template and generation tags (#236)", 2026-11-07; `tool_calls` with `xml-inline` arguments). The fixtures pin `1d4bf0f`, which has no template; `tokenizer.json` is unchanged between the two, `tokenizer_config.json` differs only in `chat_template`/`response_template`, and `chat_template.jinja` differs (`3756181` adds the `{% generation %}` tags). The replay therefore combines the prompt and tokenizer of `1d4bf0f` with the `response_template` of `3756181`. Qwen3.6-35B-A3B ships the same template at `345d467`, and its fixtures (pinned at `995ad96`) are replayed the same way. The Qwen3.5 and Qwen3-Coder repos ship none. For those, `transformers serve` falls back to a built-in template chosen by `model_type`, which we do not replay: an XML one for Qwen3.5, and a JSON one for Qwen3-Coder (`qwen3_moe`, `qwen3_next`), which writes XML calls. | same template (`reasoning_content`) |
 
 **Official recommendation:** the Qwen3.5-9B model card says `--tool-call-parser qwen3_coder --reasoning-parser qwen3 --enable-auto-tool-choice`, and the Qwen3-Coder-Next card says `--tool-call-parser qwen3_coder`.
 
@@ -141,6 +141,7 @@ The older templates use Jinja `| string` on Python values, which yields `True`/`
 | Qwen3-Coder-Next produces invalid JSON tool calls | https://github.com/ggml-org/llama.cpp/issues/19382 |
 | Tool call lost when the model omits the `<tool_call>` wrapper (bare `<function=…>`) | https://github.com/ollama/ollama/issues/17353 |
 | Tool call lost when reasoning precedes it and the opener is missing | https://github.com/ollama/ollama/issues/18530 |
+| Qwen3.6 omits the `<tool_call>` opener, and the call comes back as content (9 of the 24 calls in the report) | https://github.com/ggml-org/llama.cpp/issues/30118 |
 | Number arguments outside the int64 range changed | https://github.com/ollama/ollama/issues/18421 |
 | Qwen3.6 violates its own template; the qwen3.5 parser returns 500 instead of tolerating it | https://github.com/ollama/ollama/issues/16383 |
 
@@ -162,7 +163,7 @@ The older templates use Jinja `| string` on Python values, which yields `True`/`
 | File | Source | Generator |
 |---|---|---|
 | `rendered.jsonl` | HF chat templates of Qwen3.8-27B (reference; Qwen3.6-35B-A3B listed when byte-identical), Qwen3.5-9B, Qwen3-Coder-30B-A3B (+480B when identical) and Qwen3-Coder-Next | `scripts/fixtures/qwen3-xml/render_qwen3_xml.py` |
-| `imported.jsonl` | llama.cpp v0.5.0 `tests/test-chat.cpp` (Qwen3.5-4B and Qwen3-Coder templates), vLLM v0.30.0 `tests/tool_parsers/test_qwen3coder_tool_parser.py`, bug reports (vLLM #57699, Ollama #18530, #18421, SGLang #40739) | `scripts/fixtures/qwen3-xml/import_qwen3_xml.py` |
+| `imported.jsonl` | llama.cpp v0.5.0 `tests/test-chat.cpp` (Qwen3.5-4B and Qwen3-Coder templates), vLLM v0.30.0 `tests/tool_parsers/test_qwen3coder_tool_parser.py`, bug reports (vLLM #57699, Ollama #18530, #18421, SGLang #40739, llama.cpp #30118) | `scripts/fixtures/qwen3-xml/import_qwen3_xml.py` |
 
 Conventions:
 - Qwen3.5+ fixtures set `generation_prompt`: `<|im_start|>assistant\n<think>\n` by default, or the pre-filled empty think block when `thinking` is false. `raw_output` therefore starts inside the reasoning.

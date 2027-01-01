@@ -6,6 +6,7 @@
 - GLM-4.7 and GLM-4.7-Flash (2025-12, 2026-01)
 - GLM-5 (2026-02), GLM-5.1 (2026-04) and GLM-5.2 (2026-06)
 - **GLM-5.3 and GLM-5.3-Flash (2026-08-25)**, which lead the zai-org download chart
+- GLM-5.4. Like GLM-5.3-Flash, its template differs from GLM-5.3's, but it renders all 4 GLM-5.3 fixtures to the same text and token IDs, so they list all three models
 
 ## Format
 
@@ -105,10 +106,10 @@ The EOS list is `<|endoftext|>`, `<|user|>` and `<|observation|>`. After tool ca
 
 | Engine | Tool parser | Reasoning parser |
 |---|---|---|
-| vLLM v0.35.0 | `glm45` and `glm47` **both** map to `Glm47MoeModelToolParser` (grammar `vllm/parser/glm47_moe.py`). It allows `\s*` between `</arg_key>` and `<arg_value>` and strips keys, but keeps values verbatim (a regex up to v0.34.0; v0.35.0 finds arguments with a linear-time scan, vllm#69637; no `glm` fixture changed status or output in the 2026-12-21 replay). `supports_required_and_named = False`. | `glm45` / `glm47` (`Glm47MoeParserReasoningAdapter`) |
+| vLLM v0.36.0 | `glm45` and `glm47` **both** map to `Glm47MoeModelToolParser` (grammar `vllm/parser/glm47_moe.py`). It allows `\s*` between `</arg_key>` and `<arg_value>` and strips keys, but keeps values verbatim (a regex up to v0.34.0; v0.35.0 finds arguments with a linear-time scan, vllm#69637; v0.36.0 keeps the file as it was; no `glm` fixture changed status or output in either replay, 2026-12-21 and 2027-01-01). `supports_required_and_named = False`. | `glm45` / `glm47` (`Glm47MoeParserReasoningAdapter`) |
 | SGLang v1.0.1 | `glm` → `Glm4MoeDetector` (4.5/4.6; the tool-call parser name `glm45` was removed in v1.0.0, the reasoning parser keeps it); `glm47` → `Glm47MoeDetector` (4.7/5.x) | `glm45` |
 | llama.cpp v0.5.0 | PEG, from template. Test templates: `GLM-4.6.jinja`, `GLM-4.7-Flash.jinja` | same |
-| Ollama v0.34.4 | `glm-4.7` (also `glm46.go`) | built in |
+| Ollama v0.40.26 | `glm-4.7` for GLM-4.7. `glm-5.3`, a variant of it, for GLM-5.3: `create/metadata.go` selects it only for safetensors imports, which run on the MLX runner. The adapter does not replay that runner, and the library has GLM-5.3 only as a cloud model, so GLM-5.3 is `unsupported` | built in |
 
 **Official recommendation:** the GLM-4.7 model card uses `--tool-call-parser glm47 --reasoning-parser glm45 --enable-auto-tool-choice`.
 
@@ -159,5 +160,5 @@ Notes:
 - **Typed values.** `glm/*-schema-coercion` renders `seconds=3` (integer) and `label="3"` (string) as the same text `3`; only the schema tells them apart. `glm/glm47-number-looking-string` keeps `123_456` and `0042` as strings (SGLang #30644).
 - **Marker inside a value.** `glm/*-marker-in-arguments` contains `<tool_call>`, `</tool_call>` and `<arg_key>` inside a string value, but not `</arg_value>`, so the value is still delimited unambiguously.
 - **Thinking disabled.** Engine-test strings that start directly with content or a call are recorded with `thinking=false` and the generation prompt that makes them a complete completion (`<|assistant|>\n<think></think>` for 4.5, `<|assistant|></think>` for 4.7).
-- **models[0] and parsers.** GLM-5.3 fixtures use `zai-org/GLM-5.3` as `models[0]`. Parser maps keyed on `GLM-4.7` must also map `GLM-5` to the glm47 parsers.
+- **models[0] and parsers.** GLM-5.3 fixtures use `zai-org/GLM-5.3` as `models[0]`. Parser maps keyed on `GLM-4.7` must also map `GLM-5` to the glm47 parsers, except on Ollama (see the table above).
 

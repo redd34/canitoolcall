@@ -4,15 +4,15 @@ Two small examples that read parser replay results from a matrix. Neither contac
 
 ## Look up one model from the command line
 
-[diagnose.py](diagnose.py) prints the replay result for a model and engine, and can add a local probe summary. From a checkout, after `uv sync`, build a site from the December snapshot and run it offline:
+[diagnose.py](diagnose.py) prints the replay result for a model and engine, and can add a local probe summary. From a checkout, after `uv sync`, build a site from the January 1, 2027 snapshot and run it offline:
 
 ```sh
-uv run --offline canitoolcall matrix --results results/2026-12-17
+uv run --offline canitoolcall matrix --results results/2027-01-01
 uv run --offline python examples/diagnose.py deepseek-ai/DeepSeek-V3.2 \
   --engine ollama --matrix site/_build/matrix.json
 ```
 
-The [snapshot](../results/2026-12-17/README.md) has 17 unsupported fixtures for this model on Ollama `7af39318`, with the reason. No parser verdict exists, so this neither confirms nor rules out support.
+The [snapshot](../results/2027-01-01/README.md) has 17 unsupported fixtures for this model on Ollama 0.40.26, with the reason. No parser verdict exists, so this neither confirms nor rules out support.
 
 - **Newest results:** use `--published` instead of `--matrix`. Only the public [matrix.json](https://redd34.github.io/canitoolcall/matrix.json) is fetched.
 - **Your own probe:** add `--summary summary.json`, written by `probe --summary-json summary.json`. The example shows its counts and lists failed or errored checks. It rejects detailed reports. The summary names no model or engine, so check those yourself.
@@ -29,7 +29,7 @@ If the fixtures have changed since the snapshot, lookup reports the family only,
 from client_diagnostic import diagnose
 
 found = diagnose(
-    str(err), engine="vllm", engine_version="0.34.0", model="Qwen/Qwen3-8B", matrix="site/_build/matrix.json"
+    str(err), engine="vllm", engine_version="0.36.0", model="Qwen/Qwen3-8B", matrix="site/_build/matrix.json"
 )
 show_user(found.text)  # found.outcome and found.data are for logs or a richer UI
 ```
@@ -45,10 +45,10 @@ show_user(found.text)  # found.outcome and found.data are for logs or a richer U
 
 When the engine version is given, the text says whether it matches the tested pin. It ignores a leading `v` and a local `+build` label, and accepts an abbreviated commit hash. Pass a repository ID such as `Qwen/Qwen3-8B`; a local alias such as an Ollama tag is reported as unknown. An untested repository with the same template and tokenizer files as a tested model gets that model's outcome, and the text says so. The lookup JSON has reason codes for unsupported cases (`unsupported_reasons`) and the IDs of failing fixtures (`failing_fixtures`). The text shows neither, and links the page that lists both. The matrix is loaded once per source and process with a 3-second timeout.
 
-Try it offline with the December snapshot:
+Try it offline with the January 1, 2027 snapshot:
 
 ```sh
-uv run --offline canitoolcall matrix --results results/2026-12-17
+uv run --offline canitoolcall matrix --results results/2027-01-01
 uv run --offline python examples/client_diagnostic.py deepseek-ai/DeepSeek-V3.2 \
   --engine llamacpp --engine-version a25c9865 --matrix site/_build/matrix.json
 uv run --offline python examples/client_diagnostic.py mistralai/Devstral-Small-2-24B-Instruct-2512 \
@@ -89,7 +89,7 @@ def replay(matrix_url: str, engine: str, model: str) -> dict | None:
     }
 ```
 
-`model_row` holds `status`, `counts` and `evidence.basis` (`direct`, `shared`, `mixed` or `unscored`). Check `disputed` too: when its `headline_withheld` is true there is no verdict, and `status` reads `unsupported`. On the December snapshot, this function returned the same status, counts, basis and page as `diagnose()` for the three commands above.
+`model_row` holds `status`, `counts` and `evidence.basis` (`direct`, `shared`, `mixed` or `unscored`). Check `disputed` too: when its `headline_withheld` is true there is no verdict, and `status` reads `unsupported`. On the January 1, 2027 snapshot, this function returned the same status, counts, basis and page as `diagnose()` for the three commands above.
 
 ### Inside LangChain (untested)
 
@@ -101,7 +101,7 @@ for bad in response.invalid_tool_calls:
     found = diagnose(
         bad["error"] or "Malformed tool call",
         engine="vllm",
-        engine_version="0.34.0",
+        engine_version="0.36.0",
         model="Qwen/Qwen3-8B",
         matrix="site/_build/matrix.json",
     )

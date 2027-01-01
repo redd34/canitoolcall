@@ -256,7 +256,7 @@ def test_called_names_are_found_in_every_format() -> None:
             found = scan_calls(f.family, f.raw_output, offered).names
             called = {c.name for c in f.expected.tool_calls}
             seen[f.family] = seen.get(f.family, False) or bool(called & set(found))
-    assert len(seen) == 12
+    assert len(seen) == 13
     assert [family for family, ok in seen.items() if not ok] == []
 
 

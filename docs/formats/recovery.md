@@ -57,7 +57,7 @@ why in `notes`. Merging two calls into one is a wrong value under any reading.
 
 | Fixture | vLLM | SGLang | llama.cpp | Ollama |
 |---|---|---|---|---|
-| `glm/glm47-missing-last-close-arg-value` | fail: drops the last argument | fail | fail: leaks `</tool_call>` into the value | pass at `7af3931`. The first version of [ollama#18663](https://github.com/ollama/ollama/pull/18663) (`42c45ae`) rejected it, a regression. `6a6a3cf2` passes (replayed 2027-01-01) |
+| `glm/glm47-missing-last-close-arg-value` | fail: drops the last argument | fail | fail: leaks `</tool_call>` into the value | pass at `7af3931` and v0.40.26. The first version of [ollama#18663](https://github.com/ollama/ollama/pull/18663) (`42c45ae`) rejected it, a regression. `6a6a3cf2` passes (replayed 2027-01-01) |
 | `qwen3-xml/bug-missing-close-parameter-before-function` | fail: `{}` non-streaming | pass | fail | fail |
 | `qwen3-xml/vllm-coder-missing-close-parameter` | soft_pass | soft_pass | fail | fail |
 
@@ -130,6 +130,11 @@ judged by `expected` instead.
 
 Confirmed by the [2026-11-15 snapshot](../../results/2026-11-15/README.md): the other 15 cells are `soft_pass`.
 
+Two of these fixtures, `qwen3-hermes/bug-sglang-30480-truncated-at-opener` and `kimi/k3-vllm-truncated-tools`, accept
+only `no_tool_calls`. Since 2027-01-01, the checks fail them when a marker reaches content in any mode (`no_leakage` in the
+[spec](../../spec/README.md#checks)), so three cells of the table above are now `fail`: the first
+fixture on vLLM and SGLang, and the second on llama.cpp. The first one also fails on vLLM Rust, which the table leaves out.
+
 This resolves the six vLLM cases in `vllm-malformed-content-recovery-contract` and `vllm-harmony-recovery-newline`
 from [#13](https://github.com/redd34/canitoolcall/pull/13).
 
@@ -171,6 +176,18 @@ stays `fail`. Its triage moves from `untriaged_discrepancy` to a finding under t
 first call, under the section 2 rule on complete calls. It was the only `expected_error` fixture whose cut follows a
 complete call. Every other malformed fixture with `expected` is a section 1 case with an unambiguous extent, and every
 other `expected_error` fixture's `accept` list already follows sections 2 and 4.
+
+## How later bug reports were judged
+
+Six fixtures added on 2027-01-01 from public reports, with the reasoning for each expected value.
+
+| Fixture | Expected | Why |
+|---|---|---|
+| `qwen3-xml/bug-q36-missing-tool-call-opener` | the call | Only the opener is missing. `<function=NAME>` names an offered tool, and the parameter, the function and the call are all closed, so nothing has to be guessed. The same reading as `qwen3-xml/bug-coder-missing-tool-call-opener`. |
+| `gemma4/bug-ollama-20578-doubled-string-delimiter` | the call | The value is closed by its own `<\|"\|>`. Read as the start of a new string, the second `<\|"\|>` would swallow the closing brackets and leave the call open at `<tool_call\|>`. Dropping it is the only reading in which the call closes. |
+| `gemma4/bug-ollama-20898-command-as-name`, `gemma4/bug-ollama-20898-command-with-call-ending` | no call (`expected_error`) | The tool the model meant is never named, so any call would be a guess. Passing the text on, dropping it and raising are all accepted: the report calls an error better than a silent empty reply, and asks for an error that carries the text. |
+| `qwen3-hermes/bug-tool-call-mention-in-reasoning` | the reasoning up to `</think>`, then the call | `</think>` is present, and the official template splits a turn there. The `<tool_call>` before it is followed by prose, not by a JSON object. This differs from `qwen3-xml/llamacpp-q35-call-inside-think`, where a whole call follows and `</think>` never comes. |
+| `qwen3-hermes/bug-missing-outer-brace` | no call (`expected_error`) | The format says the body is a JSON object, and this body is not JSON. Judged like `deepseek/vllm-v3-malformed-missing-brace`. Read literally, section 1 could ask for recovery here, because `</tool_call>` ends the unclosed object and the arguments are complete. If the contract is widened to broken JSON, change both fixtures together. |
 
 ## Follow-up work
 

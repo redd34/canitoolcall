@@ -236,6 +236,7 @@ def test_module_does_not_import_sglang() -> None:
         ("minimax", "MiniMaxAI/MiniMax-M2", "minimax-m2", "minimax"),
         ("minimax", "MiniMaxAI/MiniMax-M3", "minimax-m3", "minimax-m3"),
         ("minimax", "MiniMaxAI/MiniMax-M3.1-Flash", "minimax-m3", "minimax-m3"),
+        ("qwen4", "Qwen/Qwen4-35B-A3B", "qwen4", "qwen4"),
     ],
 )
 def test_parser_mapping(family: str, model: str, tool_parser: str, reasoning_parser: str | None) -> None:
@@ -281,6 +282,7 @@ def test_every_family_slug_is_mapped() -> None:
         "mistral",
         "gemma4",
         "nemotron",
+        "qwen4",
     }
     assert set(PARSERS) == slugs
 

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import case_headline, case_phrase, counts_line, freshness_flag, headline, legend, partial, version_date %}
+{% from "_macros.html" import case_headline, case_phrase, counts_line, freshness_flag, headline, legend, partial, version_date, vllm_frontend_note %}
 {% set fe = freshness.engines %}
 {% set attention = fe|dictsort|selectattr("1.status", "ne", "fresh")|list + fe|dictsort|selectattr("1.status", "eq", "fresh")|selectattr("1.last_attempt", "in", ["failed", "withheld"])|list %}
 {% block main %}
@@ -14,6 +14,9 @@
 See <a href="#freshness-h">Freshness</a>.</p>
 {% endif %}
 {% include "_finder.html" %}
+{% if findings %}
+<p class="lede">Is a tool call broken? See <a href="{{ root }}findings/index.html">known parser bugs by symptom</a>.</p>
+{% endif %}
 
 {% if not matrix.runs %}
 <section class="empty" aria-labelledby="empty-h">
@@ -32,6 +35,7 @@ Select a cell for fixture evidence, expected parses and replay commands.</p>
 <p class="lede">Each cell shows its status, then how many tested cases match the expected parse, soft passes included.
 Ordinary cases are complete, well-formed outputs. Cut-off and malformed output is counted apart, but a failure in either makes the status <em>fail</em>.
 The checks below the counts did not pass strictly on every case.</p>
+{% if matrix.runs|selectattr("engine.name", "in", ["vllm", "vllm_rust"])|list %}{{ vllm_frontend_note() }}{% endif %}
 <div class="scroll" role="region" aria-labelledby="grid-h" tabindex="0">
 <table class="grid">
   <caption>Status and case counts per family and engine version. Select a cell for the failing fixtures.</caption>

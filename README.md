@@ -14,6 +14,8 @@
 
 [![Find a model in the December 17 matrix. Gemma 4 parallel calls on SGLang 1.0.0 show one failure and two passes.](https://raw.githubusercontent.com/redd34/canitoolcall/main/docs/img/matrix.png)](https://redd34.github.io/canitoolcall/)
 
+*Screenshot from December 17, 2026. The live matrix is newer.*
+
 <a id="using-it"></a>
 
 ## Two commands
@@ -72,27 +74,27 @@ For example, SGLang 1.0.0 parsed [three Gemma 4 weather calls](docs/gemma4-strea
 
 ## Latest results
 
-The [December 17 snapshot](results/2026-12-17/README.md) covers 588 fixtures across six engines. This table is that snapshot. The [live matrix](https://redd34.github.io/canitoolcall/) runs the newer [pins below](https://github.com/redd34/canitoolcall#families-and-engines), so some counts differ.
+The [January 1 snapshot](results/2027-01-01/README.md) covers 662 fixtures across six engines, replayed on macOS. This table is that snapshot. vLLM Rust is not in it. The [live matrix](https://redd34.github.io/canitoolcall/) is replayed every night on Linux and includes it.
 
 <!-- BEGIN generated:results-table (uv run python scripts/coverage_facts.py) -->
 | Engine | Version | Pass | Soft pass | Fail | Error | Unsupported |
 |---|---|---:|---:|---:|---:|---:|
-| vLLM | 0.34.0 | 346 | 102 | 138 | 0 | 2 |
-| SGLang | 1.0.0 | 310 | 94 | 152 | 0 | 32 |
-| llama.cpp | a25c9865 | 321 | 67 | 141 | 0 | 59 |
-| Ollama | 7af39318 | 243 | 31 | 32 | 0 | 282 |
-| HF transformers | 5.27.1 | 34 | 27 | 14 | 0 | 513 |
-| mlx-lm | 0.32.2 | 187 | 73 | 37 | 0 | 291 |
+| vLLM | 0.36.0 | 397 | 101 | 162 | 0 | 2 |
+| SGLang | 1.0.1 | 381 | 91 | 158 | 0 | 32 |
+| llama.cpp | a25c9865 | 322 | 69 | 145 | 0 | 126 |
+| Ollama | 0.40.26 | 304 | 41 | 49 | 0 | 268 |
+| HF transformers | 5.27.1 | 68 | 28 | 22 | 0 | 544 |
+| mlx-lm | 0.32.2 | 200 | 113 | 46 | 0 | 303 |
 <!-- END generated:results-table -->
 
 - [`Soft pass` and `Unsupported`](https://github.com/redd34/canitoolcall#what-it-checks) are defined below.
 - Compare engines only on fixtures both support.
-- The 514 failing cases are not 514 bugs. Some are policy differences, and several can share a root cause. Triage is pending.
+- The 582 failing cases are not 582 bugs. Some are policy differences, and several can share a root cause. Triage is pending.
 - A family result can hide a model’s result. On Ollama, all 17 DeepSeek-V3.2 cases are unsupported.
-- 114 of these results are [disputed](spec/README.md#disputed-results-15). The table counts them as replayed. The live matrix leaves them out.
+- 50 of these results are [disputed](spec/README.md#disputed-results-15). The table counts them as replayed. The live matrix leaves them out.
 - Ollama and llama.cpp rows have [known limits](https://github.com/redd34/canitoolcall#coverage-limits).
 
-The latest root-cause analysis is the [November 15 triage](results/2026-11-15/triage.jsonl), for [five engines](results/2026-11-15/README.md), with older versions of vLLM, SGLang and transformers.
+The latest root-cause analysis is the [November 15 triage](results/2026-11-15/triage.jsonl), for [five engines](results/2026-11-15/README.md), with older versions of vLLM, SGLang, Ollama and transformers.
 
 ### Reported upstream
 
@@ -105,7 +107,7 @@ flowchart TB
     T["Official chat-template<br/>renders"] --> F
     E["Engine test-suite<br/>cases"] --> F
     B["Public bug<br/>reports"] --> F
-    F["Fixture (616 total, each with provenance)<br/>raw output · token ids · tools · expected parse"]
+    F["Fixture (662 total, each with provenance)<br/>raw output · token ids · tools · expected parse"]
     F --> N["Parse once,<br/>non-streaming"]
     F --> K["Stream it, split 8 ways<br/>one · special · token · 5 seeded random"]
     N --> P["Each engine's own parser code<br/>vLLM · vLLM Rust · SGLang · llama.cpp · Ollama · transformers · mlx-lm<br/>pinned versions · offline · no GPU · no weights"]
@@ -161,18 +163,20 @@ Lookup exits 0 even when the status is `fail`, so scripts must read the JSON. Se
 
 ## Families and engines
 
-- **Model families:** `qwen3-hermes`, `qwen3-xml`, `gpt-oss`, `deepseek`, `kimi`, `glm`, `minimax`, `llama`, `mistral`, `gemma4`, `nemotron` and `seed-oss`. Each has format notes with their sources in [`docs/formats/`](docs/formats/README.md).
+- **Model families:** `qwen3-hermes`, `qwen3-xml`, `gpt-oss`, `deepseek`, `kimi`, `glm`, `minimax`, `llama`, `mistral`, `gemma4`, `nemotron`, `seed-oss` and `qwen4`. Each has format notes with their sources in [`docs/formats/`](docs/formats/README.md).
 - **Engine pins in this checkout**
 
   | Engine | Version |
   |---|---|
-  | vLLM | 0.35.0 |
-  | vLLM Rust | 0.35.0 (Linux only; `vllm serve` uses it only with `VLLM_USE_RUST_FRONTEND=1`; not in the committed snapshot yet) |
+  | vLLM | 0.36.0 (Python frontend, the one plain `vllm serve` uses in this version) |
+  | vLLM Rust | 0.36.0 (Rust frontend; Linux only; `vllm serve` uses it only with `VLLM_USE_RUST_FRONTEND=1` or `auto`; not in the committed snapshot) |
   | SGLang | 1.0.1 |
   | llama.cpp | `a25c9865` |
   | HF transformers | 5.27.1 |
-  | Ollama | `7af39318` (built-in parsers) |
+  | Ollama | 0.40.26 (built-in and Go template parsers) |
   | mlx-lm | 0.32.2 (needs mlx: macOS arm64, or Linux through the `mlx-cpu` wheels) |
+
+On vLLM's main branch the default is now `auto`, which sends many text-only models to the Rust frontend. [What changes for your model](docs/vllm-rust-frontend.md) lists the differences we measured and how to opt out.
 
 [`docs/DESIGN.md`](docs/DESIGN.md) explains how each adapter runs its engine's parser.
 
@@ -188,7 +192,7 @@ uv run canitoolcall run --engine vllm   # writes results/vllm-<version>.json
 uv run canitoolcall matrix              # renders site/_build/index.html from results/*.json
 ```
 
-`canitoolcall matrix --results results/2026-12-17` renders the [six-engine snapshot](results/2026-12-17/README.md) offline.
+`canitoolcall matrix --results results/2027-01-01` renders the [six-engine snapshot](results/2027-01-01/README.md) offline.
 
 ## For engine maintainers: vendor the fixtures
 
@@ -201,16 +205,16 @@ Each failure’s page in the matrix has a diff, the parser configuration and a c
 ## Coverage limits
 
 - Offline replay has not been compared systematically with live engines.
-- Ollama results for Qwen3, DeepSeek-V3.1, Devstral-Small-2 and Magistral-Small-2509 use built-in parsers that the Ollama library models do not select. Those models can behave differently.
+- Ollama results describe the Ollama library’s build of a model. Other builds can use another parser. Results at `7af39318` for Qwen3 and DeepSeek-V3.1, and all results for Devstral-Small-2 and Magistral-Small-2509, used built-in parsers that the library models do not select. Nemotron-3-Ultra has only a cloud build there, so its Ollama results, shared from Nemotron-3.5-Lightning, do not apply to it.
 - llama.cpp replay does not apply the server’s tool grammar, so some failing inputs could not occur on a live server.
 - Results that these two limits put in doubt are labelled [disputed](spec/README.md#disputed-results-15).
-- The llama.cpp and Ollama pins date from September 2026.
+- The llama.cpp pin dates from September 2026.
 - The MiniMax M3 fixtures cover the template’s default thinking mode only ([#4](https://github.com/redd34/canitoolcall/issues/4)).
 - Hosted providers are not in the matrix. You can [probe one](docs/probing-providers.md).
 
 ## FAQ
 
-**Which names does lookup accept?** A Hugging Face repository ID or a family slug such as `qwen3-hermes`. For part of a model name, an Ollama tag (`qwen3:8b`) or most quantized builds, lookup gives no result but lists the repository IDs it could mean. For an unknown model it lists tested relatives, which are not a result for that model. For Qwen3, DeepSeek-V3.1, Devstral-Small-2 and Magistral-Small-2509 on Ollama, read the [coverage limits](https://github.com/redd34/canitoolcall#coverage-limits) first.
+**Which names does lookup accept?** A Hugging Face repository ID or a family slug such as `qwen3-hermes`. For part of a model name, an Ollama tag (`qwen3:8b`) or most quantized builds, lookup gives no result but lists the repository IDs it could mean. For an unknown model it lists tested relatives, which are not a result for that model. For Qwen3, DeepSeek-V3.1, Devstral-Small-2, Magistral-Small-2509 and Nemotron-3-Ultra on Ollama, read the [coverage limits](https://github.com/redd34/canitoolcall#coverage-limits) first.
 
 **Can I show a badge?** Yes. Copy the [badge](spec/README.md#badges) snippet from a cell or model page. On a model card, use the model badge. A family badge can overstate what was tested.
 

@@ -73,10 +73,10 @@ def test_archived_reports_match_original_hashes() -> None:
         assert lines == manifest.read_text(encoding="utf-8").splitlines()
 
 
-@pytest.mark.parametrize("snapshot", sorted((ROOT / "results").glob("20*")), ids=lambda p: p.name)
-def test_pre_identity_snapshots_read_identity_as_unknown(snapshot: Path) -> None:
+@pytest.mark.parametrize("snapshot", ["2026-09-25", "2026-11-15", "2026-12-17"])
+def test_pre_identity_snapshots_read_identity_as_unknown(snapshot: str) -> None:
     """Schema 0.1 reports predate the run identity: every identity field loads as unknown."""
-    runs = load_results(snapshot)
+    runs = load_results(ROOT / "results" / snapshot)
     assert runs
     for run in runs:
         r = run.run

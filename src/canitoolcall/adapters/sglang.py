@@ -33,7 +33,7 @@ server runs it for ``/v1/chat/completions``:
    are decoded and accumulated OpenAI-client style. Both paths get the finish
    reason, because a detector can record a call it dropped and the server then
    answers with an error (``ToolCallParseError``; in 1.0.1 only the Qwen4
-   detector, which is not mapped here). Tool parsing is skipped
+   detector does this). Tool parsing is skipped
    once ``_answer_started`` (only response-template reasoning parsers set it).
    Both calls get the response's wire (``chat_wire.new_response``): OpenAI's
    shape, except for Kimi-K3, whose encoding adapter (``serving_kimi_k3.py``,
@@ -132,6 +132,7 @@ PARSERS: dict[str, tuple[ParserRule, ...]] = {
         ParserRule("Qwen3-Coder", "qwen3_coder", None),
         ParserRule("*", "qwen3_coder", "qwen3"),
     ),
+    "qwen4": (ParserRule("Qwen4", "qwen4", "qwen4"),),
     "gpt-oss": (ParserRule("*", "gpt-oss", "gpt-oss"),),
     "deepseek": (
         ParserRule("DeepSeek-V4.1", "deepseekv41", "deepseek-v41"),  # sglang#39665, first released in 0.5.21
@@ -603,7 +604,8 @@ class SglangAdapter(Adapter):
         srv.is_gpt_oss = hf_config.model_type == "gpt_oss"
         srv.is_gemma4 = hf_config.model_type in ("gemma4", "gemma4_text", "gemma4_unified")
         srv.is_minimax_m3 = hf_config.model_type == "minimax_m3_vl"
-        srv.is_qwen4_tokenizer = srv.uses_qwen4_thinking_kwargs = False  # no Qwen4 family here
+        srv.is_qwen4_tokenizer = any(c.__name__.startswith("Qwen4Tokenizer") for c in type(ctx.tokenizer).__mro__)
+        srv.uses_qwen4_thinking_kwargs = srv.is_qwen4_tokenizer or rule.reasoning_parser == "qwen4"
         mistral_utils = _mod("sglang.srt.hf_transformers.mistral_utils")
         srv._uses_mistral_common_tokenizer = mistral_utils.is_mistral_common_tokenizer(ctx.tokenizer)
         srv.chat_encoding_spec = srv._resolve_chat_encoding_spec()

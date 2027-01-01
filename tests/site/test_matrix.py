@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from canitoolcall.adapters.vllm import VllmAdapter
 from canitoolcall.cli import EXIT_ERROR, EXIT_OK, main
 from canitoolcall.fixtures import fixtures_digest, load_fixtures
 from canitoolcall.lookup import lookup
@@ -421,6 +422,18 @@ def test_render_site(tmp_path: Path, sample_fixtures_dir: Path) -> None:
     sg = (out / cell_path("sglang", "0.5.20", "qwen3-hermes")).read_text(encoding="utf-8")
     assert "worker timed out" in sg
     assert "<code>special</code> skipped for 1 fixture(s): adapter does not expose special token ids" in cell_html
+
+
+def test_vllm_pages_name_the_frontend(tmp_path: Path, sample_fixtures_dir: Path) -> None:
+    out = tmp_path / "site"
+    runs = [*_sample_runs(), _run("vllm_rust", cases=(_failing_case(),))]
+    render_site(_write(tmp_path, runs), out, fixtures_dir=sample_fixtures_dir)
+    # When the pin moves, check again which frontend plain `vllm serve` uses.
+    note = f"<code>vllm serve</code> uses in every release up to {VllmAdapter.pinned_version}."
+    pages = {p.relative_to(out).as_posix(): note in p.read_text(encoding="utf-8") for p in out.glob("cells/**/*.html")}
+    assert note in (out / "index.html").read_text(encoding="utf-8")
+    assert {name.split("/")[1] for name in pages} == {"vllm", "vllm_rust", "sglang"}
+    assert all(shown == ("/vllm" in name) for name, shown in pages.items()), pages
 
 
 def test_digest_match_is_reported(tmp_path: Path, sample_fixtures_dir: Path) -> None:
@@ -1053,6 +1066,7 @@ def test_matrix_json_has_per_model_counts_from_fixture_models() -> None:
             "pass_rate": 1.0,
             "unsupported_reasons": [],
             "failing_fixtures": [],
+            "findings": [],
             "evidence": {
                 "basis": basis,
                 "reference_models": ["org/A"],
@@ -1068,6 +1082,7 @@ def test_matrix_json_has_per_model_counts_from_fixture_models() -> None:
         # A reason without a recorded code that is not a known legacy message stays unknown.
         "unsupported_reasons": [{"code": "unknown", "reason": "no parser", "count": 2}],
         "failing_fixtures": [],
+        "findings": [],
         "evidence": {"basis": "unscored", "reference_models": ["org/B"], "direct": skipped, "shared": empty},
     }
     assert fam["unsupported_reasons"] == fam["models"]["org/B"]["unsupported_reasons"]

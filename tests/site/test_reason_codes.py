@@ -1,6 +1,6 @@
 """Unsupported reason codes on real examples: adapters, worker, runner, reports, matrix.json and lookup.
 
-Each example is a fixture that the 2026-12-17 snapshot recorded as ``unsupported``.
+Each example is a fixture that the 2027-01-01 snapshot recorded as ``unsupported``.
 The adapters run here without their engines: ``supports`` never imports one.
 """
 
@@ -25,25 +25,32 @@ from canitoolcall.results import REASON_CODES, CaseResult, RunResults, Status, l
 from canitoolcall.runner import evaluate
 
 REPO = Path(__file__).resolve().parents[2]
-SNAPSHOT = REPO / "results" / "2026-12-17"
+SNAPSHOT = REPO / "results" / "2027-01-01"
+LEGACY = REPO / "results" / "2026-12-17"  # the last snapshot written before reports had codes
 CORPUS = default_fixtures_dir()
 
 EXAMPLES: dict[str, tuple[str, str]] = {
     # code: (engine, fixture id). The reasons are the ones recorded in the snapshot.
     "missing_parser": ("mlx_lm", "deepseek/vllm-v3-single-call-cut-before-call-end"),
-    "unmapped_route": ("ollama", "llama/l3-vllm-parameters-key-cut-after-name"),  # legacy template route
+    "unmapped_route": ("sglang", "seed-oss/truncated-second-parallel-call"),
     "unavailable_assets": ("llamacpp", "llama/l4-vllm-pythonic-no-call"),  # no authoritative Llama 4 template
     "unsupported_assumption": ("vllm", "gpt-oss/vllm-sequential-calls"),  # stop_token_ignored
 }
 
 pytestmark = pytest.mark.skipif(
-    not SNAPSHOT.is_dir() or not CORPUS.is_dir(), reason="needs the committed snapshot and fixture corpus"
+    not SNAPSHOT.is_dir() or not LEGACY.is_dir() or not CORPUS.is_dir(),
+    reason="needs the committed snapshots and fixture corpus",
 )
 
 
 @pytest.fixture(scope="module")
 def runs() -> dict[str, RunResults]:
     return {r.engine.name: r for r in load_results(SNAPSHOT)}
+
+
+@pytest.fixture(scope="module")
+def legacy_runs() -> dict[str, RunResults]:
+    return {r.engine.name: r for r in load_results(LEGACY)}
 
 
 @pytest.fixture(scope="module")
@@ -58,7 +65,7 @@ def _adapter(engine: str, gguf_dir: Path) -> Adapter:
 
 def _recorded(runs: dict[str, RunResults], engine: str, fixture_id: str) -> CaseResult:
     case = next(c for c in runs[engine].cases if c.fixture_id == fixture_id)
-    assert case.status is Status.UNSUPPORTED and case.reason_code is None  # written before codes existed
+    assert case.status is Status.UNSUPPORTED
     return case
 
 
@@ -75,15 +82,21 @@ def test_codes_are_the_documented_set() -> None:
 
 @pytest.mark.parametrize("code", sorted(EXAMPLES))
 def test_real_example_through_adapter_worker_runner_and_report(
-    code: str, runs: dict[str, RunResults], corpus: tuple[dict[str, Fixture], dict[str, Family]], tmp_path: Path
+    code: str,
+    runs: dict[str, RunResults],
+    legacy_runs: dict[str, RunResults],
+    corpus: tuple[dict[str, Fixture], dict[str, Family]],
+    tmp_path: Path,
 ) -> None:
     engine, fixture_id = EXAMPLES[code]
     fixtures, families = corpus
     fixture, family = fixtures[fixture_id], families[fixtures[fixture_id].family]
     recorded = _recorded(runs, engine, fixture_id)
 
-    # The old report classifies by its exact legacy message.
-    assert recorded.unsupported_code() == legacy_reason_code(recorded.reason) == code
+    assert recorded.unsupported_code() == recorded.reason_code == code
+    # The old report has no code and classifies by its exact legacy message.
+    old = _recorded(legacy_runs, engine, fixture_id)
+    assert old.reason_code is None and old.unsupported_code() == legacy_reason_code(old.reason) == code
 
     # The adapter states the same code for the same reason (classified at the source).
     reply = replay(_adapter(engine, tmp_path), fixture, family, [ChunkStrategy.parse("one")])
@@ -124,13 +137,13 @@ def test_llamacpp_missing_vocab_gguf_is_unavailable_assets(
     assert recorded.unsupported_code() == "unavailable_assets"
 
 
-def test_every_snapshot_reason_classifies_like_the_adapter_that_wrote_it(
-    runs: dict[str, RunResults], corpus: tuple[dict[str, Fixture], dict[str, Family]], tmp_path: Path
+def test_every_legacy_reason_classifies_like_the_adapter_that_wrote_it(
+    legacy_runs: dict[str, RunResults], corpus: tuple[dict[str, Fixture], dict[str, Family]], tmp_path: Path
 ) -> None:
     """The legacy text fallback never guesses: it agrees with each adapter's own code for the same message."""
     fixtures, families = corpus
     compared: dict[str, int] = {}
-    for engine, run in runs.items():
+    for engine, run in legacy_runs.items():
         adapter = _adapter(engine, tmp_path)
         for case in run.cases:
             if case.status is not Status.UNSUPPORTED:
@@ -145,7 +158,7 @@ def test_every_snapshot_reason_classifies_like_the_adapter_that_wrote_it(
             if not support and support.reason == case.reason:
                 assert support.code == case.unsupported_code(), (engine, case.fixture_id)
                 compared[engine] = compared.get(engine, 0) + 1
-    assert set(compared) == set(runs)  # every engine of the snapshot contributed
+    assert set(compared) == set(legacy_runs)  # every engine of the snapshot contributed
 
 
 def test_unknown_stays_unknown_and_recorded_codes_win() -> None:

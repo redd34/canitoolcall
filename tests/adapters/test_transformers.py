@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -34,6 +35,7 @@ from canitoolcall.adapters.base import REMOTE_CODE_ALLOWLIST, ReplayInput
 from canitoolcall.adapters.transformers import (
     FAMILY_REPOS,
     PINNED_REPOS,
+    SUBFOLDERS,
     StreamAccumulator,
     TransformersAdapter,
     exception_text,
@@ -49,6 +51,7 @@ ROOT = repo_root() or Path(__file__).resolve().parents[2]
 GEMMA = "google/gemma-4-E2B-it"
 GEMMA_REV = PINNED_REPOS[GEMMA]
 QWEN38 = "Qwen/Qwen3.8-27B"
+QWEN36 = "Qwen/Qwen3.6-35B-A3B"
 QWEN38_FIXTURE_REV = "1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0"
 STRATEGIES = [s.id for s in DEFAULT_STRATEGIES]
 
@@ -69,8 +72,8 @@ def test_supports_mapped_repos(family: str, repo: str) -> None:
     assert TransformersAdapter().supports(family, repo)
 
 
-def test_qwen38_is_mapped_at_the_revision_that_ships_its_template() -> None:
-    assert FAMILY_REPOS["qwen3-xml"] == {QWEN38}
+def test_qwen3_xml_is_mapped_at_the_revision_that_ships_its_template() -> None:
+    assert FAMILY_REPOS["qwen3-xml"] == {QWEN38, QWEN36}
     assert PINNED_REPOS[QWEN38] == "37561816e66b5b9153b1b64c10968c18c1e6f4a0"
 
 
@@ -101,9 +104,11 @@ def test_qwen_reason_names_the_templates_built_into_serve(family: str, model: st
 
 
 def test_family_map_only_lists_pinned_repos() -> None:
-    assert set(FAMILY_REPOS) == {"gemma4", "qwen3-xml"}
+    assert set(FAMILY_REPOS) == {"gemma4", "qwen3-xml", "qwen4"}
     assert all(r in PINNED_REPOS for repos in FAMILY_REPOS.values() for r in repos)
     assert all(len(rev) == 40 for rev in PINNED_REPOS.values())
+    row = next(x for x in (ROOT / "docs/DESIGN.md").read_text("utf-8").splitlines() if x.startswith("| transformers |"))
+    assert all("Gemma 4" in row if r in FAMILY_REPOS["gemma4"] else r.split("/")[1] in row for r in PINNED_REPOS)
 
 
 def test_resolve_tokenizer_prefers_fixture_pin() -> None:
@@ -171,6 +176,11 @@ def test_prefetch_hf_covers_the_adapters_pinned_revisions() -> None:
     assert set(prefetch_hf.ADAPTER_TEST_PINS) <= set(pins)
     assert ("zai-org/GLM-4.5-Air", "a24ceef6ce4f3536971efe9b778bdaa1bab18daa") in pins
     assert {"tokenizer.json", "tokenizer_config.json"} <= set(prefetch_hf.ALLOW)
+    # Either script may fill the cache first, and an offline load needs every file in the folder.
+    gguf_vocab = (ROOT / "scripts" / "engines" / "gguf_vocab.sh").read_text(encoding="utf-8")
+    for folder in SUBFOLDERS.values():
+        assert f"{folder}/*" in prefetch_hf.ALLOW
+        assert f'"{folder}/*",' in gguf_vocab
 
 
 def _fake_hub(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, files: Mapping[tuple[str, str], bytes]) -> None:
@@ -219,6 +229,37 @@ def test_load_reads_the_template_at_the_pinned_revision_and_guards_the_tokenizer
         _fake_hub(monkeypatch, tmp_path, broken)
         with pytest.raises(RuntimeError, match=message):
             TransformersAdapter()._load(raw)
+
+
+def test_qwen4_is_loaded_from_its_tokenizer_compat_folder(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The root tokenizer is remote code without a response_template."""
+    repo = "Qwen/Qwen4-35B-A3B"
+    asked: list[Any] = []
+    template = {"fields": {"content": {"content": "text"}}}
+
+    def read(path: str, *_a: Any, **_k: Any) -> io.BytesIO:
+        return io.BytesIO(json.dumps({"response_template": template}).encode())
+
+    def from_pretrained(path: str) -> SimpleNamespace:
+        asked.append(path)
+        return SimpleNamespace(chat_template="x", response_template=template)
+
+    def hf_hub_download(repo: str, name: str, revision: str) -> str:
+        asked.append(name)
+        return name
+
+    engines = {
+        "huggingface_hub": SimpleNamespace(
+            hf_hub_download=hf_hub_download,
+            snapshot_download=lambda repo, revision, allow_patterns: f"/snap/{revision}",
+        ),
+        "transformers": SimpleNamespace(AutoTokenizer=SimpleNamespace(from_pretrained=from_pretrained)),
+    }
+    monkeypatch.setattr(transformers_adapter, "_engine", engines.__getitem__)
+    monkeypatch.setattr(transformers_adapter, "open", read, raising=False)
+    raw = ReplayInput("qwen4/x", "qwen4", repo, "", tokenizer=TokenizerPin(repo, PINNED_REPOS[repo]))
+    assert TransformersAdapter()._load(raw).template == template
+    assert asked == ["tokenizer-compat/tokenizer_config.json", f"/snap/{PINNED_REPOS[repo]}/tokenizer-compat"]
 
 
 # --------------------------------------------------------------------------
@@ -559,27 +600,27 @@ def test_gemma4_corpus_replays_without_harness_errors(engine_python_for: Path) -
         w.close()
 
 
-def _corpus_qwen38() -> tuple[dict[str, Any], list[dict[str, Any]]]:
+def _corpus_qwen3_xml() -> tuple[dict[str, Any], list[dict[str, Any]]]:
     d = ROOT / "fixtures" / "qwen3-xml"
     fam = json.loads((d / "family.json").read_text(encoding="utf-8"))
-    recs = [rec for p in sorted(d.glob("*.jsonl")) for _, rec in read_jsonl(p) if rec["models"][0] == QWEN38]
+    recs = [rec for p in sorted(d.glob("*.jsonl")) for _, rec in read_jsonl(p) if rec["models"][0] in {QWEN38, QWEN36}]
     return fam, recs
 
 
 @pytest.mark.engine("transformers")
-def test_qwen38_replays_with_the_template_from_its_pinned_revision(engine_python_for: Path) -> None:
+def test_qwen3_xml_replays_with_the_template_from_its_pinned_revision(engine_python_for: Path) -> None:
     """Fixtures pin the tokenizer at a revision without a template; the template comes from PINNED_REPOS."""
-    fam, recs = _corpus_qwen38()
-    assert recs
+    fam, recs = _corpus_qwen3_xml()
+    assert {rec["models"][0] for rec in recs} == {QWEN38, QWEN36}
     w = Worker(engine_python_for)
     try:
         for rec in recs:
             reply = w.ask({"op": "replay", "fixture": rec, "family": fam, "strategies": STRATEGIES})
             assert reply["ok"], (rec["id"], reply.get("error"))
             assert reply["supported"], (rec["id"], reply)
-            cfg = reply["parser_config"]
-            assert cfg["response_template_source"] == f"{QWEN38}@{PINNED_REPOS[QWEN38]}:tokenizer_config.json"
-            assert cfg["tokenizer"] == f"{QWEN38}@{rec['tokenizer']['revision']}"
+            cfg, repo = reply["parser_config"], rec["models"][0]
+            assert cfg["response_template_source"] == f"{repo}@{PINNED_REPOS[repo]}:tokenizer_config.json"
+            assert cfg["tokenizer"] == f"{repo}@{rec['tokenizer']['revision']}"
             if rec["id"] == "qwen3-xml/q38-single-call":
                 # The template names the field reasoning_content (serve reads it via _REASONING_FIELDS).
                 want = {**rec["expected"], "exception": None}

@@ -1,6 +1,6 @@
 # My tool call broke
 
-Find your symptom, then follow the steps. The linked examples are parser failures on SGLang 1.0.0 that you can replay offline. SGLang 1.0.1 fixes [three calls become one](gemma4-streaming.md). The other two still fail there.
+Look for your symptom in the [known parser bugs](https://redd34.github.io/canitoolcall/findings/index.html), which say which tested versions fail and pass. If it is not there, find it below and follow the steps. The linked examples are parser failures on SGLang 1.0.0 that you can replay offline. SGLang 1.0.1 fixes [three calls become one](gemma4-streaming.md). The other two still fail there.
 
 | Symptom | Check first | Example |
 |---|---|---|
@@ -37,7 +37,7 @@ This reads the published matrix and does not contact your server. Compare the te
 - **"was not tested"** above the table means your model has the same chat template and tokenizer as the tested model shown.
 - **`unsupported`** means there is no verdict, not a pass.
 - **`disputed`** results are not counted, because we doubt that they describe a real server. The row says why. Test your own server instead.
-- **Ollama:** results describe a built-in parser. The library's Qwen3, DeepSeek-V3.1, Devstral-Small-2 and Magistral-Small-2509 [do not use one](DESIGN.md#known-fidelity-limits), so results for them do not apply to `ollama run`.
+- **Ollama:** results describe the Ollama library's build of a model. Results at `7af39318` for Qwen3 and DeepSeek-V3.1, and all results for Devstral-Small-2 and Magistral-Small-2509, used a parser the library model [does not select](DESIGN.md#known-fidelity-limits), so they do not apply to `ollama run`. Nor do the results for Nemotron-3-Ultra, which the library has only as a cloud model.
 
 If lookup fails with `CERTIFICATE_VERIFY_FAILED`, your Python may have no CA certificates. This can happen with the python.org build on macOS. Run its `Install Certificates.command`, or set `SSL_CERT_FILE=/etc/ssl/cert.pem`.
 
@@ -53,7 +53,7 @@ This sends 22 scripted requests, half of them streaming. Compare the `non-stream
 
 This is the model's text before a parser changes it. We have tried the vLLM and SGLang methods on [live servers](replay.md#on-live-servers) with one small model. The Ollama method comes from its documentation and source, and we have not run it.
 
-- **vLLM:** add `"return_token_ids": true` to the [chat request](https://github.com/vllm-project/vllm/blob/v0.35.0/docs/serving/online_serving/openai_compatible_server.md). Decode `choices[0].token_ids` with the model's tokenizer and `skip_special_tokens=False`.
+- **vLLM:** add `"return_token_ids": true` to the [chat request](https://github.com/vllm-project/vllm/blob/v0.36.0/docs/serving/online_serving/openai_compatible_server.md). Decode `choices[0].token_ids` with the model's tokenizer and `skip_special_tokens=False`.
 - **SGLang:** the same option works without streaming, and the IDs are in `choices[0].response_token_ids`.
 - **Ollama, with a `PARSER` line:** start the server with `OLLAMA_DEBUG=2` and look for `builtin parser input` in the [server log](https://docs.ollama.com/troubleshooting). The log then contains your model's replies.
 

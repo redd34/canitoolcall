@@ -140,7 +140,7 @@ For each fixture and engine, the runner produces one non-streaming parse and one
 | `expected_error` | the outcome is in `expected_error.accept` |
 | `stream_equals_nonstream` | every streaming result equals the non-streaming result (for `expected_error` fixtures, a recovered-text-only difference is `soft_pass`) |
 | `split_invariance` | all streaming results are equal to one another (with the same `expected_error` exception as the row above) |
-| `no_leakage` | no family marker appears in content, reasoning or argument strings unless `expected` contains it verbatim |
+| `no_leakage` | no family marker appears in content, reasoning or argument strings unless `expected` contains it verbatim (for `expected_error` fixtures, see below) |
 | `arguments_json` | every `arguments_raw` parses as a JSON object |
 | `arguments_schema` | every call's arguments validate against the tool's `parameters` schema, and the name is one of the offered tools |
 | `parallel_order` | the number of calls and their order of names match `expected` |
@@ -154,7 +154,7 @@ Check details (policy of `canitoolcall.checks`):
 - **Exceptions.** Two parses that raised are equal when the exception *type* matches; messages may differ.
 - **Cross-mode comparison of `expected_error` fixtures.** Text recovered from malformed or truncated output has no reference value. So when `stream_equals_nonstream` or `split_invariance` compares two parses of an `expected_error` fixture that return the same tool calls and the same exception type, and differ only in `content` or `reasoning_content`, the row is `soft_pass` with a detail starting `recovered text only`. A differing call or a differing raise is still `fail`, and `expected` fixtures are unaffected. See the [recovery contract](../docs/formats/recovery.md), section 3.
 - **`expected_error`.** A result is `content_passthrough` when its content equals `raw_output`. Equality after stripping surrounding whitespace also counts, but that alone gives `soft_pass`.
-- **`no_leakage`** also scans tool names and JSON object keys. For `expected_error` fixtures, markers in `content` are allowed, since passing the raw text through is a graceful outcome.
+- **`no_leakage`** also scans tool names and JSON object keys. For an `expected_error` fixture, markers in `content` are allowed only when `accept` lists `content_passthrough`. A fixture that leaves it out says that markup must not reach the client.
 - **`arguments_schema`.** A call whose arguments equal the expected arguments passes even if they violate the schema: the model emitted them, and the engine returned them faithfully. An invalid tool schema is a fixture problem and gives `error`.
 - **Synthetic streams** get rows like any other stream, but those rows never count toward the case status, and `split_invariance` leaves them out. `char:<seed>` is always synthetic. Multi-token strategies (`one`, `special`, `rand:<seed>:<max>` with `max` > 1) are synthetic for engines whose server emits one event per generated token (llama-server, Ollama, transformers `serve`, `mlx_lm.server`; the adapter's `tokens_per_step = "one"`), because those servers normally send one token per event. The results file lists them in `run.synthetic_strategies`.
 - **Skipped strategies.** When the worker cannot run a requested strategy for a case, the case lists it in `skipped_strategies` with the reason. Examples: `special` when the adapter doesn't expose special token ids, and `char:*` when the adapter has no text-delta path.
@@ -163,10 +163,10 @@ Check details (policy of `canitoolcall.checks`):
 
 An `unsupported` case keeps the adapter's free-text `reason` verbatim and adds a `reason_code`, which the adapter states in `Support(False, reason, code)`:
 
-| Code | Meaning | Example (2026-12-17 snapshot) |
+| Code | Meaning | Example (2027-01-01 snapshot) |
 |---|---|---|
 | `missing_parser` | The engine at the pin has no parser for this format or model. | mlx-lm 0.32.2 has no tool parser for the deepseek format. |
-| `unmapped_route` | The engine serves it, but this suite's adapter does not map or replay that route yet. | Ollama serves Llama through a Go template with the legacy tools parser, which the adapter does not cover. |
+| `unmapped_route` | The engine serves it, but this suite's adapter does not map or replay that route yet. | Ollama serves Qwen3-4B-Instruct-2507 through llama-server's own chat parser, which the adapter does not replay. |
 | `unavailable_assets` | An asset the replay needs, such as a chat template or a vocab GGUF, is unavailable. | llama.cpp has no authoritative Llama 4 chat template to derive its parser from. |
 | `unsupported_assumption` | The adapter does not implement the fixture's replay conditions (`assumes`, `finish`). | `stop_token_ignored` on the two gpt-oss sequences that continue after `<|call|>`. |
 | `unknown` | No code is known. | An adapter that states no code. |
@@ -240,9 +240,10 @@ Two runs are comparable fixture by fixture when they agree on `fixtures_digest`,
 | `families` | family slugs |
 | `family_info` | optional `{slug: {name, models}}` (display name, HF repo ids from `family.json` and the fixtures); present when the corpus was available at build time |
 | `aliases` | since 1.6, optional: untested repos with the same template and tokenizer as a tested model ([below](#aliases-16)) |
+| `findings` | since 1.6, optional: known bugs with a page on the site ([below](#findings-16)) |
 | `engines` | one entry per column: `name`, `version`, `commit`, `run_started_at`, `run_finished_at`, and since 1.4 `data`, the site-relative path of the published results file. Since 1.5 `version_date` (`{kind, date}`) says when that engine version came out: its first PyPI upload (`release`) or commit date (`commit`), in UTC. It is absent when we have not recorded it |
 | `freshness` | since 1.4: per engine, how old its evidence is and what the latest nightly attempt did (see below) |
-| `cells` | one per family and engine: `status` (worst over supported cases, see [disputed results](#disputed-results-15) for the exception), `counts` per status, `pass_rate` (strict pass over supported cases, `null` if none), `stress_failures`, per-check `checks`, `unsupported_reasons` (since 1.4, below), `run_at` (ISO 8601 time the run finished; pick an engine's newest version by this, not by the version string, which may be a commit hash), `page` (site-relative cell page), and optional `models`: `{repo: {status, counts, pass_rate, unsupported_reasons?, failing_fixtures?, evidence?, page?}}` over the cases whose fixture lists that repo in its `models` (a fixture listing several models counts for each; published only for a verified selection with complete model metadata) |
+| `cells` | one per family and engine: `status` (worst over supported cases, see [disputed results](#disputed-results-15) for the exception), `counts` per status, `pass_rate` (strict pass over supported cases, `null` if none), `stress_failures`, per-check `checks`, `unsupported_reasons` (since 1.4, below), `run_at` (ISO 8601 time the run finished; pick an engine's newest version by this, not by the version string, which may be a commit hash), `page` (site-relative cell page), and optional `models`: `{repo: {status, counts, pass_rate, unsupported_reasons?, failing_fixtures?, findings?, evidence?, page?}}` over the cases whose fixture lists that repo in its `models` (a fixture listing several models counts for each; published only for a verified selection with complete model metadata) |
 
 Versioning rule: adding optional fields is a minor bump; removing or renaming a field, or changing its meaning, is a major bump. Readers must ignore unknown fields and must reject an unknown major version.
 
@@ -284,6 +285,7 @@ The scenario table groups fixtures by expected calls and reasoning, with separat
 | `unsupported_reasons` | Why the scope's unsupported cases were not replayed (see "Unsupported reasons (1.4)"). |
 | `disputed` | What was left out of the scope's `status`, `counts` and `evidence`, and why (see "Disputed results (1.5)"). `null` when nothing is disputed, and for matrices older than 1.5. |
 | `failing_fixtures` | IDs of the model's failing fixtures (see "Failing fixtures (1.6)"). `null` when unknown: a family row, or a matrix older than 1.6. |
+| `findings` | Known bugs that some of this row's failures show, as `[{id, title, url}]` (see "Findings (1.6)"). `null` when unknown: a run with unverified fixtures, or a matrix older than 1.6. |
 | `version_date` | When the engine version came out, as `{kind, date}`, or `null` when unknown. |
 | `fixtures_digest_matches` | `true` for a verified run, `false` for a mismatch and `null` when unknown. |
 | `page_scope`, `url` | The destination is a model page when available. Older model rows may still link to a family page. |
@@ -364,6 +366,14 @@ For a repo in the table, `lookup --json` and the MCP tool return the rows of `mo
 ### Failing fixtures (1.6)
 
 A model row's `failing_fixtures` lists the IDs of its cases with status `fail`, sorted, at most 20. `counts.fail` is the total. Disputed cases are not in either. Each ID is on the row's `page`, and every result is in the file that `engines[].data` names.
+
+### Findings (1.6)
+
+A finding is a parser bug with a confirmed cause. Each one has a page with the symptom, cause, known workaround, upstream thread and a replay command. [`findings.json`](../src/canitoolcall/findings.json) is the source. It names the fixtures that show the bug and the engines where we confirmed the cause, but not where it fails now. The site works that out from the results each time it is built.
+
+The top-level `findings` is `[{id, title, page}]`. The `page` is `findings/<id>.html`. It has no engine version, and an `id` is never renamed or removed, so you can link to it. A bug that no tested version shows any more keeps its page, which then says so. A matrix built without the fixtures of a finding leaves it out.
+
+The `findings` of a cell or model row lists the `id`s that apply: the engine has a confirmed cause, and at least one of the finding's fixtures fails in that row and is not disputed. An empty list means no failure is explained, not that there is none. Another engine that fails the same fixture is shown on the page, but not listed in its row, because the cause may differ.
 
 ## `badges/`
 

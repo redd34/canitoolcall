@@ -90,6 +90,7 @@ def test_supports_mapped_models(family: str, model: str, parser: str) -> None:
         ("nemotron", "nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-BF16", "not a reference model"),
         ("mistral", "mistralai/Mistral-Small-3.2-24B-Instruct-2506", "infers no tool parser"),
         ("qwen3-hermes", "Qwen/Qwen3-235B-A22B", "not a reference model"),
+        ("qwen4", "Qwen/Qwen4-35B-A3B", "no qwen4_moe model"),
     ],
 )
 def test_supports_declines_honestly(family: str, model: str, why: str) -> None:

@@ -315,6 +315,8 @@ class MlxLmAdapter(Adapter):
                 "(mlx_lm.tokenizer_utils._infer_tool_parser), so mlx_lm.server returns calls as content",
                 "missing_parser",
             )
+        if family == "qwen4":  # recheck at the next pin
+            return Support(False, "mlx-lm 0.32.2 cannot load Qwen4: it has no qwen4_moe model", "missing_parser")
         if models is None:
             return Support(
                 False,

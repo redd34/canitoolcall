@@ -332,6 +332,32 @@ ITEMS: list[Item] = [
         "(the 'one' chunking strategy replays exactly that).",
     ),
     Item(
+        "bug-type-function-key-first",
+        "l33",
+        '{"type": "function", "name": "define_word", "parameters": {"word": "ephemeral"}}',
+        [
+            tool(
+                "define_word",
+                "Dictionary definition of a word.",
+                {
+                    "word": {"type": "string"},
+                    "language": {"type": "string", "description": "Dictionary language; defaults to English"},
+                },
+                ["word"],
+            )
+        ],
+        issue(
+            "https://github.com/vllm-project/vllm/issues/77210",
+            "issue opened 2026-12-23",
+            "Quoted from the issue: the output of Llama-3.3-70B-Instruct, without its <|eom_id|> stop token.",
+        ),
+        ["single-call", "regression", "x-parameters-key", "x-extra-type-key", "x-eom-terminator"],
+        expected=exp(None, ("define_word", {"word": "ephemeral"})),
+        notes="The template asks for name and parameters only. Meta's prompt-format doc shows the extra 'type' key "
+        "after <|python_tag|> (l3-meta-python-tag-type-function). In the issue, vLLM's Rust frontend returned 132 of "
+        "135 calls as content and the Python frontend none.",
+    ),
+    Item(
         "bug-leading-underscore-identifier",
         "l4",
         "[search(_limit=5)]",

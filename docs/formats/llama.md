@@ -49,7 +49,7 @@ Rendered from llama.cpp's copy `models/templates/meta-llama-Llama-3.1-8B-Instruc
   So in the wild, raw output can be any of:
   - bare JSON
   - `<|python_tag|>` + JSON
-  - JSON with an extra `"type": "function"` key
+  - JSON with an extra `"type": "function"` key, also without `<|python_tag|>` ([vllm#77210](https://github.com/vllm-project/vllm/issues/77210), Llama 3.3 70B)
   - `<|eom_id|>` or `<|eot_id|>` as the terminator
 - **Built-in tools** (3.1 docs) use Python call syntax after `<|python_tag|>`, e.g. `<|python_tag|>brave_search.call(query="latest price of 1oz gold")<|eom_id|>`.
 
@@ -114,10 +114,10 @@ Token IDs were not verified because the tokenizers are gated.
 
 | Engine | JSON format | Pythonic format |
 |---|---|---|
-| vLLM v0.35.0 | `llama3_json`, `llama4_json` (both `LlamaJsonEngineToolParser`, `vllm/tool_parsers/llama_json_engine_tool_parser.py`, grammar `vllm/parser/llama_json.py`: `TOOL_START = "<\|python_tag\|>"`, which it prepends when the output starts with `{`; calls are a `;`-separated sequence). vllm#63569 moved them to the parser engine; v0.30.0 had `Llama3JsonToolParser` in `vllm/tool_parsers/llama_tool_parser.py`. | `pythonic` (`PythonicToolParser`), `llama4_pythonic` (`Llama4PythonicToolParser`) |
+| vLLM v0.36.0 | `llama3_json`, `llama4_json` (both `LlamaJsonEngineToolParser`, `vllm/tool_parsers/llama_json_engine_tool_parser.py`, grammar `vllm/parser/llama_json.py`: `TOOL_START = "<\|python_tag\|>"`, which it prepends when the output starts with `{`; calls are a `;`-separated sequence). vllm#63569 moved them to the parser engine; v0.30.0 had `Llama3JsonToolParser` in `vllm/tool_parsers/llama_tool_parser.py`. | `pythonic` (`PythonicToolParser`), `llama4_pythonic` (`Llama4PythonicToolParser`) |
 | SGLang v1.0.1 | `llama3` (`Llama32Detector`, bot `"<\|python_tag\|>"`, separator `";"`) | `pythonic` (`PythonicDetector`) |
 | llama.cpp v0.5.0 | PEG, from template (test templates above) | same |
-| Ollama v0.34.4 | generic template-driven `tools/` detection; no dedicated Llama parser in `model/parsers/` | same |
+| Ollama v0.40.26 | `tools` parser. The library's Llama 3.x templates have no tag, so a call is found only when the text starts with `{`, after any whitespace or hidden special token such as `<\|python_tag\|>` | not asked for: the library's Llama 4 template asks for a JSON list |
 
 There are no reasoning parsers: Llama has no reasoning channel.
 
@@ -153,7 +153,7 @@ The `meta-llama/llama-models` repo licence is reported by GitHub as "Other" (NOA
 
 ## Fixtures in this repo
 
-`fixtures/llama/` (34 fixtures) is built by `uv run --script scripts/fixtures/llama/build.py`. The build is deterministic and never touches the gated meta-llama repos.
+`fixtures/llama/` (35 fixtures) is built by `uv run --script scripts/fixtures/llama/build.py`. The build is deterministic and never touches the gated meta-llama repos.
 
 **Mirrors (verified by the build):**
 - **Template:** `unsloth/Llama-3.3-70B-Instruct@99cd0d2` `chat_template.jinja` is byte-identical to llama.cpp's copy of the HF template. The build checks this against llama.cpp `a25c9865` on every run.
@@ -167,7 +167,7 @@ The `meta-llama/llama-models` repo licence is reported by GitHub as "Other" (NOA
 | `l3-render.jsonl` | Llama 3.3 template (renders checked identical for the 3.1-8B and 3.2-3B templates) |
 | `recorded.jsonl` | "Model Response Format" blocks of Meta's `llama3_3` and `llama4` prompt-format docs @ `0e0b8c5`, checked verbatim against the doc by the build, plus a token-prefix truncation |
 | `truncated.jsonl` | a token prefix of a render |
-| `imported.jsonl` | vLLM v0.30.0 and SGLang v0.5.20 tests (Apache-2.0), plus SGLang #35562 and vLLM #48294 and #56840 |
+| `imported.jsonl` | vLLM v0.30.0 and SGLang v0.5.20 tests (Apache-2.0), plus SGLang #35562 and vLLM #48294, #56840 and #77210 |
 
 Notes:
 - **Syntax is selected by `models[0]`:** Llama-3* uses JSON and Llama-4* uses pythonic. Meta's docs also show Llama 3.2/3.3 emitting *pythonic* lists when the system prompt asks for them. These are not included, because a family/model key cannot select a different parser for the same model. A per-fixture variant would be needed.

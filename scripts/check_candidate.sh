@@ -21,8 +21,8 @@ uv run --frozen ruff format --check src tests scripts examples
 uv run --frozen mypy
 uv run --frozen canitoolcall validate
 uv run --frozen pytest -q
-snapshot="$work/source/results/2026-12-17"
-# vllm_rust was added after this snapshot. Drop the option when a newer snapshot is committed.
+snapshot="$work/source/results/2027-01-01"
+# This snapshot has no vllm_rust report. Drop the option when a snapshot that has one is committed.
 uv run --frozen python scripts/validate_nightly.py --results "$snapshot" --predates vllm_rust
 uv build --build-constraints scripts/build-constraints.txt --out-dir "$work/packages"
 uvx --constraints scripts/build-constraints.txt twine check --strict "$work"/packages/*

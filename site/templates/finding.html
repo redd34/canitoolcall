@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% set page_description = finding.symptom|replace("`", "")|truncate(200) %}
+{% macro row(r) -%}
+{{ r.engine|engine }} {{ r.version }}
+{%- endmacro %}
+{% macro listed(rows, empty) -%}
+{% for r in rows %}
+{{ row(r) }}{% if r.failing %} <span class="muted">({{ r.failing|length }} of {{ r.failing|length + r.passing|length }} case{{ "s" if r.failing|length + r.passing|length != 1 }}{{ ", only when streaming" if r.stream_only }})</span>{% elif r.passing and r.passing|length < finding.fixtures|length %} <span class="muted">({{ r.passing|length }} of {{ finding.fixtures|length }} cases tested)</span>{% elif r.disputed %} <span class="muted">({{ r.disputed }} disputed)</span>{% endif %}{{ " · " if not loop.last }}
+{%- else %}<span class="muted">{{ empty }}</span>{% endfor %}
+{%- endmacro %}
+{% macro cases(links) -%}
+{% for c in links %}<a href="{{ root }}{{ c.href }}"><code>{{ c.id }}</code></a>{% if not loop.last %}, {% endif %}{% else %}<span class="muted">none</span>{% endfor %}
+{%- endmacro %}
+{% set failing = results.fails + results.other %}
+{% set tested = failing + results.passes %}
+{% block title %}{{ finding.title }} · CanIToolCall{% endblock %}
+{% block main %}
+<nav aria-label="Breadcrumb" class="crumbs">
+  <ol>
+    <li><a href="{{ root }}index.html">Matrix</a></li>
+    <li><a href="{{ root }}findings/index.html">Findings</a></li>
+    <li aria-current="page">{{ finding.id }}</li>
+  </ol>
+</nav>
+<h1>{{ finding.title }}</h1>
+<p class="lede">{{ finding.symptom|ticks }}</p>
+<dl class="meta">
+  <dt>Fails in</dt><dd>{{ listed(results.fails, "no tested version any more" if tested else "not tested in these results") }}</dd>
+  {% if results.other %}<dt>Also fails in</dt><dd>{{ listed(results.other, "") }}. We have not confirmed the same cause there.</dd>{% endif %}
+  <dt>Passes in</dt><dd>{{ listed(results.passes, "no tested version") }}</dd>
+  {% if results.unknown %}<dt>No verdict</dt><dd>{{ listed(results.unknown, "") }}</dd>{% endif %}
+</dl>
+<p class="muted">This page lists the versions in the current results and is rebuilt with them (built <time datetime="{{ generated_at }}">{{ generated_at|date }}</time>).
+The results come from offline replays of fixed outputs through each engine's own parser. They do not show how often a model writes such output.</p>
+
+<section aria-labelledby="cause-h">
+<h2 id="cause-h">Cause</h2>
+<dl class="meta">
+  {% for name, c in finding.causes.items() %}
+  <dt>{{ name|engine }}</dt><dd>{{ c.text|ticks }} <span class="muted">Checked on {{ c.checked }}.</span></dd>
+  {% endfor %}
+</dl>
+{% if finding.note %}<p class="lede">{{ finding.note|ticks }}</p>{% endif %}
+</section>
+
+<section aria-labelledby="workaround-h">
+<h2 id="workaround-h">Workaround</h2>
+{% set streamed = results.fails|selectattr("stream_only")|list %}
+{% for r in streamed %}
+<p class="lede">On {{ row(r) }} these cases fail only when streaming. Without streaming they parse correctly.</p>
+{% endfor %}
+{% if finding.workaround %}
+<p class="lede">{{ finding.workaround.text|ticks }} <a href="{{ finding.workaround.url }}">Source</a>.</p>
+{% else %}
+<p class="lede">We know of no {{ "other " if streamed }}workaround that we can cite.</p>
+{% endif %}
+</section>
+
+<section aria-labelledby="results-h">
+<h2 id="results-h">Tested versions</h2>
+{% if tested %}
+<div class="scroll" role="region" aria-labelledby="results-h" tabindex="0">
+<table>
+  <caption>Select a case for the raw output, the expected parse and what the engine returned. Unsupported and disputed cases are not listed.</caption>
+  <thead><tr><th scope="col">Engine</th><th scope="col">Tested</th><th scope="col">Failing cases</th><th scope="col">Passing cases</th></tr></thead>
+  <tbody>
+  {% for r in tested %}
+    <tr>
+      <th scope="row">{{ row(r) }}</th>
+      <td><time datetime="{{ r.run_at }}">{{ r.run_at|date }}</time></td>
+      <td>{{ cases(r.failing) }}</td>
+      <td>{{ cases(r.passing) }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<p class="muted">A passing case can still differ in the whitespace around text or reasoning.</p>
+{% else %}
+<p>No engine in these results gave a verdict on these cases.</p>
+{% endif %}
+</section>
+
+<section aria-labelledby="upstream-h">
+<h2 id="upstream-h">Upstream</h2>
+<p>{% for url in finding.upstream %}<a href="{{ url }}">{{ url|thread }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>
+<p class="muted">Their states, and the date we last checked them, are in <a href="https://github.com/redd34/canitoolcall/blob/main/docs/upstream-reports.md">upstream reports</a>.</p>
+</section>
+
+{% set engine = (failing or results.passes or [{"engine": finding.causes|first}])[0].engine %}
+<section aria-labelledby="replay-h">
+<h2 id="replay-h">Replay it</h2>
+<p>From a <a href="https://github.com/redd34/canitoolcall#readme">checkout</a>. This needs no GPU and no model weights. For another engine, change <code>{{ engine }}</code> in both commands.</p>
+<pre class="repro"><code>bash scripts/engines/{{ engine }}.sh
+uv run canitoolcall run --engine {{ engine }}{% for id in finding.fixtures %} --id {{ id }}{% endfor %} --observed all --out results/repro</code></pre>
+</section>
+{% endblock %}

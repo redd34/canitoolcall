@@ -1,6 +1,7 @@
 # DeepSeek (V3/R1 → V3.1 → V3.2 → V4 → V4.1), slug `deepseek`
 
-**Models, newest first (HF, 2026-09-25):**
+**Models, newest first (HF, 2026-09-25; the 1017 and 1214 updates were added on 2027-01-01):**
+- DeepSeek-V4.1-Flash-1214 (2026-12-12) and V4.1-Flash-1017 (2026-10-17). Their encoders differ from V4.1-Flash's, but render the V4.1 fixtures to the same text and token IDs. The exception is `v41-marker-in-arguments` on 1214, which no longer encodes marker text inside a value as control tokens
 - DeepSeek-V4.1-Flash (2026-09-10)
 - DeepSeek-V4-Flash-0731, V4-Flash-DSpark, V4-Flash and V4-Pro (2026-04…07)
 - DeepSeek-V3.2 (2025-12)
@@ -162,7 +163,7 @@ The V3.2, V4 and V4.1 encoders also include `parse_message_from_completion_text`
 
 ## Engine parser mapping
 
-| Sub-format | vLLM v0.35.0 tool / reasoning | SGLang v1.0.1 tool / reasoning |
+| Sub-format | vLLM v0.36.0 tool / reasoning | SGLang v1.0.1 tool / reasoning |
 |---|---|---|
 | V3 / R1 | `deepseek_v3` / `deepseek_r1` | `deepseekv3` / `deepseek-r1` |
 | V3.1 | `deepseek_v31` / `deepseek_v3` | `deepseekv31` / `deepseek-v3` |
@@ -174,7 +175,7 @@ The V3.2, V4 and V4.1 encoders also include `parse_message_from_completion_text`
 
 Other engines:
 - **llama.cpp v0.5.0:** PEG, from template. Test templates: `deepseek-ai-DeepSeek-V3.1.jinja`, `-V3.2.jinja`, `-V4.jinja`, `-V4-Flash-0731.jinja`. These are llama.cpp-authored, since there is no upstream Jinja for V3.2+.
-- **Ollama v0.34.4:** `deepseek3`.
+- **Ollama v0.40.26:** the library's V3.1 uses the `tools` parser with the tag `<｜tool▁calls▁begin｜>` from its Go template. It looks for a tool name and then a JSON object. If the arguments have a key `name` at any level and no `arguments` or `parameters` key beside it, the call is lost ([ollama#16932](https://github.com/ollama/ollama/issues/16932)). A built-in `deepseek3` parser exists, but the library model does not select it. `deepseek-v41` is for V4.1, whose safetensors models run on Ollama's MLX runner. The adapter does not replay that runner, so V4.1 is `unsupported`.
 
 **Fixture sources (Apache-2.0):**
 - `vllm/tests/tool_parsers/test_deepseekv3_tool_parser.py`, `test_deepseekv31_tool_parser.py`, `test_deepseekv32_tool_parser.py`, `test_deepseekv4_tool_parser.py`

@@ -70,6 +70,8 @@ def test_supports(tmp_path: Path) -> None:
     assert a.supports("qwen3-hermes", "Qwen/Qwen3-0.6B")
     sup = a.supports("falcon", "tiiuae/falcon-7b")
     assert not sup and "falcon" in (sup.reason or "")
+    sup = a.supports("qwen4", "Qwen/Qwen4-35B-A3B")
+    assert not sup and "pre-tokenizer 'qwen4'" in (sup.reason or "")
 
     # llama.cpp's converter rejecting the model -> unsupported, with its own words
     (tmp_path / "org--new.vocab.error.json").write_text(

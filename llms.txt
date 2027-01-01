@@ -13,9 +13,10 @@ Use it to answer "will this model's tool calls parse correctly on this engine?",
 - `evidence.basis` says where the scored cases come from: this model (`direct`), another model with the same format (`shared`), both (`mixed`) or none (`unscored`). Do not claim direct coverage on shared evidence.
 - `unsupported` means the case was not replayed. `unsupported_reasons` says why. It is not a failure or a pass.
 - `disputed` lists verdicts left out of `status` and `counts` because they may not describe a real server, with reasons. Report it. If `headline_withheld` is true there is no verdict, whatever `counts` says.
-- Ollama rows for Qwen3, DeepSeek-V3.1, Devstral-Small-2 and Magistral-Small-2509 replay a built-in parser that the Ollama library models do not select. Do not apply them to `ollama run`. Matrix schema 1.5 labels them `disputed`; older versions of `lookup` show them as `unsupported`. See [known limits](https://github.com/redd34/canitoolcall/blob/main/docs/DESIGN.md#known-fidelity-limits).
+- Ollama rows for Devstral-Small-2 and Magistral-Small-2509, and rows at version `7af39318` for Qwen3 and DeepSeek-V3.1, replay a built-in parser that the Ollama library models do not select. Nemotron-3-Ultra rows are shared from Nemotron-3.5-Lightning, and the library has Ultra only as a cloud model. Do not apply them to `ollama run`. Matrix schema 1.5 labels them `disputed`; older versions of `lookup` show them as `unsupported`. See [known limits](https://github.com/redd34/canitoolcall/blob/main/docs/DESIGN.md#known-fidelity-limits).
 
 ## Other tasks
+- Known parser bugs by symptom, with the tested versions that fail and pass: [findings](https://redd34.github.io/canitoolcall/findings/index.html). `lookup` lists the ones that apply to a row as `findings`.
 - A tool call is broken: start from the symptom in [troubleshooting](https://github.com/redd34/canitoolcall/blob/main/docs/troubleshooting.md), or use the read-only [diagnostic skill](https://github.com/redd34/canitoolcall/blob/main/skills/canitoolcall-diagnose/SKILL.md).
 - Test a live server: `uvx canitoolcall probe --base-url http://localhost:11434/v1 --model qwen3:8b`. It sends requests, so use it only on a server the user named. Share `--summary-json` output and keep detailed `--json` reports private. See the [probe reference](https://github.com/redd34/canitoolcall/blob/main/docs/probe.md).
 - Test a server in GitHub Actions: `uses: redd34/canitoolcall@v0` ([docs](https://github.com/redd34/canitoolcall/blob/main/docs/github-action.md)).
@@ -23,6 +24,7 @@ Use it to answer "will this model's tool calls parse correctly on this engine?",
 - Check whether a parser bug is already reported before filing it: [upstream reports](https://github.com/redd34/canitoolcall/blob/main/docs/upstream-reports.md).
 - Tell a parser fault from a model fault, from a checkout: `uv run canitoolcall replay --engine sglang --request request.json --response response.json [--json]` replays one captured reply offline (vLLM and SGLang). Exit 0 means no problem found, not that the values are right. The output contains the captured text, so keep it private ([guide](https://github.com/redd34/canitoolcall/blob/main/docs/replay.md)).
 - Compare two engine versions, from a checkout: `uv run canitoolcall compare BASE HEAD [--model REPO] [--json]`. Exit 1 means a case regressed or lost its verdict, 2 means the runs cannot be compared ([guide](https://github.com/redd34/canitoolcall/blob/main/docs/comparing-versions.md)).
+- Tell which frontend `vllm serve` uses (Python or Rust) and what parses differently: [vLLM's Rust frontend](https://github.com/redd34/canitoolcall/blob/main/docs/vllm-rust-frontend.md).
 - Verify an upstream parser fix PR, from a checkout: `uv run python scripts/verify_upstream_pr.py --engine sglang --pr <N> --family <slug>` ([guide](https://github.com/redd34/canitoolcall/blob/main/AGENTS.md#verify-an-upstream-fix-pr)).
 
 ## Docs

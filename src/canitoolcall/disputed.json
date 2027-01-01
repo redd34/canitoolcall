@@ -95,8 +95,10 @@
         "7af39318"
       ],
       "fixtures": [
+        "qwen3-hermes/bug-missing-outer-brace",
         "qwen3-hermes/bug-sglang-30480-truncated-at-opener",
         "qwen3-hermes/bug-sglang-30480-truncated-mid-arguments",
+        "qwen3-hermes/bug-tool-call-mention-in-reasoning",
         "qwen3-hermes/empty-arguments-no-thinking",
         "qwen3-hermes/empty-arguments-thinking",
         "qwen3-hermes/instruct2507-empty-arguments",
@@ -177,16 +179,45 @@
       "url": "https://github.com/redd34/canitoolcall/blob/main/docs/DESIGN.md#known-fidelity-limits"
     },
     {
-      "id": "ollama-mistral-shared-route",
+      "id": "ollama-glm-5.3-route",
       "engine": "ollama",
       "engine_versions": [
         "7af39318"
+      ],
+      "fixtures": [
+        "glm/glm53-no-call",
+        "glm/glm53-parallel-same-tool",
+        "glm/glm53-schema-coercion",
+        "glm/glm53-single-call"
+      ],
+      "reason": "The replay uses Ollama's glm-4.7 parser. At this pin Ollama does not select a built-in parser for GLM-5.3.",
+      "url": "https://github.com/redd34/canitoolcall/blob/main/docs/DESIGN.md#known-fidelity-limits"
+    },
+    {
+      "id": "ollama-mistral-shared-route",
+      "engine": "ollama",
+      "engine_versions": [
+        "7af39318",
+        "0.40.26"
       ],
       "models": [
         "mistralai/Devstral-Small-2-24B-Instruct-2512",
         "mistralai/Magistral-Small-2509"
       ],
       "reason": "These cases replay Ollama's built-in ministral parser for another model. The Ollama library's devstral-small-2 and magistral models name no built-in parser and take another route.",
+      "url": "https://github.com/redd34/canitoolcall/blob/main/docs/DESIGN.md#known-fidelity-limits"
+    },
+    {
+      "id": "ollama-nemotron-3-ultra-route",
+      "engine": "ollama",
+      "engine_versions": [
+        "7af39318",
+        "0.40.26"
+      ],
+      "models": [
+        "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16"
+      ],
+      "reason": "These cases replay Ollama's built-in Nemotron parser for Nemotron-3.5-Lightning. The Ollama library has Nemotron-3-Ultra only as a cloud model: the local Ollama forwards the request and runs no parser on the output.",
       "url": "https://github.com/redd34/canitoolcall/blob/main/docs/DESIGN.md#known-fidelity-limits"
     },
     {
