@@ -56,7 +56,7 @@ def test_registered_and_pinned() -> None:
 
 
 def test_parser_table_only_names_mlx_lm_parsers() -> None:
-    known = {"json_tools", "qwen3_coder", "glm47", "gemma4", "kimi_k2", "kimi_k3", "mistral"}
+    known = {"json_tools", "qwen3_coder", "glm47", "gemma4", "kimi_k2", "kimi_k3", "minimax_m2", "mistral"}
     assert set(FAMILY_PARSERS) <= set(SLUGS)
     assert {p for models in FAMILY_PARSERS.values() for p in models.values()} <= known
 
@@ -70,6 +70,7 @@ def test_parser_table_only_names_mlx_lm_parsers() -> None:
         ("gemma4", "google/gemma-4-31B-it", "gemma4"),
         ("kimi", "moonshotai/Kimi-K2-Instruct-0905", "kimi_k2"),
         ("kimi", "moonshotai/Kimi-K3", "kimi_k3"),
+        ("minimax", "MiniMaxAI/MiniMax-M2.1", "minimax_m2"),
         ("mistral", "mistralai/Mistral-7B-Instruct-v0.3", "mistral"),
         ("nemotron", "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16", "qwen3_coder"),
         ("nemotron", "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16", "qwen3_coder"),

@@ -92,6 +92,7 @@ FAMILY_PARSERS: dict[str, dict[str, str]] = {
         "moonshotai/Kimi-K2-Instruct-0905": "kimi_k2",
         "moonshotai/Kimi-K3": "kimi_k3",
     },
+    "minimax": {"MiniMaxAI/MiniMax-M2.1": "minimax_m2"},
     "mistral": {
         "mistralai/Mistral-7B-Instruct-v0.3": "mistral",
         "mistralai/Ministral-3-14B-Instruct-2512": "mistral",
@@ -112,7 +113,7 @@ FAMILY_PARSERS: dict[str, dict[str, str]] = {
 
 Found on 2026-11-19 by running ``mlx_lm.utils.load_tokenizer`` on each
 ``family.json`` reference model at its pinned revision (Llama: the fixtures'
-unsloth mirrors; Nemotron: 2026-12-21). The adapter re-checks the selection at
+unsloth mirrors; Nemotron: 2026-12-21; MiniMax: 2027-01-01). The adapter re-checks the selection at
 load time and fails as a harness error if it differs."""
 
 NO_TEMPLATE: frozenset[str] = frozenset(
