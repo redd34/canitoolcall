@@ -109,7 +109,7 @@ The EOS list is `<|endoftext|>`, `<|user|>` and `<|observation|>`. After tool ca
 | vLLM v0.36.0 | `glm45` and `glm47` **both** map to `Glm47MoeModelToolParser` (grammar `vllm/parser/glm47_moe.py`). It allows `\s*` between `</arg_key>` and `<arg_value>` and strips keys, but keeps values verbatim (a regex up to v0.34.0; v0.35.0 finds arguments with a linear-time scan, vllm#69637; v0.36.0 keeps the file as it was; no `glm` fixture changed status or output in either replay, 2026-12-21 and 2027-01-01). `supports_required_and_named = False`. | `glm45` / `glm47` (`Glm47MoeParserReasoningAdapter`) |
 | SGLang v1.0.1 | `glm` → `Glm4MoeDetector` (4.5/4.6; the tool-call parser name `glm45` was removed in v1.0.0, the reasoning parser keeps it); `glm47` → `Glm47MoeDetector` (4.7/5.x) | `glm45` |
 | llama.cpp v0.5.0 | PEG, from template. Test templates: `GLM-4.6.jinja`, `GLM-4.7-Flash.jinja` | same |
-| Ollama v0.40.26 | `glm-4.7` for GLM-4.7. `glm-5.3`, a variant of it, for GLM-5.3: `create/metadata.go` selects it only for safetensors imports, which run on the MLX runner. The adapter does not replay that runner, so GLM-5.3 is `unsupported` | built in |
+| Ollama v0.40.26 | `glm-4.7` for GLM-4.7. `glm-5.3`, a variant of it, for GLM-5.3: `create/metadata.go` selects it only for safetensors imports, which run on the MLX runner. The adapter does not replay that runner, and the library has GLM-5.3 only as a cloud model, so GLM-5.3 is `unsupported` | built in |
 
 **Official recommendation:** the GLM-4.7 model card uses `--tool-call-parser glm47 --reasoning-parser glm45 --enable-auto-tool-choice`.
 

@@ -6,6 +6,9 @@
 #   .engines/ollama/bin/ctcreplay  Go harness (harnesses/ollama/ctcreplay) linked
 #                                  against the pinned model/parsers package
 #   .engines/ollama/bin/ctc-detok  llama-server token rendering from vocab GGUFs
+#   .engines/ollama/templates/     Go templates of the library models that
+#                                  harnesses/ollama/routes.json puts on that route,
+#                                  by digest (made by scripts/engines/ollama_routes.py)
 #   .venvs/ollama/                 tiny interpreter for the adapter worker
 #                                  (the adapter is stdlib-only)
 #
@@ -13,7 +16,7 @@
 # scripts/engines/gguf_vocab.sh into .engines/gguf/<org>--<model>.vocab.gguf
 # (override the directory with CANITOOLCALL_GGUF_DIR).
 #
-# Requires: git, go (GOTOOLCHAIN=auto fetches the go.mod toolchain), cmake, a
+# Requires: git, curl, go (GOTOOLCHAIN=auto fetches the go.mod toolchain), cmake, a
 # C++17 compiler, uv.
 set -euo pipefail
 
@@ -53,8 +56,25 @@ test "$(git -C "$SRC" rev-parse HEAD)" = "$OLLAMA_REF"
 echo "== Go harness (cmd/ctcreplay)"
 mkdir -p "$SRC/cmd/ctcreplay"
 cp "$ROOT/harnesses/ollama/ctcreplay/main.go" "$SRC/cmd/ctcreplay/main.go"
+# Two unexported functions of package llm, copied unchanged from the same source.
+{
+  printf '// Copied from llm/llama_server.go by scripts/engines/ollama.sh.\npackage main\n\nimport "strings"\n\n'
+  awk '/^func (llamaServerPreservedTokensForToolTag|leadingSpecialTokenCandidate)\(/,/^}/' "$SRC/llm/llama_server.go"
+} > "$SRC/cmd/ctcreplay/tooltag.go"
 (cd "$SRC" && CGO_ENABLED=0 GOTOOLCHAIN=auto go build -trimpath \
   -ldflags "-X main.ollamaCommit=$OLLAMA_REF" -o "$BIN/ctcreplay" ./cmd/ctcreplay)
+
+echo "== Go templates of library models (harnesses/ollama/routes.json)"
+mkdir -p "$ENG/templates"
+awk -F'"' '$2=="tag"{split($4,t,":")} $2=="go_template"{d=$4} $2=="route"&&$4=="go_template"{print t[1], substr(d,8)}' \
+  "$ROOT/harnesses/ollama/routes.json" | sort -u -k2,2 | while read -r name hash; do
+  file="$ENG/templates/$hash"
+  [ -s "$file" ] && continue
+  curl -fsSL --retry 3 -o "$file.part" "https://registry.ollama.ai/v2/library/$name/blobs/sha256:$hash"
+  [ "$( (sha256sum "$file.part" 2>/dev/null || shasum -a 256 "$file.part") | cut -d' ' -f1)" = "$hash" ] \
+    || { echo "template of $name does not match $hash" >&2; exit 1; }
+  mv "$file.part" "$file"
+done
 
 LLAMA_TAG="$(tr -d '[:space:]' < "$SRC/LLAMA_CPP_VERSION")"
 echo "== llama.cpp @ $LLAMA_TAG (Ollama's LLAMA_CPP_VERSION)"

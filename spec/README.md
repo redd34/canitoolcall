@@ -166,7 +166,7 @@ An `unsupported` case keeps the adapter's free-text `reason` verbatim and adds a
 | Code | Meaning | Example (2026-12-17 snapshot) |
 |---|---|---|
 | `missing_parser` | The engine at the pin has no parser for this format or model. | mlx-lm 0.32.2 has no tool parser for the deepseek format. |
-| `unmapped_route` | The engine serves it, but this suite's adapter does not map or replay that route yet. | Ollama serves Llama through a Go template with the legacy tools parser, which the adapter does not cover. |
+| `unmapped_route` | The engine serves it, but this suite's adapter does not map or replay that route yet. | Ollama serves Qwen3-4B-Instruct-2507 through llama-server's own chat parser, which the adapter does not replay. |
 | `unavailable_assets` | An asset the replay needs, such as a chat template or a vocab GGUF, is unavailable. | llama.cpp has no authoritative Llama 4 chat template to derive its parser from. |
 | `unsupported_assumption` | The adapter does not implement the fixture's replay conditions (`assumes`, `finish`). | `stop_token_ignored` on the two gpt-oss sequences that continue after `<|call|>`. |
 | `unknown` | No code is known. | An adapter that states no code. |

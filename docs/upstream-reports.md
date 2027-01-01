@@ -46,7 +46,7 @@ The pull requests that fixed our two issues name them, but neither mentions this
 | [ollama#18354](https://github.com/ollama/ollama/issues/18354) | Gemma 4: a string placeholder collision loses the call. v0.40.26 returns an error, `7af39318` returned nothing | [`gemma4/many-strings-then-string-array`](../fixtures/gemma4/edge.jsonl) | fail | Open. Passes on `main` since [#20239](https://github.com/ollama/ollama/pull/20239) (merged 2026-12-29), not on v0.40.26. Older fix [#18355](https://github.com/ollama/ollama/pull/18355) is open and has conflicts | 2027-01-01 |
 | [ollama#18421](https://github.com/ollama/ollama/issues/18421) | qwen3-coder: numbers outside int64 change value | [`qwen3-xml/bug-coder-number-outside-int64`](../fixtures/qwen3-xml/imported.jsonl) | pass | Open, although the fixture passes on v0.40.26. It failed at `7af39318`. Fix [#18422](https://github.com/ollama/ollama/pull/18422) was closed unmerged. [#18341](https://github.com/ollama/ollama/pull/18341) is open and has conflicts. `main` also has [#21174](https://github.com/ollama/ollama/pull/21174), which keeps the exact number text and is not in v0.40.26 | 2027-01-01 |
 | [ollama#16075](https://github.com/ollama/ollama/pull/16075) (fix PR) | Gemma 4: marker text in a string ends the call | [`gemma4/marker-in-arguments`](../fixtures/gemma4/edge.jsonl) | fail | Open, with conflicts. The fixture passes on `main` since [#20239](https://github.com/ollama/ollama/pull/20239), not on v0.40.26 | 2027-01-01 |
-| [ollama#18340](https://github.com/ollama/ollama/pull/18340) (fix PR) | qwen3: marker text in a string ends the call | [`qwen3-hermes/marker-in-arguments`](../fixtures/qwen3-hermes/edge.jsonl) | fail | Closed unmerged. Its change moved to [#19563](https://github.com/ollama/ollama/pull/19563), which is open and has conflicts | 2027-01-01 |
+| [ollama#18340](https://github.com/ollama/ollama/pull/18340) (fix PR) | qwen3: marker text in a string ends the call | [`qwen3-hermes/marker-in-arguments`](../fixtures/qwen3-hermes/edge.jsonl) | pass, on the library model's `tools` parser. The built-in `qwen3` parser this PR changes failed it | Closed unmerged. Its change moved to [#19563](https://github.com/ollama/ollama/pull/19563), which is open and has conflicts | 2027-01-01 |
 
 "Passes on `main`" comes from an unofficial partial replay of `f612236e` on 2027-01-01. #20239 does not name these Gemma 4 threads, and they are still open. It also adds a grammar for Gemma 4 tool calls, which our replay does not apply.
 
@@ -87,6 +87,7 @@ Other people reported these. We have a matching fixture and have added nothing t
 | [sglang#40739](https://github.com/sgl-project/sglang/issues/40739) | [`qwen3-xml/bug-coder-text-after-call`](../fixtures/qwen3-xml/imported.jsonl) | fail | Closed by the inactivity bot. Fix [#40778](https://github.com/sgl-project/sglang/pull/40778) is open |
 | [ollama#18530](https://github.com/ollama/ollama/issues/18530) | [`qwen3-xml/bug-coder-missing-tool-call-opener`](../fixtures/qwen3-xml/imported.jsonl) | fail | Open. Fixes [#18532](https://github.com/ollama/ollama/pull/18532) (has conflicts), [#18538](https://github.com/ollama/ollama/pull/18538) and [#19764](https://github.com/ollama/ollama/pull/19764) are open |
 | [ollama#20898](https://github.com/ollama/ollama/issues/20898) | [`gemma4/vllm-malformed-no-brace`](../fixtures/gemma4/malformed.jsonl) | fail | Open. The fixture passed at `7af39318`. [#20239](https://github.com/ollama/ollama/pull/20239), on `main` and not in v0.40.26, adds a grammar meant to prevent it |
+| [ollama#16932](https://github.com/ollama/ollama/issues/16932) | [`deepseek/v31-nested-json`](../fixtures/deepseek/v31.jsonl) | fail | Open. The report is for devstral-small-2 and a parameter called `name`. Our fixture loses its call the same way, through a nested `name` key. Renaming that key brings the call back |
 
 Added with the fixtures of 2027-01-01. "Our result" here is a local replay on macOS arm64 that day, at the pins in [`coverage-facts.json`](coverage-facts.json). The states were read the same day.
 
@@ -145,7 +146,7 @@ The DeepSeek (L1) and Mistral (L5) notes come from replays on 2026-12-22 with a 
 
 | Finding | Fixture | Before filing | Draft |
 |---|---|---|---|
-| gpt-oss: marker text inside an argument raises `error parsing tool call` | [`gpt-oss/harmony-marker-in-arguments`](../fixtures/gpt-oss/rendered.jsonl) | [ollama#17638](https://github.com/ollama/ollama/issues/17638) (open) reports the same error. Check whether the cause is the same. Leave out qwen3: Ollama's library builds of it do not use the built-in parser we replayed. Gemma 4 and GLM are already reported above | O2, remainder |
+| gpt-oss: marker text inside an argument raises `error parsing tool call` | [`gpt-oss/harmony-marker-in-arguments`](../fixtures/gpt-oss/rendered.jsonl) | [ollama#17638](https://github.com/ollama/ollama/issues/17638) (open) reports the same error. Check whether the cause is the same. Leave out qwen3: Ollama's library builds of it do not use the built-in parser, and the one they use passes this case. Gemma 4 and GLM are already reported above | O2, remainder |
 | Gemma 4: output cut off inside a second call fails the request with `expected '{' in tool call`. Without streaming, the complete first call is lost. New since `7af39318` | [`gemma4/vllm-two-calls-cut-after-second-name`](../fixtures/gemma4/derived-truncated.jsonl) | The likely cause is [#20046](https://github.com/ollama/ollama/pull/20046) (not bisected). Four short searches on 2027-01-01 found no report. Replay `main` first: its parser has changed since v0.40.26 | none |
 
 ### transformers
@@ -183,7 +184,7 @@ These are classed as engine bugs in the [November triage](../results/2026-11-15/
 | `llamacpp-missing-close-corrupts-argument` | [`glm/glm47-missing-last-close-arg-value`](../fixtures/glm/truncated-malformed.jsonl) |
 | `llamacpp-truncated-drops-complete-call` | [`qwen3-hermes/vllm-two-calls-no-separator-cut-after-second-open`](../fixtures/qwen3-hermes/derived-truncated.jsonl) |
 | `ollama-missing-close-rejected` | [`qwen3-xml/bug-missing-close-parameter-before-function`](../fixtures/qwen3-xml/imported.jsonl) |
-| `ollama-malformed-json-raises` (qwen3, so see the note on qwen3 above) | [`qwen3-hermes/sglang-malformed-json-in-tags`](../fixtures/qwen3-hermes/malformed.jsonl) |
+| `ollama-malformed-json-raises` (at `7af39318` only: the library model's parser passes it) | [`qwen3-hermes/sglang-malformed-json-in-tags`](../fixtures/qwen3-hermes/malformed.jsonl) |
 | `transformers-gemma4-malformed-call-raises` | [`gemma4/vllm-malformed-no-brace`](../fixtures/gemma4/malformed.jsonl) |
 | `transformers-gemma4-content-overwritten` | [`gemma4/sglang-text-around-call`](../fixtures/gemma4/engine-tests.jsonl) |
 | `transformers-truncated-drops-complete-call` | [`gemma4/vllm-two-calls-cut-after-second-name`](../fixtures/gemma4/derived-truncated.jsonl) |

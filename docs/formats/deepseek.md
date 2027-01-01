@@ -175,7 +175,7 @@ The V3.2, V4 and V4.1 encoders also include `parse_message_from_completion_text`
 
 Other engines:
 - **llama.cpp v0.5.0:** PEG, from template. Test templates: `deepseek-ai-DeepSeek-V3.1.jinja`, `-V3.2.jinja`, `-V4.jinja`, `-V4-Flash-0731.jinja`. These are llama.cpp-authored, since there is no upstream Jinja for V3.2+.
-- **Ollama v0.40.26:** `deepseek3` parses the V3.1 format. `deepseek-v41` is for V4.1, whose safetensors models run on Ollama's MLX runner. The adapter does not replay that runner, so V4.1 is `unsupported`.
+- **Ollama v0.40.26:** the library's V3.1 uses the `tools` parser with the tag `<｜tool▁calls▁begin｜>` from its Go template. It looks for a tool name and then a JSON object. If the arguments have a key `name` at any level and no `arguments` or `parameters` key beside it, the call is lost ([ollama#16932](https://github.com/ollama/ollama/issues/16932)). A built-in `deepseek3` parser exists, but the library model does not select it. `deepseek-v41` is for V4.1, whose safetensors models run on Ollama's MLX runner. The adapter does not replay that runner, so V4.1 is `unsupported`.
 
 **Fixture sources (Apache-2.0):**
 - `vllm/tests/tool_parsers/test_deepseekv3_tool_parser.py`, `test_deepseekv31_tool_parser.py`, `test_deepseekv32_tool_parser.py`, `test_deepseekv4_tool_parser.py`

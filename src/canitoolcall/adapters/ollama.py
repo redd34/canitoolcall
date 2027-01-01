@@ -1,6 +1,7 @@
-"""Ollama adapter: replays fixtures through Ollama's real built-in output parsers
-(``model/parsers``, including the ``harmony`` handler) via two small compiled
-harnesses, reproducing Ollama's serving path at the pinned commit.
+"""Ollama adapter: replays fixtures through Ollama's real output parsers, built-in
+(``model/parsers``, including the ``harmony`` handler) or template-based (``tools``
+and ``thinking``), via two small compiled harnesses, reproducing Ollama's serving
+path at the pinned commit.
 
 It follows the adapter contract in docs/DESIGN.md. The harness sources live in
 ``harnesses/ollama/`` and ``scripts/engines/ollama.sh`` builds them into
@@ -33,13 +34,18 @@ How Ollama serves a chat at the pin, and what each part of this adapter mirrors:
    when the request has tools. Streams are accumulated OpenAI-client style,
    merging tool calls by index.
 
-Parser selection: see :data:`PARSER_RULES`. Models with no built-in parser at
-the pin (Kimi, Llama, GLM-4.5/4.6, older DeepSeek formats, most Mistral
-models) are served through a Go template with the legacy ``tools`` parser, or
-through llama-server's own chat parser (the ``llamacpp`` engine). Neither path
-is covered here, so those pairs are ``unsupported``. So are GLM-5.3 and
-DeepSeek-V4.1, whose built-in parsers run behind Ollama's MLX runner
-(:data:`MLX_RUNNER_MODELS`).
+Route selection: ``harnesses/ollama/routes.json`` records, per library model, the
+route Ollama's own selection code takes at the pin (made by
+``scripts/engines/ollama_routes.py`` from registry manifests, configs, Go templates
+and GGUF headers):
+
+- a built-in parser (:data:`PARSER_RULES`), replayed as above;
+- the model's Go template with the ``tools`` and ``thinking`` parsers, which read
+  their tags from that template. ``ctcreplay`` runs them as ``ChatHandler`` does,
+  and llama-server gets the tool-call tag's special token as ``preserved_tokens``;
+- llama-server's own chat parser, or a cloud model: ``unsupported``, each with its
+  reason. So are models the library has no tag for and no rule covers, and
+  :data:`MLX_RUNNER_MODELS`.
 """
 
 from __future__ import annotations
@@ -51,7 +57,8 @@ import re
 import subprocess
 import threading
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import IO, Any, ClassVar
 
@@ -82,45 +89,22 @@ class ParserRule:
     parser: str
     source: str
     """Why this parser: the Ollama library config or pinned source that assigns it."""
-    parser_if_thinking_off: str | None = None
-    """Parser to use when the fixture disables thinking (hybrid-thinking models)."""
 
 
 _LIB = "Ollama library model config (registry.ollama.ai, fetched 2027-01-01)"
 
 PARSER_RULES: tuple[ParserRule, ...] = (
-    ParserRule(
-        "qwen3-hermes",
-        r"Qwen3-.*Thinking-2507",
-        "qwen3-thinking",
-        "model/parsers/parsers.go: qwen3-thinking = Qwen3Parser{thinking support, thinking by default}",
-    ),
-    ParserRule(
-        "qwen3-hermes",
-        r"Qwen3-.*Instruct-2507",
-        "qwen3",
-        "create/metadata.go parserNameForIdentifier: qwen3 architectures -> qwen3 (no thinking)",
-    ),
-    ParserRule(
-        "qwen3-hermes",
-        r"Qwen3-",
-        "qwen3-thinking",
-        "hybrid Qwen3: qwen3-thinking when thinking is on (the Qwen3 parser that handles <think>), "
-        "qwen3 when the request disables thinking",
-        parser_if_thinking_off="qwen3",
-    ),
     ParserRule("qwen3-xml", r"Qwen3-Coder", "qwen3-coder", f"{_LIB}: qwen3-coder, qwen3-coder-next"),
     ParserRule("qwen3-xml", r"Qwen3\.[5-9]", "qwen3.5", f"{_LIB}: qwen3.5, qwen3.6; create/metadata.go qwen3_5"),
     ParserRule("gpt-oss", r"gpt-oss", "harmony", "server/routes.go shouldUseHarmony: gptoss family -> harmony"),
-    ParserRule(
-        "deepseek",
-        r"DeepSeek-V3\.1|DeepSeek-V3\.2-Exp",
-        "deepseek3",
-        "create/metadata.go: deepseek architectures -> deepseek3, which parses the V3.1 tool format",
-    ),
     ParserRule("glm", r"GLM-4\.7", "glm-4.7", f"{_LIB}: glm-4.7-flash; create/metadata.go glm4 -> glm-4.7"),
     ParserRule("gemma4", r"gemma-4", "gemma4", f"{_LIB}: gemma4"),
-    ParserRule("mistral", r"Ministral-3|/Devstral-2-", "ministral", f"{_LIB}: ministral-3, devstral-2"),
+    ParserRule(
+        "mistral",
+        r"Ministral-3|/Devstral-2-|/Mistral-Medium-3\.5",
+        "ministral",
+        f"{_LIB}: ministral-3, devstral-2, mistral-medium-3.5",
+    ),
     # Only the five repos whose templates docs/formats/nemotron.md checked; Nemotron-3.5-Bolt (Gemma 4 based),
     # 3.5-Super-VL, 3-Nano-Omni, the Base/GenRM and quantized repos match no rule. The library's
     # nemotron-3.5-lightning says nemotron-3.5-nano, which constructs the same Nemotron3NanoParser.
@@ -135,15 +119,29 @@ PARSER_RULES: tuple[ParserRule, ...] = (
 """First matching rule wins. Principle: the built-in parser Ollama ships for the
 model's output format, as the Ollama library configures it where a published
 model exists, else as ``create/metadata.go`` or ``ParserForName`` define it.
+Models that :func:`library_routes` puts on another route never reach these rules."""
 
-Known exception: the library's Qwen3 and DeepSeek-V3.1 models set no built-in
-parser, so those rules describe another route than ``ollama run`` takes
-(docs/DESIGN.md, "Known fidelity limits")."""
+NO_LIBRARY_MODEL_REASON = (
+    "the Ollama library had no tag we could match to the model these cases replay when the route table was made "
+    "(harnesses/ollama/routes.json), so there is no library route to replay"
+)
 
-UNSUPPORTED_REASON = (
-    "no built-in Ollama parser for this model at the pin; Ollama serves it through a Go template "
-    "with the legacy tools parser or through llama-server's native chat (see the llamacpp engine); "
-    "legacy template parser not covered"
+NATIVE_CHAT_REASON = (
+    "Ollama serves this library model through llama-server's own chat template and parser, not through its own; "
+    "this adapter does not replay that route (the llamacpp engine replays another llama.cpp build)"
+)
+
+CLOUD_REASON = (
+    "the Ollama library offers this model only as a cloud model: the local Ollama forwards the request "
+    "and runs no parser on the output"
+)
+
+OTHER_FORMAT_MODELS = re.compile(r"(^|/)Llama-4-", re.IGNORECASE)
+"""Library models whose Go template asks for a tool-call format their fixtures do not use."""
+
+OTHER_FORMAT_REASON = (
+    "Ollama's Go template asks this model for JSON tool calls; these fixtures are in the pythonic format, "
+    "which Ollama does not ask for"
 )
 
 MLX_RUNNER_MODELS = re.compile(r"(^|/)(GLM-5\.3|DeepSeek-V4\.1)", re.IGNORECASE)
@@ -162,12 +160,6 @@ def select_rule(family: str, model: str) -> ParserRule | None:
         if rule.family == family and re.search(rule.pattern, model, re.IGNORECASE):
             return rule
     return None
-
-
-def parser_name(rule: ParserRule, thinking: bool | None) -> str:
-    if thinking is False and rule.parser_if_thinking_off:
-        return rule.parser_if_thinking_off
-    return rule.parser
 
 
 def utf8_complete_len(data: bytes) -> int:
@@ -340,6 +332,13 @@ def gguf_dir() -> Path:
     return Path(env) if env else _root() / ".engines" / "gguf"
 
 
+@lru_cache(maxsize=1)
+def library_routes() -> dict[str, dict[str, Any]]:
+    """The rows of ``harnesses/ollama/routes.json`` by Hugging Face repo."""
+    table = json.loads((_root() / "harnesses" / "ollama" / "routes.json").read_text(encoding="utf-8"))
+    return {row["model"]: row for row in table["routes"]}
+
+
 def _sha256(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as f:
@@ -353,6 +352,8 @@ class _ParserInfo:
     preserved_tokens: tuple[str, ...]
     has_tool_support: bool
     has_thinking_support: bool
+    template: dict[str, Any] = field(default_factory=dict)
+    """What the template route read from the Go template; empty for a built-in parser."""
 
 
 class OllamaAdapter(Adapter):
@@ -369,8 +370,10 @@ class OllamaAdapter(Adapter):
         self._hello: dict[str, Any] | None = None
         self._detok_hello: dict[str, Any] | None = None
         self._parsers: dict[str, _ParserInfo] = {}
+        self._tools: Sequence[ToolSpec] = ()
+        """Tools of the last parse: the worker asks for ``parser_config`` after it."""
         self._gguf_sha: dict[Path, str] = {}
-        self._events: dict[tuple[str, str, tuple[int, ...]], tuple[list[str | None], int | None]] = {}
+        self._events: dict[tuple[str, tuple[str, ...], tuple[int, ...]], tuple[list[str | None], int | None]] = {}
 
     # ------------------------------------------------------------------ harnesses
 
@@ -396,15 +399,35 @@ class OllamaAdapter(Adapter):
             self._detok_hello = self._detokenizer().request({"op": "hello"})
         return self._hello
 
-    def _parser_info(self, parser: str) -> _ParserInfo:
-        if parser not in self._parsers:
-            d = self._replayer().request({"op": "describe", "parser": parser})
+    def _selector(self, raw: ReplayInput) -> dict[str, Any]:
+        """The harness fields that select the parser: ``template`` (its text) or ``parser``."""
+        row = library_routes().get(raw.model)
+        if row and row["route"] == "go_template":
+            path = bin_dir().parent / "templates" / row["go_template"].removeprefix("sha256:")
+            if not path.is_file():
+                raise AdapterUnavailable(f"{path} is missing; run scripts/engines/ollama.sh")
+            return {"template": path.read_bytes().decode("utf-8")}
+        rule = select_rule(raw.family, raw.model)
+        if rule is None:
+            raise HarnessError(f"unsupported pair {raw.family}/{raw.model}")
+        return {"parser": rule.parser}
+
+    def _parser_info(self, selector: Mapping[str, Any], tools: Sequence[ToolSpec], think: bool | None) -> _ParserInfo:
+        msg: dict[str, Any] = {"op": "describe", **selector}
+        if "template" in selector:
+            msg.update(tools=list(tools), think=think)
+        key = json.dumps(msg, sort_keys=True)
+        if key not in self._parsers:
+            d = self._replayer().request(msg)
             if not d.get("known"):
-                raise HarnessError(f"Ollama at the pin has no parser named {parser!r}")
-            self._parsers[parser] = _ParserInfo(
-                tuple(d["preserved_tokens"]), bool(d["has_tool_support"]), bool(d["has_thinking_support"])
+                raise HarnessError(f"Ollama at the pin has no parser named {selector['parser']!r}")
+            self._parsers[key] = _ParserInfo(
+                tuple(d["preserved_tokens"]),
+                bool(d["has_tool_support"]),
+                bool(d["has_thinking_support"]),
+                {k: d[k] for k in ("tool_call_tag", "think_tags") if k in d},
             )
-        return self._parsers[parser]
+        return self._parsers[key]
 
     # ------------------------------------------------------------------ Adapter API
 
@@ -427,21 +450,24 @@ class OllamaAdapter(Adapter):
             "go_version": info.get("go_version"),
             "llama_cpp_build": f"b{detok.get('llama_cpp_build')}",
             "llama_cpp_commit": detok.get("llama_cpp_commit"),
-            "runner": "llama-server token rendering (preserved_tokens) + model/parsers via server/routes.go flow",
+            "runner": "llama-server token rendering + model/parsers or tools, as server/routes.go joins them",
         }
 
     def supports(self, family: str, model: str) -> Support:
+        route = library_routes().get(model, {}).get("route")
+        if route == "cloud":
+            return Support(False, CLOUD_REASON, "unmapped_route")
         if MLX_RUNNER_MODELS.search(model):
             return Support(False, MLX_RUNNER_REASON, "unmapped_route")
+        if route == "gguf_chat_template":
+            return Support(False, NATIVE_CHAT_REASON, "unmapped_route")
+        if route == "go_template":
+            if OTHER_FORMAT_MODELS.search(model):
+                return Support(False, OTHER_FORMAT_REASON, "unmapped_route")
+            return Support(True)
         if select_rule(family, model) is None:
-            return Support(False, UNSUPPORTED_REASON, "unmapped_route")  # legacy template route
+            return Support(False, NO_LIBRARY_MODEL_REASON, "unmapped_route")
         return Support(True)
-
-    def _rule(self, raw: ReplayInput) -> ParserRule:
-        rule = select_rule(raw.family, raw.model)
-        if rule is None:
-            raise HarnessError(f"unsupported pair {raw.family}/{raw.model}")
-        return rule
 
     def _gguf(self, raw: ReplayInput) -> tuple[Path, dict[str, Any]]:
         repo = raw.tokenizer.repo if raw.tokenizer else raw.model
@@ -454,9 +480,16 @@ class OllamaAdapter(Adapter):
         return path, meta
 
     def parser_config(self, raw: ReplayInput) -> dict[str, Any]:
-        rule = self._rule(raw)
-        parser = parser_name(rule, raw.thinking)
-        info = self._parser_info(parser)
+        selector = self._selector(raw)
+        info = self._parser_info(selector, self._tools, raw.thinking)
+        row = library_routes().get(raw.model)
+        if "template" in selector:
+            assert row is not None
+            parser, source = "tools.NewParser", f"{row['tag']}: no parser in its config, Go template route"
+        else:
+            rule = select_rule(raw.family, raw.model)
+            assert rule is not None
+            parser, source = rule.parser, rule.source
         gguf, meta = self._gguf(raw)
         if gguf not in self._gguf_sha:
             self._gguf_sha[gguf] = _sha256(gguf)
@@ -464,10 +497,21 @@ class OllamaAdapter(Adapter):
         think_effective: bool | None = raw.thinking
         if think_effective is None and info.has_thinking_support:
             think_effective = True
+        template = (
+            {
+                "ollama_tag": row["tag"],
+                "ollama_manifest": row["manifest"],
+                "go_template": row["go_template"],
+                "tool_call_tag": info.template["tool_call_tag"],
+                "think_tags": info.template["think_tags"],
+            }
+            if row is not None and info.template
+            else {}
+        )
         detok = self._detok_hello or {}
         return {
             "parser": parser,
-            "parser_source": rule.source,
+            "parser_source": source,
             "ollama_commit": self.pinned_commit,
             "think_requested": raw.thinking,
             "think_effective": think_effective,
@@ -484,7 +528,8 @@ class OllamaAdapter(Adapter):
             "eog_stop": "tokens after the first end-of-generation token are dropped (llama-server stops there)",
             "nonstream": "per-token events concatenated (routes.go writeChatResponse)",
             "tool_call_serialization": "openai.ToToolCalls",
-            "legacy_template_parser": False,
+            "legacy_template_parser": bool(info.template),
+            **template,
         }
 
     def units(self, raw: ReplayInput) -> list[int]:
@@ -500,14 +545,15 @@ class OllamaAdapter(Adapter):
         reply = self._detokenizer().request({"op": "control", "gguf": str(gguf), "ids": sorted(set(self.units(raw)))})
         return frozenset(int(i) for i in reply["control"])
 
-    def _token_events(self, raw: ReplayInput, parser: str, ids: Sequence[int]) -> tuple[list[str | None], int | None]:
+    def _token_events(
+        self, raw: ReplayInput, preserved: tuple[str, ...], ids: Sequence[int]
+    ) -> tuple[list[str | None], int | None]:
         """Per-token llama-server events, and how many tokens are generated before an EOG stop."""
-        key = (raw.fixture_id, parser, tuple(ids))
+        key = (raw.fixture_id, preserved, tuple(ids))
         if key not in self._events:
             gguf, _ = self._gguf(raw)
-            info = self._parser_info(parser)
             reply = self._detokenizer().request(
-                {"op": "pieces", "gguf": str(gguf), "preserved": list(info.preserved_tokens), "ids": list(ids)}
+                {"op": "pieces", "gguf": str(gguf), "preserved": list(preserved), "ids": list(ids)}
             )
             self._events = {
                 key: (runner_events([bytes(p) for p in reply["pieces"]]), eog_stop_index(reply.get("eog", ())))
@@ -517,9 +563,11 @@ class OllamaAdapter(Adapter):
     def _run(
         self, raw: ReplayInput, tools: Sequence[ToolSpec], groups: Sequence[Sequence[int]], *, stream: bool
     ) -> ParseResult:
-        parser = parser_name(self._rule(raw), raw.thinking)
+        self._tools = tools
+        selector = self._selector(raw)
         ids = [i for g in groups for i in g]
-        events, eog_stop = self._token_events(raw, parser, ids)
+        preserved = self._parser_info(selector, tools, raw.thinking).preserved_tokens
+        events, eog_stop = self._token_events(raw, preserved, ids)
         if eog_stop is not None:
             events = events[:eog_stop]
         abort = repeat_abort_index(events)
@@ -546,7 +594,7 @@ class OllamaAdapter(Adapter):
         reply = self._replayer().request(
             {
                 "op": "replay",
-                "parser": parser,
+                **selector,
                 "tools": list(tools),
                 "think": raw.thinking,
                 "streams": [deltas],

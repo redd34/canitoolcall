@@ -37,7 +37,7 @@ This reads the published matrix and does not contact your server. Compare the te
 - **"was not tested"** above the table means your model has the same chat template and tokenizer as the tested model shown.
 - **`unsupported`** means there is no verdict, not a pass.
 - **`disputed`** results are not counted, because we doubt that they describe a real server. The row says why. Test your own server instead.
-- **Ollama:** results describe a built-in parser. The library's Qwen3, DeepSeek-V3.1, Devstral-Small-2 and Magistral-Small-2509 [do not use one](DESIGN.md#known-fidelity-limits), so results for them do not apply to `ollama run`.
+- **Ollama:** results describe the Ollama library's build of a model. Results at `7af39318` for Qwen3 and DeepSeek-V3.1, and all results for Devstral-Small-2 and Magistral-Small-2509, used a parser the library model [does not select](DESIGN.md#known-fidelity-limits), so they do not apply to `ollama run`. Nor do the results for Nemotron-3-Ultra, which the library has only as a cloud model.
 
 If lookup fails with `CERTIFICATE_VERIFY_FAILED`, your Python may have no CA certificates. This can happen with the python.org build on macOS. Run its `Install Certificates.command`, or set `SSL_CERT_FILE=/etc/ssl/cert.pem`.
 
