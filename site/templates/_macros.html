@@ -27,6 +27,46 @@
 {{ parts|join(" · ") if parts else empty }}
 {%- endmacro %}
 
+{# What a page says first: how many tested cases match, apart for recovery cases, then how many were tested at all.
+   `split` is None when the fixtures could not be verified against the run. Then nothing says which cases are ordinary. #}
+{% macro case_headline(split, counts, disputed=None, parts=("lead", "coverage", "detail", "recovery")) -%}
+{% set c = split.ordinary if split else counts %}
+{% set r = split.recovery if split else {} %}
+{% set good = c["pass"] + c["soft_pass"] %}
+{% set n = good + c["fail"] %}
+{% set hard = r.get("pass", 0) + r.get("soft_pass", 0) + r.get("fail", 0) %}
+{% set tested = n + hard + (disputed.counts.values()|sum if disputed else 0) %}
+{% set total = counts.values()|sum + (disputed.counts.values()|sum if disputed else 0) %}
+{% if "lead" in parts and n %}
+<span class="rate">{{ good }} of {{ n }}{{ " ordinary" if split }} cases match</span>
+{% elif "lead" in parts %}
+<span class="rate">No ordinary case tested</span>
+{% endif %}
+{% if "coverage" in parts and tested < total %}
+<span class="coverage">{{ tested }} of {{ total }} cases tested</span>
+{% endif %}
+{% if "detail" in parts and n %}
+<span class="counts">{{ c["pass"] }} exactly{% if c["soft_pass"] %} · {{ c["soft_pass"] }} {{ "apart from edge whitespace" if split else "soft pass" }}{% endif %}{% if c["fail"] %} · {{ c["fail"] }} fail{% endif %}</span>
+{% endif %}
+{% if "recovery" in parts and hard %}
+<span class="counts">Cut-off or malformed output: {{ hard - r["fail"] }} of {{ hard }} match{% if n and r["fail"] and not c["fail"] %} (the only failures){% endif %}</span>
+{% endif %}
+{% if "detail" in parts and counts["error"] %}<span class="counts">{{ counts["error"] }} error, no verdict</span>{% endif %}
+{% if "detail" in parts and disputed %}<span class="counts">{{ disputed.counts.values()|sum }} disputed, not counted</span>{% endif %}
+{%- endmacro %}
+
+{# The same as one plain phrase, for labels and descriptions. #}
+{% macro case_phrase(split, counts, disputed=None) -%}
+{% for part in ("lead", "recovery", "coverage") if case_headline(split, counts, disputed, [part])|trim %}
+{{ "; " if not loop.first }}{{ case_headline(split, counts, disputed, [part])|striptags }}
+{%- endfor %}
+{%- endmacro %}
+
+{# A pass from less than half of the cases must not look like a full one. #}
+{% macro partial(status, counts) -%}
+{% if status|sv == "pass" and counts["unsupported"] * 2 > counts.values()|sum %} partial{% endif %}
+{%- endmacro %}
+
 {% macro legend() -%}
 <ul class="legend" aria-label="Status legend">
   <li>{{ badge("pass") }} strict match on every realistic strategy</li>

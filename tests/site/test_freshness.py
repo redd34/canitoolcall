@@ -107,7 +107,7 @@ def test_unavailable_and_never_run_engines(tmp_path: Path, capsys: pytest.Captur
     assert engines["sglang"]["status"] == "unavailable" and engines["sglang"]["last_attempt"] == "failed"
     assert [e["name"] for e in data["engines"]] == ["vllm"]  # no column without evidence
     index = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
-    assert "mlx_lm: no evidence (latest attempt unavailable)" in index
+    assert "mlx-lm: no evidence (latest attempt unavailable)" in index
     assert '<span class="fr fr-unavailable">unavailable</span>' in index
 
     result = lookup(data, "qwen3-hermes", now=BUILD)

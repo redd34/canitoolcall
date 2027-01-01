@@ -307,7 +307,7 @@ def test_render_site(tmp_path: Path, sample_fixtures_dir: Path) -> None:
 
     html = index.read_text(encoding="utf-8")
     _assert_accessible(_parse(index))
-    for text in ("vllm", "0.30.0", "sglang", "0.5.20", "2026-09-25", "Qwen3 (Hermes-style JSON)", "33%"):
+    for text in ("vllm", "0.30.0", "sglang", "0.5.20", "2026-09-25", "Qwen3 (Hermes-style JSON)", "2 of 3 cases match"):
         assert text in html
     assert "split_invariance</code> 0/1" in html
     assert 'href="data/vllm-0.30.0.json"' in html
@@ -1150,22 +1150,22 @@ def test_model_destinations_follow_fixture_membership(tmp_path: Path) -> None:
         assert entry["page"] == row["page"]
         page = out / row["page"]
         assert "../../../" + row["page"] in family_links
-        assert f"<loc>{base}{row['page']}</loc>" in sitemap
+        assert (f"<loc>{base}{row['page']}</loc>" in sitemap) == (row["status"] != "unsupported")
         rendered = _parse(page)
         _assert_accessible(rendered)
         html = page.read_text(encoding="utf-8")
         assert f'<link rel="canonical" href="{base}{row["page"]}">' in html
-        assert f"<h1>{model} " in html and "ollama test-pin" in html and run.run.finished_at in html
+        assert f"<h1>{model} " in html and "Ollama test-pin" in html and run.run.finished_at in html
         targets = {href for tag, attrs in rendered.tags if tag == "a" and (href := attrs["href"]) and "#f-" in href}
         expected = {anchor_for(f.id) for f in selected if model in f.models}
         assert targets == {"../../../../" + cell["page"] + "#" + anchor for anchor in expected}
         assert expected <= tags
         if model == "deepseek-ai/DeepSeek-V3.2":
             assert row["status"] == "unsupported"
-            assert "Unscored." in html and "2 unsupported" in html and "100% strict pass" not in html
+            assert "Unscored." in html and "2 unsupported" in html and "cases match" not in html
             assert html.count("Missing &lt;parser&gt; at this pin") == 1
         elif model == "deepseek-ai/DeepSeek-V3.1-Terminus":
-            assert "Shared format only." in html and "100% strict pass" in html
+            assert "Shared format only." in html and "1 of 1 ordinary cases match" in html
         else:
             assert "Direct evidence." in html
 
@@ -1339,12 +1339,12 @@ def test_render_site_with_site_url(tmp_path: Path) -> None:
     rel = cell_path("vllm", "0.30.0", "qwen3-hermes")
     cell_html = (out / rel).read_text(encoding="utf-8")
     assert f'<link rel="canonical" href="https://example.org/matrix/{rel}">' in cell_html
-    assert "How vllm 0.30.0&#39;s own parsers handle" in cell_html
+    assert "How vLLM 0.30.0&#39;s own parsers handle" in cell_html
     sitemap = (out / "sitemap.xml").read_text(encoding="utf-8")
     assert sitemap.startswith('<?xml version="1.0" encoding="UTF-8"?>')
     assert "<loc>https://example.org/matrix/</loc>" in sitemap
     assert f"<loc>https://example.org/matrix/{rel}</loc>" in sitemap
-    assert sitemap.count("<url>") == 1 + len(list((out / "cells").rglob("*.html")))
+    assert sitemap.count("<url>") == len(list((out / "cells").rglob("*.html")))  # the index, and no unsupported cell
     assert "https%3A%2F%2Fexample.org%2Fmatrix%2Fbadges%2Fvllm%2Fqwen3-hermes.json" in cell_html  # badge snippets
 
 

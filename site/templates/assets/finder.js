@@ -18,6 +18,34 @@
     unscored: 'No scored parser verdict'
   };
 
+  // Words, sizes and whole version numbers: "gemma4" and "gemma-4" are equal, "qwen3.8" and "Qwen3-8B" are not.
+  const words = text => ' ' + (text.toLowerCase().match(/\d+(?:\.\d+)*b(?![a-z0-9])|\d+(?:\.\d+)*|[a-z]+/g) || []).join(' ') + ' ';
+  const index = repos.map(name => [name, words(name)]);
+
+  // Whole words only. Names with the phrase come before names that have the words apart.
+  function named(text) {
+    const phrase = words(text);
+    if (!phrase.trim()) return [];
+    const together = index.filter(([, name]) => name.includes(phrase));
+    const found = together.length ? together
+      : index.filter(([, name]) => phrase.trim().split(' ').every(word => name.includes(' ' + word + ' ')));
+    return found.map(([name]) => name);
+  }
+
+  // The last word may be unfinished.
+  function typed(query) {
+    const phrase = words(query).trimEnd();
+    const found = index.filter(([name, text]) => name.toLowerCase().includes(query) || (phrase && text.includes(phrase)));
+    return found.length ? found.map(([name]) => name) : named(query);
+  }
+
+  // A runtime tag or a converted build names no repository here. Offer originals, as `canitoolcall lookup` does.
+  function candidates(query) {
+    const build = query.split('/').pop().replace(new RegExp(el('finder').dataset.quant, 'g'), ' ');
+    const found = named(build);
+    return found.length ? found : named(build.split(':')[0]);
+  }
+
   function selectScenario(options, selected) {
     // Don't disable or rebuild a focused select as the user moves through it with arrow keys.
     if (scenario.length !== options.length + 1 || options.some((label, i) => scenario.options[i + 1].value !== label)) {
@@ -33,7 +61,9 @@
     el('actions').hidden = true;
     const query = model.value.trim().toLowerCase();
     if (!query) return selectScenario([], '');
-    const matches = repos.filter(name => name.toLowerCase().includes(query));
+    let matches = query.includes(':') ? [] : typed(query);
+    const guess = !matches.length;
+    if (guess) matches = candidates(query);
     const exact = matches.filter(name => name.toLowerCase() === query);
     const repo = exact.find(name => name === model.value) || (exact.length === 1 && exact[0]);
     if (!repo) {
@@ -42,7 +72,8 @@
         answer.textContent = 'No verified model matches. Check the repository ID or browse the family grid.';
         return;
       }
-      answer.textContent = matches.length > 5 ? 'Keep typing or choose a repository.' : 'Choose a repository.';
+      answer.textContent = guess ? 'This is not a repository in this matrix. Candidates only, not a result for that build:'
+        : matches.length > 5 ? 'Keep typing or choose a repository.' : 'Choose a repository.';
       for (const name of matches.slice(0, 5)) {
         const button = document.createElement('button');
         button.type = 'button';
@@ -78,7 +109,7 @@
 
     const result = row.scenarios[selected];
     const title = document.createElement('strong');
-    title.textContent = [repo, engine.value, row.date, selected].filter(Boolean).join(' · ');
+    title.textContent = [repo, engine.selectedOptions[0].text, row.date, selected].filter(Boolean).join(' · ');
     const details = document.createElement('p');
     details.textContent = result.withheld
       ? 'No verdict. The disputed results would change the status, so they are left out and none is given.'
