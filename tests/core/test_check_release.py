@@ -11,11 +11,12 @@ import pytest
 
 from canitoolcall import __version__
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import check_release
 
 sys.path.pop(0)
+
+ROOT = Path(__file__).resolve().parents[2]
 
 SERVER = "docs/mcp-registry/server.json"
 NOTES = f"docs/release-notes/v{__version__}.md"
