@@ -79,6 +79,7 @@ It then checks the result against the final events:
 | An event, item or field has the wrong JSON type, such as a `delta` that is not a string | fail |
 | The `status` inside `response.completed` is `incomplete`, `failed`, `cancelled`, `in_progress` or `queued` | fail |
 | The text or reasoning in `response.output_item.done` items or in the `response.completed` `output` has a format marker that the deltas did not have | fail |
+| The `status` inside `response.completed` is missing or unknown | warning |
 | No `response.function_call_arguments.done`, or no `response.output_item.done`, for a call | warning |
 | `stream: true` answered with plain JSON | fail (same as chat) |
 

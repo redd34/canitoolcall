@@ -356,9 +356,9 @@ def test_unusual_characters_do_not_lose_the_report(
 
 
 def test_a_server_cannot_draw_on_the_terminal(mock_openai: Any) -> None:
-    mock_openai.override("no-call", status=500, error_body="\x1b[2J\x1b[31mX\nsummary: 30 pass, 0 fail\n")
+    mock_openai.override("no-call", status=500, error_body="\x1b[2J\x1b[31mX\u202e\nsummary: 30 pass, 0 fail\n")
     text = probe(mock_openai.base_url, "m", scenarios=NO_CALL).render_text()
-    assert "\x1b" not in text and r"\x1b[2J" in text
+    assert "\x1b" not in text and "\u202e" not in text and r"\x1b[2J" in text
     assert [line for line in text.splitlines() if line.startswith("summary:")] == [
         "summary: 0 pass, 0 fail, 2 error, 1 skip"
     ]

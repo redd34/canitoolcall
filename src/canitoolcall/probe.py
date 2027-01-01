@@ -56,6 +56,7 @@ from typing import Any, Literal, TypeVar
 
 from canitoolcall import __version__
 from canitoolcall.checks import decode_arguments
+from canitoolcall.lookup import clean
 from canitoolcall.probe_redaction import _drop_key_tail, key_forms, redact_report
 from canitoolcall.results import ParsedToolCall, ParseResult
 
@@ -400,16 +401,11 @@ class ProbeReport:
         problems = [o for o in self.outcomes if o.status in ("fail", "error")]
         if problems:
             out += ["", "problems:"]
-            out += [f"  {_label(o)} {o.status}: {_one_line(o.detail or '')}" for o in problems]
+            out += [f"  {_label(o)} {o.status}: {clean(o.detail or '')}" for o in problems]
         if warned:
             out += ["", "warnings (*, do not affect the exit code):"]
-            out += [f"  {_label(o)}: {_one_line(w)}" for o in warned for w in o.warnings]
+            out += [f"  {_label(o)}: {clean(w)}" for o in warned for w in o.warnings]
         return "\n".join(out)
-
-
-def _one_line(text: str) -> str:
-    """``text`` with control characters and line breaks escaped: a server must not draw on the user's terminal."""
-    return re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]", lambda m: m[0].encode("unicode_escape").decode("ascii"), text)
 
 
 def _label(o: ProbeOutcome) -> str:
@@ -761,7 +757,7 @@ def _is_this_machine(url: str) -> bool:
 
 
 def check_api_key(key: str | None) -> None:
-    """Raise ``ValueError``, without quoting the key, if it cannot be sent in an HTTP header."""
+    """Raise ``ValueError``, without quoting the key, if it has characters no bearer token can have."""
     if key and not re.fullmatch(r"[\x20-\x7e]+", key):
         raise ValueError("the API key contains a line break, a control character or a non-ASCII character")
 
@@ -1024,6 +1020,11 @@ def _check_finish_reason(reason: str | None, has_calls: bool, warnings: list[str
         warnings.append(f"finish_reason is {reason!r} although tool calls were returned (OpenAI sends 'tool_calls')")
     elif reason not in _FINISHED | CUT_OFF_REASONS:
         warnings.append(f"finish_reason is {reason!r}, which does not say whether the reply is complete")
+
+
+def _check_status(status: str | None, warnings: list[str]) -> None:
+    if status != "completed" and status not in _UNFINISHED_STATUSES:
+        warnings.append(f"response status is {status!r}, not 'completed'")
 
 
 def iter_sse_data(lines: Iterable[bytes]) -> Iterator[str]:
@@ -1289,10 +1290,13 @@ class _ResponsesAccumulator(_Accumulator):
         output = _optional((self.final or {}).get("output"), list, "response.completed output")
         if output and (final := calls_in(output, "the response.completed output")) != streamed:
             self._note(self.problems, f"response.completed output has calls {final}, the deltas {streamed}")
+        status = _optional((self.final or {}).get("status"), str, "response status") or None
+        if self.final is not None:
+            _check_status(status, self.warnings)
         return ChatResponse(
             result=ParseResult(content=content or None, reasoning_content=reasoning or None, tool_calls=tuple(calls)),
             latency_s=latency_s,
-            finish_reason=_optional((self.final or {}).get("status"), str, "response status") or None,
+            finish_reason=status,
             problems=tuple(self.problems),
             warnings=tuple(self.warnings),
             call_ids=tuple(self.calls[idx]["id"] or None for idx in sorted(self.calls)),
@@ -1343,13 +1347,14 @@ def _parse_response(payload: Any, latency_s: float) -> ChatResponse:
     problems: list[str] = []
     content, reasoning, calls = _read_output(output, problems)
     status = _optional(payload.get("status"), str, "response status") or None
-    warnings = () if status == "completed" else (f"response status is {status!r}, not 'completed'",)
+    warnings: list[str] = []
+    _check_status(status, warnings)
     return ChatResponse(
         result=ParseResult(content=content, reasoning_content=reasoning, tool_calls=tuple(calls)),
         latency_s=latency_s,
         finish_reason=status,
         problems=tuple(problems),
-        warnings=warnings,
+        warnings=tuple(warnings),
         call_ids=tuple(i.get("call_id") or None for i in output if i.get("type") == "function_call"),
     )
 
@@ -1370,7 +1375,7 @@ def chat_response(
 
     Raises :class:`ProbeRequestError` on transport/HTTP failures and :class:`MalformedReply` for a reply that
     cannot be read; the message never contains ``api_key`` (keys under 8 characters are not filtered). Raises
-    ``ValueError`` for a key that cannot be sent in a header.
+    ``ValueError`` for a key that :func:`check_api_key` refuses.
 
     With ``limits.deadline_s`` the deadline covers everything from connect to the last byte (error bodies
     included) for openers made by :func:`guarded_opener`. For other openers it is checked whenever part of the
@@ -1500,8 +1505,9 @@ def _find_leaks(field_name: str, texts: Iterable[str], markers: Sequence[str]) -
     return [f"marker {m!r} leaked into {field_name}" for m in _found_markers(texts, markers)]
 
 
-def _has_blank(value: Any, schema: Mapping[str, Any]) -> bool:
+def _has_blank(value: Any, schema: Any) -> bool:
     """True for a blank string, an empty list or object, or one that contains any under a key ``schema`` declares."""
+    schema = schema if isinstance(schema, dict) else {}  # JSON Schema also allows true and false
     if isinstance(value, str):
         return not value.strip()
     if isinstance(value, list):
@@ -1624,7 +1630,8 @@ def evaluate_with_warnings(
             if missing := [k for k in keys if k not in args]:
                 problems.append(f"{tool} call is missing argument(s) {missing}")
             declared = offered.get(tool, {}).get("properties") or {}
-            if blank := [k for k, v in args.items() if k in declared and _has_blank(v, declared[k])]:
+            checked = {*declared, *keys}
+            if blank := [k for k, v in args.items() if k in checked and _has_blank(v, declared.get(k, {}))]:
                 problems.append(f"{tool} call has empty argument(s) {blank}")
     # Avoid diagnosing missing or malformed calls a second time as wrong values.
     if not problems:
@@ -1762,7 +1769,7 @@ def _run_scenario(
         )
     except ProbeRequestError as e:
         return ProbeOutcome(scenario.id, stream, _error_status(e), str(e), 0.0, api=api)
-    status, detail, warnings = _judge(scenario, resp, api_key)
+    status, detail, warnings = _judge(scenario, resp, api_key, api)
     if not scenario.followup_results:
         return ProbeOutcome(
             scenario.id, stream, status, detail, resp.latency_s, resp.result, warnings=warnings, api=api
@@ -1827,7 +1834,7 @@ def _run_scenario(
         # Like any request error: no observation, so the comparison row is skipped.
         detail = f"follow-up with the received call ids failed: {e}"
         return ProbeOutcome(scenario.id, stream, _error_status(e), detail, resp.latency_s, warnings=warnings, api=api)
-    status, second, judged = _judge(followup, reply, api_key)
+    status, second, judged = _judge(followup, reply, api_key, api)
     latency = resp.latency_s + reply.latency_s
     more = tuple(f"follow-up: {w}" for w in judged)
     if status != "pass":
@@ -1840,16 +1847,17 @@ def _error_status(e: ProbeRequestError) -> ProbeStatus:
 
 
 def _judge(
-    scenario: Scenario, resp: ChatResponse, api_key: str | None
+    scenario: Scenario, resp: ChatResponse, api_key: str | None, api: Api
 ) -> tuple[ProbeStatus, str | None, tuple[str, ...]]:
     """``evaluate_with_warnings`` plus the response's protocol problems and a cut-off (which fail) and warnings."""
     status, detail, judged = evaluate_with_warnings(scenario, resp.result, show_argument_values=not api_key)
     problems = list(resp.problems)
     reason = resp.finish_reason  # chat finish_reason or Responses status
-    if reason in ("length", "max_tokens", "model_length", "incomplete"):
-        problems.append(f"the reply was cut off ({reason!r}): check the server's output and context limits")
-    elif reason in CUT_OFF_REASONS | _UNFINISHED_STATUSES:
-        problems.append(f"the server did not finish the reply ({reason!r})")
+    if reason in (CUT_OFF_REASONS if api == "chat" else _UNFINISHED_STATUSES):
+        if reason in ("length", "max_tokens", "model_length", "incomplete"):
+            problems.append(f"the reply was cut off ({reason!r}): check the server's output and context limits")
+        else:
+            problems.append(f"the server did not finish the reply ({reason!r})")
     if problems:
         protocol = "; ".join(problems)
         detail = f"{protocol}; {detail}" if status == "fail" else protocol
@@ -1875,7 +1883,8 @@ def probe(
     Requests run on ``concurrency`` threads: by default one for a server on this machine, which may handle one
     request at a time, and 4 otherwise. The report order is fixed (API order, scenario order, then non-stream,
     stream, and the equivalence row when both modes ran). ``timeout_s`` is the longest wait for data. Unless
-    ``limits`` is given, a whole reply may take twice that. Raises ``ValueError`` for a key that cannot be sent.
+    ``limits`` is given, a whole reply may take twice that. Raises ``ValueError`` for a key
+    that :func:`check_api_key` refuses.
     """
     check_api_key(api_key)
     if concurrency is None:

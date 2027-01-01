@@ -23,7 +23,7 @@ There are 10 scenarios. `call-id-roundtrip` sends a second request in each mode,
 
 A server on this machine (`localhost`, a loopback address or `0.0.0.0`) gets one request at a time, because many local servers handle only one. Other servers get 4 at once. `--concurrency N` overrides both. Raise it for a local vLLM or SGLang to finish sooner. Lower it to 1 for a server elsewhere on your network that handles one request at a time. Otherwise, waiting requests can time out and show `error`.
 
-`--timeout` (default 60) is how many seconds the probe waits for data. A reply without streaming usually arrives in one piece, so it must be ready within that time. A whole reply may take twice as long, 120 seconds by default, and then shows `error`. This also stops a model that repeats itself without end. Use `--timeout 300` for a slow server. The total is checked when data arrives, so a server that goes silent can add one more `--timeout`. Slowly sent response headers are not covered.
+`--timeout` (default 60) is how many seconds the probe waits for data. A reply without streaming usually arrives in one piece, so it must be ready within that time. A whole reply may take twice as long, 120 seconds by default, and then shows `error`. This also stops a model that repeats itself without end. Use `--timeout 300` for a slow server. The total is checked when data arrives, so a server that goes silent can add one more `--timeout`. Response headers and HTTP error bodies that arrive slowly are not covered.
 
 ## Scenarios
 
@@ -89,7 +89,7 @@ Every reply is checked for these points:
 
 - **Calls:** the exact number of calls, to tools that were offered.
 - **Field types:** JSON types as in the OpenAI API. For example, `content` must be a string or `null`, and IDs and function names must be strings. The message names the field. A list of content parts in a reply fails too.
-- **Arguments:** a JSON object that is valid against the tool's schema. Arguments the scenario needs, such as the event's title, must be there. No argument that the schema declares may be empty.
+- **Arguments:** a JSON object that is valid against the tool's schema. Arguments the scenario needs, such as the event's title, must be there. Neither they nor any other argument that the schema declares may be empty.
 - **Complete reply:** the model finished it. These fail:
   - a chat `finish_reason` of `length`, `max_tokens`, `model_length`, `abort`, `cancelled`, `content_filter`, `error`, `repetition`, `server_interrupted` or `timeout`
   - a Responses status of `incomplete`, `failed`, `cancelled`, `in_progress` or `queued`
@@ -127,7 +127,7 @@ The checks are the same, plus stream consistency: the stream must end properly, 
 - **The key goes only in the `Authorization` header of requests to `--base-url`.** Redirects are not followed.
 - **Proxies see traffic to other machines.** The probe follows `http_proxy` and `https_proxy`, except for a server on `localhost`, a loopback address or `0.0.0.0`. With a plain `http://` URL, the proxy receives the key too. Before 0.5.0, requests to a local server also went through the proxy: there, set `NO_PROXY=localhost,127.0.0.1`. The first reachability check always connects directly, so the server must also be reachable without the proxy.
 - **Plain `http://` with a key is refused** for hosts other than localhost, unless you pass `--allow-insecure`.
-- **A key with a line break, a control character or a non-ASCII character is refused,** because it cannot be sent in a header. Nothing is sent.
+- **A key with a line break, a control character or a non-ASCII character is refused,** because a bearer token cannot contain one. Nothing is sent.
 - **Reports filter the configured key,** but a changed or partial echo can get through. Keep detailed output private.
 
 The MCP server's `probe` tool has stricter rules, set by the operator. See [agent client setup](agent-clients.md).

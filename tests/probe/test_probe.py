@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import threading
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, ClassVar
@@ -701,6 +702,31 @@ def test_a_blank_extra_key_is_the_models_choice() -> None:
     assert evaluate(sc, ParseResult(tool_calls=(_call("create_event", json.dumps(args)),)))[0] == "pass"
 
 
+@pytest.mark.parametrize("blank", ["needed", "optional"])
+def test_blank_values_in_custom_scenarios(blank: str) -> None:
+    # "needed" is required by the scenario only, "optional" is declared by the schema only.
+    tool = {"type": "object", "properties": {"optional": {"type": "string"}}}
+    sc = replace(
+        _scenario(tool_names=("f",), required_argument_keys={"f": ("needed",)}),
+        tools=({"type": "function", "function": {"name": "f", "parameters": tool}},),
+    )
+    args = {"needed": "1", "optional": "1", "undeclared": ""}
+    assert evaluate(sc, ParseResult(tool_calls=(_call("f", json.dumps(args)),)))[0] == "pass"
+    status, detail = evaluate(sc, ParseResult(tool_calls=(_call("f", json.dumps({**args, blank: ""})),)))
+    assert status == "fail" and f"empty argument(s) ['{blank}']" in (detail or "")
+
+
+@pytest.mark.parametrize("schema", [True, {"items": True}, {"properties": {"b": True}}])
+def test_blank_check_accepts_boolean_schemas(schema: Any) -> None:
+    tool = {"type": "object", "properties": {"a": schema}}
+    sc = replace(
+        _scenario(tool_names=("f",), required_argument_keys={"f": ("a",)}),
+        tools=({"type": "function", "function": {"name": "f", "parameters": tool}},),
+    )
+    for value in ([["x"]], {"b": ["x"]}):
+        assert evaluate(sc, ParseResult(tool_calls=(_call("f", json.dumps({"a": value})),)))[0] == "pass"
+
+
 @pytest.mark.parametrize("sid", ["no-call", "single-call", "call-id-roundtrip/followup"])
 @pytest.mark.parametrize(("api", "reason"), [("chat", "length"), ("responses", "incomplete")])
 def test_cut_off_replies_fail(mock_openai: Any, sid: str, api: Any, reason: str) -> None:
@@ -731,15 +757,26 @@ def test_replies_the_server_did_not_finish_fail(mock_openai: Any, sid: str, api:
             assert o.status == "fail" and f"did not finish the reply ({reason!r})" in (o.detail or "")
 
 
-@pytest.mark.parametrize(("status", "verdict"), [("failed", "fail"), ("in_progress", "fail"), (None, "pass")])
-def test_the_status_inside_response_completed_counts(status: str | None, verdict: str) -> None:
+@pytest.mark.parametrize(
+    ("status", "verdict", "warned"),
+    [
+        ("completed", "pass", False),
+        ("failed", "fail", False),
+        ("in_progress", "fail", False),
+        ("something_new", "pass", True),
+        (None, "pass", True),
+    ],
+)
+def test_the_status_inside_response_completed_counts(status: str | None, verdict: str, warned: bool) -> None:
     acc = _ResponsesAccumulator()
     acc.add_chunk({"type": "response.output_text.delta", "output_index": 0, "delta": "42"})
     acc.add_chunk({"type": "response.completed", "response": {"status": status}})
-    assert _judge(_scenario(expect_content=True), acc.finish(0.0), None)[0] == verdict
+    got, _, warnings = _judge(_scenario(expect_content=True), acc.finish(0.0), None, "responses")
+    assert got == verdict
+    assert warnings == ((f"response status is {status!r}, not 'completed'",) if warned else ())
 
 
-@pytest.mark.parametrize(("reason", "warned"), [("stop", False), ("eos", False), ("something_new", True), (None, True)])
+@pytest.mark.parametrize(("reason", "warned"), [("stop", False), ("eos", False), ("failed", True), (None, True)])
 def test_an_unknown_or_missing_finish_reason_is_a_warning(mock_openai: Any, reason: str | None, warned: bool) -> None:
     choice = {"index": 0, "finish_reason": reason}
     mock_openai.override("no-call", stream=False, raw={"choices": [{**choice, "message": {"content": "42"}}]})
@@ -766,7 +803,7 @@ def test_response_incomplete_event_is_a_cut_off_whatever_the_status_says(status:
     acc.add_chunk({"type": "response.output_text.delta", "delta": "The ans"})
     acc.add_chunk({"type": "response.incomplete", "response": status})
     sc = _scenario(expect_content=True)
-    status_, detail, _ = _judge(sc, acc.finish(0.0), None)
+    status_, detail, _ = _judge(sc, acc.finish(0.0), None, "responses")
     assert status_ == "fail" and "cut off" in (detail or "")
 
 
