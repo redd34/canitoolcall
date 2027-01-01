@@ -132,7 +132,7 @@ PARSERS: dict[str, tuple[ParserRule, ...]] = {
         ParserRule("Qwen3-Coder", "qwen3_coder", None),
         ParserRule("*", "qwen3_coder", "qwen3"),
     ),
-    "qwen4": (ParserRule("Qwen4-", "qwen4", "qwen4"),),
+    "qwen4": (ParserRule("Qwen4", "qwen4", "qwen4"),),
     "gpt-oss": (ParserRule("*", "gpt-oss", "gpt-oss"),),
     "deepseek": (
         ParserRule("DeepSeek-V4.1", "deepseekv41", "deepseek-v41"),  # sglang#39665, first released in 0.5.21

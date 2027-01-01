@@ -206,7 +206,7 @@ PART = "only part of a model name"
         ("deepseek-r1", "Not covered", None),
         ("unsloth/DeepSeek-R1-0528-Qwen3-8B-GGUF", "Not covered", None),
         ("mlx-community/Kimi-Linear-48B-A3B-Instruct-8bit", "Not covered", None),
-        ("Qwen/Qwen4-35B-A3B", "Not covered", None),
+        ("qwen4:35b-a3b", CANDIDATES, "Qwen/Qwen4-35B-A3B"),
         ("qwen2.5", "Not covered", None),
         ("gpt-oss-safeguard-20b", RELATIVES, "openai/gpt-oss-20b"),
         ("https://ollama.com/library/qwen3", RELATIVES, "Qwen/Qwen3-0.6B"),
