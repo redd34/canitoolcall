@@ -27,6 +27,7 @@ docs/github-action.md docs/malformed-arguments.md docs/mcp-registry.md docs/prob
 docs/troubleshooting.md docs/upstream-reports.md results/2026-09-25/triage.jsonl docs/missing-call-after-reasoning.md
 docs/probe-responses-api.md docs/probing-providers.md examples/README.md fixtures/ llms.txt
 results/2026-09-25/README.md results/2026-11-15/README.md results/2026-11-15/triage.jsonl results/2026-12-17/README.md
+results/2027-01-01/README.md
 skills/canitoolcall-diagnose/SKILL.md spec/ spec/README.md spec/README.md#badges spec/README.md#matrixjson
 spec/README.md#probe-summary-json spec/README.md#unsupported-reason-codes
 """

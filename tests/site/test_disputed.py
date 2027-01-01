@@ -18,7 +18,7 @@ from canitoolcall.mcp_server import tool_lookup
 from canitoolcall.results import CaseResult, CheckResult, EngineInfo, RunInfo, RunResults, Status
 
 ROOT = Path(__file__).resolve().parents[2]
-SNAPSHOT = ROOT / "results" / "2026-12-17"
+SNAPSHOT = ROOT / "results" / "2027-01-01"
 MODELS = {
     "fam/call": ("org/A", "org/B"),
     "fam/no-call": ("org/A", "org/B"),
@@ -111,10 +111,7 @@ def test_dispute_that_does_not_apply_changes_nothing(dispute: Dispute) -> None:
 @pytest.fixture(scope="module")
 def site(tmp_path_factory: pytest.TempPathFactory) -> Path:
     out = tmp_path_factory.mktemp("site")
-    # The snapshot can be older than the corpus. That check has its own tests (test_matrix.py); these are about a match.
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr("canitoolcall.matrix._digest_matches", lambda run, corpus: True)
-        render_site(SNAPSHOT, out, site_url="https://redd34.github.io/canitoolcall/")
+    render_site(SNAPSHOT, out, site_url="https://redd34.github.io/canitoolcall/")
     return out
 
 
@@ -129,8 +126,13 @@ def test_only_disputed_cases_leave_the_published_counts(site: Path) -> None:
         assert {k: n + left_out["counts"].get(k, 0) for k, n in c["counts"].items()} == raw[(c["engine"], c["family"])]
         for r in left_out["reasons"]:
             by_reason[r["id"]] = by_reason.get(r["id"], 0) + r["count"]
-    replayed = {c.fixture_id for r in runs for c in r.cases}  # a fixture can be newer than the snapshot
-    named = {d.id: len(d.fixtures & replayed) for d in load_disputes() if d.fixtures and d.engine != "*"}
+    versions = {r.engine.name: r.engine.version for r in runs}
+    named = {  # some disputes are about an older pin only
+        d.id: len(d.fixtures)
+        for d in load_disputes()
+        if d.fixtures and d.engine in versions and d.applies_to(d.engine, versions[d.engine])
+    }
+    assert named
     assert {k: by_reason[k] for k in named} == named, "every named fixture in the snapshot has a verdict"
 
 
@@ -157,15 +159,21 @@ def test_lookup_mcp_and_pages_show_the_label(site: Path) -> None:
     assert f"no verdict for {model}" in page
     assert "status=fail%20%28disputed%29" in family
     index = (site / "index.html").read_text(encoding="utf-8")
-    assert 'class="cell s-disputed"' in index and "committed <time" in index and "released <time" in index
+    assert "committed <time" in index and "released <time" in index
 
 
-def test_pages_where_everything_is_disputed_do_not_say_nothing_ran(site: Path) -> None:
-    doc = json.loads((site / "matrix.json").read_text(encoding="utf-8"))
-    cell = next(c for c in doc["cells"] if (c["engine"], c["family"]) == ("ollama", "qwen3-hermes"))
+def test_pages_where_everything_is_disputed_do_not_say_nothing_ran(tmp_path: Path) -> None:
+    # No family of this snapshot is disputed as a whole, so this dispute is made up. The results are real.
+    (run,) = (r for r in load_results(SNAPSHOT) if r.engine.name == "ollama")
+    fixtures = frozenset(c.fixture_id for c in run.cases if c.family == "qwen4")
+    dispute = _dispute(engine="ollama", engine_versions=(run.engine.version,), fixtures=fixtures)
+    render_site(SNAPSHOT, tmp_path, disputes=[dispute])
+    doc = json.loads((tmp_path / "matrix.json").read_text(encoding="utf-8"))
+    cell = next(c for c in doc["cells"] if (c["engine"], c["family"]) == ("ollama", "qwen4"))
     assert not any(cell["counts"].values()) and cell["checks"] == {} and cell["stress_failures"] == 0
-    family = (site / cell["page"]).read_text(encoding="utf-8")
-    page = (site / cell["models"]["Qwen/Qwen3-32B"]["page"]).read_text(encoding="utf-8")
+    assert 'class="cell s-disputed"' in (tmp_path / "index.html").read_text(encoding="utf-8")
+    family = (tmp_path / cell["page"]).read_text(encoding="utf-8")
+    page = (tmp_path / cell["models"]["Qwen/Qwen4-35B-A3B"]["page"]).read_text(encoding="utf-8")
     assert "every scored fixture is" in family and "no supported fixtures" not in family
     for html in (family, page):
         assert "no undisputed cases" in html and "no cases" not in html

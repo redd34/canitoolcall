@@ -121,7 +121,7 @@ Checked in the source of the pinned releases (the PyPI artifacts of vLLM 0.30.0 
 
 **Official recommendation:** the model cards' deployment guides use `--tool-call-parser minimax_m2 --reasoning-parser minimax_m2_append_think` (vLLM) and `--tool-call-parser minimax-m2 --reasoning-parser minimax-append-think` (SGLang). Those append-think parsers deliberately leave the reasoning inside `content`. The adapters map the family to the reasoning parsers that **separate** reasoning (`minimax_m2` and `minimax`), because the checks compare `reasoning_content`. The matrix therefore says nothing about the append-think parsers.
 
-**mlx-lm 0.32.2 replay** (macOS arm64, 2027-01-01, not a committed snapshot): `pass=4 soft_pass=17 fail=2`. Every chunking gave the same status. The soft passes only keep template whitespace in the reasoning and content. The two failures:
+**mlx-lm 0.32.2 replay** (macOS arm64, [January 1, 2027 snapshot](../../results/2027-01-01/README.md)): `pass=4 soft_pass=17 fail=2`. Every chunking gave the same status. The soft passes only keep template whitespace in the reasoning and content. The two failures:
 
 - `marker-in-arguments`: `</minimax:tool_call>` inside the value ends the tool block. The cut call does not parse and is dropped, and the rest of the value leaks into content.
 - `significant-whitespace`: `parse_tool_call` strips each value, so `"  two  spaces\n"` becomes `"two  spaces"`.

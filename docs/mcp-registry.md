@@ -18,7 +18,7 @@ The Registry [checks the PyPI project](https://modelcontextprotocol.io/registry/
 
 ## Check a candidate locally
 
-Run this from the release commit, before the [publishing steps](PUBLISHING.md). It downloads the official schema once. Then it checks the manifest, builds the wheel, runs the [ten stdio checks](agent-clients.md#ten-checks) on it and compares versions.
+Run this from the release commit, before the [publishing steps](PUBLISHING.md). It downloads the official schema once. Then it checks the manifest, builds the wheel, runs the [eleven stdio checks](agent-clients.md#eleven-checks) on it and compares versions.
 
 ```sh
 (
@@ -29,7 +29,7 @@ uv build --out-dir "$work/dist"
 uv venv "$work/venv"
 wheel=$(find "$work/dist" -name '*.whl' -print -quit)
 uv pip install --python "$work/venv/bin/python" "${wheel}[mcp]"
-"$work/venv/bin/canitoolcall" matrix --results results/2026-12-17 --out "$work/site"
+"$work/venv/bin/canitoolcall" matrix --results results/2027-01-01 --out "$work/site"
 "$work/venv/bin/python" scripts/check_agent_clients.py --matrix "$work/site/matrix.json"
 uv run pytest -q tests/core/test_mcp_registry.py tests/probe/test_mcp_server.py -k 'registry or lookup_only'
 "$work/venv/bin/python" - "$work/schema.json" <<'PY'

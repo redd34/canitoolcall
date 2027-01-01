@@ -163,7 +163,7 @@ Check details (policy of `canitoolcall.checks`):
 
 An `unsupported` case keeps the adapter's free-text `reason` verbatim and adds a `reason_code`, which the adapter states in `Support(False, reason, code)`:
 
-| Code | Meaning | Example (2026-12-17 snapshot) |
+| Code | Meaning | Example (2027-01-01 snapshot) |
 |---|---|---|
 | `missing_parser` | The engine at the pin has no parser for this format or model. | mlx-lm 0.32.2 has no tool parser for the deepseek format. |
 | `unmapped_route` | The engine serves it, but this suite's adapter does not map or replay that route yet. | Ollama serves Qwen3-4B-Instruct-2507 through llama-server's own chat parser, which the adapter does not replay. |

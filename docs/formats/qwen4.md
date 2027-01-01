@@ -108,6 +108,7 @@ Every rendered fixture is parsed back with the vendor's code. These differences 
 | Engine (pin) | Tool parser | Reasoning parser |
 |---|---|---|
 | vLLM v0.36.0 (`770a0d5`) | `qwen4` ([`tool_parsers/__init__.py` L225-L228](https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/tool_parsers/__init__.py#L225-L228)), grammar in [`parser/qwen4.py`](https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/parser/qwen4.py). vLLM selects `tokenizer_mode=qwen4` from the architecture ([`config/model.py` L835-L836](https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/config/model.py#L835-L836)) | `qwen4` ([`reasoning/__init__.py` L176-L179](https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/reasoning/__init__.py#L176-L179)) |
+| vLLM Rust v0.36.0 | `qwen4` | `qwen4` |
 | SGLang v1.0.1 (`48602b7`) | `qwen4` → `Qwen4Detector` ([`function_call_parser.py` L117](https://github.com/sgl-project/sglang/blob/48602b700b00aab999a28a1925c8012bec4c604a/python/sglang/srt/function_call/function_call_parser.py#L117)) | `qwen4` → `Qwen4ReasoningDetector` ([`reasoning_parser.py` L2794](https://github.com/sgl-project/sglang/blob/48602b700b00aab999a28a1925c8012bec4c604a/python/sglang/srt/parser/reasoning_parser.py#L2794)) |
 | Ollama v0.40.26 | `qwen4`, the Qwen3.5 parser with one option ([`parsers.go` L73-L75](https://github.com/ollama/ollama/blob/e26e8ad74e547a85e3c723c7410cee2ffe87cedf/model/parsers/parsers.go#L73-L75)). The library model `qwen4:latest` is a GGUF whose config names renderer and parser `qwen4` | same |
 | HF transformers 5.27.1 | the `response_template` in `tokenizer-compat/tokenizer_config.json`. Loading the repo without `subfolder="tokenizer-compat"` gives a tokenizer without one | same |
@@ -118,7 +119,7 @@ Every rendered fixture is parsed back with the vendor's code. These differences 
 
 ## Results at the pins
 
-Local replays on 2027-01-01, not a nightly snapshot: macOS arm64, and a Linux arm64 container for vLLM Rust. 39 fixtures each. llama.cpp and mlx-lm report all 39 `unsupported`.
+From the [January 1, 2027 snapshot](../../results/2027-01-01/README.md) (macOS arm64). vLLM Rust is not in it: its row is a local replay on Linux arm64 the same day. 39 fixtures each. llama.cpp and mlx-lm report all 39 `unsupported`.
 
 | Engine | Pass | Soft pass | Fail |
 |---|---|---|---|
@@ -159,7 +160,7 @@ Local replays on 2027-01-01, not a nightly snapshot: macOS arm64, and a Linux ar
 - The three truncated calls that vLLM returns are returned here too.
 - Both `sglang-missing-close-parameter-*` fixtures: the value is dropped, or two values are merged.
 - `sglang-prose-between-and-after-calls`: non-streaming keeps only the last piece of text.
-- All quoted-markup fixtures pass, because it reads token ids. The soft pass, `truncated-after-tool-call-open`, is a newline that differs between the modes.
+- All quoted-markup fixtures pass, because it reads token ids, as `transformers serve` does. We did not test parsing from text, as in the README's `tokenizer.parse_response(generated_text, ...)`. The soft pass, `truncated-after-tool-call-open`, is a newline that differs between the modes.
 
 ## Fixtures in this repo
 

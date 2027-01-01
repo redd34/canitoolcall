@@ -16,7 +16,7 @@ from canitoolcall.fixtures import load_fixtures, repo_root
 from canitoolcall.matrix import render_site
 
 BASE = "https://example.org/canitoolcall/"
-SNAPSHOT = "results/2026-12-17"
+SNAPSHOT = "results/2027-01-01"
 
 # Just enough of a browser for the two scripts: elements by id, and text and links of what they add.
 DOM = """
@@ -130,10 +130,10 @@ def test_retired_version_links_to_the_listed_one(site: Path, tmp_path: Path) -> 
     cell = cells["vllm", "gemma4"]
     row = cell["models"]["google/gemma-4-31B-it"]["page"]
     for page, text in (
-        (cell["page"], "Gemma 4 on vLLM 0.34.0"),
-        (row, "google/gemma-4-31B-it on vLLM 0.34.0"),
+        (cell["page"], "Gemma 4 on vLLM 0.36.0"),
+        (row, "google/gemma-4-31B-it on vLLM 0.36.0"),
     ):
-        old = "/canitoolcall/" + page.replace("/0.34.0/", "/0.30.0/") + "#f-x"
+        old = "/canitoolcall/" + page.replace("/0.36.0/", "/0.30.0/") + "#f-x"
         found = _run(site, tmp_path, "404.html", "moved.js", old, [])
         assert found == {"hidden": False, "old": "0.30.0", "text": text, "href": f"/canitoolcall/{page}#f-x"}
     for gone in ("cells/vllm/0.30.0/nope.html", "cells/nope/1/gemma4.html", "nope", ""):
@@ -166,10 +166,17 @@ def _headline(path: Path) -> str:
 def test_headlines_say_what_was_tested_and_where_it_fails(site: Path) -> None:
     cells = {(c["engine"], c["family"]): c for c in json.loads((site / "matrix.json").read_bytes())["cells"]}
     mistral = cells["ollama", "mistral"]
-    assert mistral["status"] == "pass" and mistral["counts"]["unsupported"] == 38
     assert _headline(site / mistral["page"]) == (
-        "✓ pass 14 of 14 ordinary cases match 14 of 52 cases tested 14 exactly"
+        "✗ fail 30 of 31 ordinary cases match 39 of 52 cases tested "
+        "28 exactly · 2 apart from edge whitespace · 1 fail "
+        "Cut-off or malformed output: 6 of 6 match 2 disputed, not counted"
     )
+    ministral = mistral["models"]["mistralai/Ministral-3-14B-Reasoning-2512"]
+    assert ministral["status"] == "pass" and ministral["counts"]["unsupported"] == 10
+    assert _headline(site / ministral["page"]) == (
+        "✓ pass 3 of 3 ordinary cases match 3 of 13 cases tested 3 exactly"
+    )
+    assert '<p class="headline partial">' in (site / ministral["page"]).read_text(encoding="utf-8")
     qwen = cells["llamacpp", "qwen3-xml"]["models"]["Qwen/Qwen3.8-27B"]
     assert (qwen["status"], qwen["counts"]["fail"]) == ("fail", 2)
     assert _headline(site / qwen["page"]) == (
@@ -177,8 +184,9 @@ def test_headlines_say_what_was_tested_and_where_it_fails(site: Path) -> None:
         "Cut-off or malformed output: 2 of 4 match (the only failures)"
     )
     index = (site / "index.html").read_text(encoding="utf-8")
-    assert index.count("s-pass partial") == 1  # Mistral on Ollama
-    assert "on Ollama 7af39318: pass; 14 of 14 ordinary cases match; 14 of 52 cases tested" in index
+    partial = [c for c in cells.values() if c["status"] == "pass" and c["counts"]["unsupported"] * 2 > c["total"]]
+    assert index.count("s-pass partial") == len(partial)  # none in this snapshot: no family passes as a whole
+    assert "on Ollama 0.40.26: fail; 30 of 31 ordinary cases match; cut-off or malformed output: 6 of 6 match; 39 of 52 cases tested" in index
     assert "100% strict pass" not in index
     # The family page's own table must not show 3 of 13 cases as a plain green pass either.
     row = re.search(

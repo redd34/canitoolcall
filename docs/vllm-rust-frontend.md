@@ -40,7 +40,7 @@ On 0.36.0 you can try the new behavior early with `VLLM_USE_RUST_FRONTEND=auto`,
 
 A few models need the Rust frontend for media input, such as GLM-5.3-Flash. While media input is on, `auto` never falls back to Python for them: it uses Rust, or stops with an error if you also ask for something only Python has, such as `--grpc`.
 
-For the models in our fixtures, with the parsers we replay and no other options:
+For the models in our fixtures when we checked, with the parsers we replay and no other options. We have not checked the models added since: Qwen4, MiniMax M3, GLM-5.3-Flash, GLM-5.4 and the two later DeepSeek-V4.1-Flash updates.
 
 | `auto` picks | Models |
 |---|---|
@@ -65,7 +65,7 @@ How we know: we ran the selection code of 0.36.0, and its dry run, on each model
 
 ## What we saw change
 
-This compares our replays of the two frontends at 0.36.0 (588 fixtures, 2027-01-01), for the models in the Rust row only, so Kimi K3 is not in these counts. Of 358 fixtures with a verdict on both, 54 are fixed on Rust, 34 improve, 23 get weaker and 21 regress. The [compare guide](comparing-versions.md#read-the-answer) defines these words. A fixture is a test case, not a share of real traffic.
+This compares our replays of the two frontends at 0.36.0 (the 588 fixtures we had before 2027-01-01, replayed that day), for the models in the Rust row only, so Kimi K3 is not in these counts. Of 358 fixtures with a verdict on both, 54 are fixed on Rust, 34 improve, 23 get weaker and 21 regress. The [compare guide](comparing-versions.md#read-the-answer) defines these words. A fixture is a test case, not a share of real traffic.
 
 ### Worse on Rust: Llama 3.x tool calls
 
@@ -82,7 +82,7 @@ The `l3-sglang-text-before-python-tag` fixture also uses `arguments`, but `param
 
 Text or a line break before a call *without* `<|python_tag|>` is not a difference: Python lost that call too when we replayed it.
 
-A call in the template's own form parses correctly on both when it is the whole reply, with `name` first and then `parameters`, apart from the marker case above.
+A call in the template's own form parses correctly on both when it is the whole reply, with `name` first and then `parameters`, apart from the marker case above. Python also accepts `parameters` before `name`. From the source, Rust does not.
 
 ### Worse on Rust: malformed Qwen3-Coder calls
 

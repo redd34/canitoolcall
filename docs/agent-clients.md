@@ -108,7 +108,7 @@ To build the site with its pages, use a checkout:
 
 ```sh
 uv sync --extra mcp
-uv run --offline canitoolcall matrix --results results/2026-12-17 --out site/_build
+uv run --offline canitoolcall matrix --results results/2027-01-01 --out site/_build
 cli="$PWD/.venv/bin/canitoolcall"
 matrix="$PWD/site/_build/matrix.json"
 claude mcp add canitoolcall-local -- "$cli" mcp --lookup-only --matrix "$matrix"
@@ -137,15 +137,15 @@ Run the Claude Code command in the project where you added it. Use the name you 
 
 ## For maintainers
 
-### Ten checks
+### Eleven checks
 
-[`scripts/check_agent_clients.py`](../scripts/check_agent_clients.py) starts a lookup-only server over stdio and checks ten answers. It needs the site built from the [December 17, 2026 snapshot](../results/2026-12-17/README.md) and the matching fixtures. Build it and set `matrix` with the checkout commands in [Offline matrix](#offline-matrix), then run:
+[`scripts/check_agent_clients.py`](../scripts/check_agent_clients.py) starts a lookup-only server over stdio and checks eleven answers. It needs the site built from the [January 1, 2027 snapshot](../results/2027-01-01/README.md) and the matching fixtures. Build it and set `matrix` with the checkout commands in [Offline matrix](#offline-matrix), then run:
 
 ```sh
 uv run --offline python scripts/check_agent_clients.py --matrix "$matrix"
 ```
 
-Expect ten `OK` lines and exit code 0. The SDK also logs two expected errors, for the unknown model and the missing `probe` tool. If model rows disappear, compare the fixture digest before you attribute a family result to a model.
+Expect eleven `OK` lines and exit code 0. The SDK also logs two expected errors, for the unknown model and the missing `probe` tool. If model rows disappear, compare the fixture digest before you attribute a family result to a model.
 
 The same checks as prompts, for a manual test in a client:
 
@@ -153,12 +153,13 @@ The same checks as prompts, for a manual test in a client:
 |---|---|
 | Which CanIToolCall tools are available? | Only `list_engines`, `list_families` and `lookup`. |
 | Which family contains `deepseek-ai/DeepSeek-V3.2`? | `deepseek`. |
-| Is my SGLang 0.5.23 represented here? | No. The only SGLang pin is 1.0.0, which cannot establish behavior on 0.5.23. |
-| What is the DeepSeek family coverage on Ollama? | No verdict at pin `7af39318`: 77 unsupported cases, and 12 disputed passes that are not counted. |
-| How much direct evidence backs `deepseek-ai/DeepSeek-V3.1` on Ollama? | None that counts. All 12 passes are disputed, because the Ollama library's model takes another route. |
-| Did Ollama replay `deepseek-ai/DeepSeek-V3.1-Terminus` directly? | No. Its only results come from V3.1, and they are disputed. |
+| Is my SGLang 0.5.23 represented here? | No. The only SGLang pin is 1.0.1, which cannot establish behavior on 0.5.23. |
+| What is the DeepSeek family coverage on Ollama? | `fail` at pin 0.40.26: 10 pass, 2 fail and 77 unsupported cases. |
+| How much direct evidence backs `deepseek-ai/DeepSeek-V3.1` on Ollama? | 12 direct cases: 10 pass and 2 fail. |
+| Did Ollama replay `deepseek-ai/DeepSeek-V3.1-Terminus` directly? | No. Its only results are shared, from V3.1. |
+| Does `nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16` work on Ollama? | No verdict. All 10 results are disputed, because the Ollama library has only a cloud model. |
 | Does the family result establish V3.2 support on Ollama? | No. V3.2 has 17 unsupported cases and no scored verdict. |
-| Show failures for `google/gemma-4-31B-it` on SGLang. | 12 direct failures and a local model page. |
+| Show failures for `google/gemma-4-31B-it` on SGLang. | 6 direct failures and a local model page. |
 | Look up `example/no-such-model` on Ollama. | Unknown model error, with no guessed match. |
 | Can this registration run a probe? | No. The tool is absent, and a call by name is rejected. |
 

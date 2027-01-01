@@ -4,7 +4,7 @@ The parser bugs this project reported to inference engines, and the findings we 
 
 **Last checked: 2027-01-01.** The states below were read on GitHub that day. "Has conflicts" means GitHub could not merge the PR without a rebase. An issue marked "closed by the inactivity bot" was closed automatically. GitHub shows it as completed, but that says nothing about a fix.
 
-"Our result" is the listed fixture's status on SGLang 1.0.1 in a local replay on 2026-12-27, and on vLLM 0.36.0 and Ollama v0.40.26 in local replays on 2027-01-01. "Open" and "closed" are the state on GitHub. The two can disagree.
+"Our result" is the listed fixture's status in the [January 1, 2027 snapshot](../results/2027-01-01/README.md). vLLM means its Python frontend, unless the row says otherwise. "Open" and "closed" are the state on GitHub. The two can disagree.
 
 ## Reported
 
@@ -94,7 +94,7 @@ Other people reported these. We have a matching fixture and have added nothing t
 | [ollama#16932](https://github.com/ollama/ollama/issues/16932) | [`deepseek/v31-nested-json`](../fixtures/deepseek/v31.jsonl) | fail | Open. The report is for devstral-small-2 and a parameter called `name`. Our fixture loses its call the same way, through a nested `name` key. Renaming that key brings the call back |
 | [mlx-lm#1992](https://github.com/ml-explore/mlx-lm/issues/1992) | [`qwen3-xml/q38-marker-in-arguments`](../fixtures/qwen3-xml/rendered.jsonl) | fail (mlx-lm 0.32.2) | Open. Fixes [#1993](https://github.com/ml-explore/mlx-lm/pull/1993) and [#1996](https://github.com/ml-explore/mlx-lm/pull/1996) are open. We have not replayed them |
 
-Added with the fixtures of 2027-01-01. "Our result" here is a local replay on macOS arm64 that day, at the pins in [`coverage-facts.json`](coverage-facts.json). The states were read the same day.
+Added with the fixtures of 2027-01-01. The states were read the same day.
 
 | Thread | Fixture | Our result | State on 2027-01-01 |
 |---|---|---|---|

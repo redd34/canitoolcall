@@ -72,27 +72,27 @@ For example, SGLang 1.0.0 parsed [three Gemma 4 weather calls](docs/gemma4-strea
 
 ## Latest results
 
-The [December 17 snapshot](results/2026-12-17/README.md) covers 588 fixtures across six engines. This table is that snapshot. The [live matrix](https://redd34.github.io/canitoolcall/) runs the newer [pins below](https://github.com/redd34/canitoolcall#families-and-engines), so some counts differ.
+The [January 1 snapshot](results/2027-01-01/README.md) covers 662 fixtures across six engines, replayed on macOS. This table is that snapshot. vLLM Rust is not in it. The [live matrix](https://redd34.github.io/canitoolcall/) is replayed every night on Linux and includes it.
 
 <!-- BEGIN generated:results-table (uv run python scripts/coverage_facts.py) -->
 | Engine | Version | Pass | Soft pass | Fail | Error | Unsupported |
 |---|---|---:|---:|---:|---:|---:|
-| vLLM | 0.34.0 | 346 | 102 | 138 | 0 | 2 |
-| SGLang | 1.0.0 | 310 | 94 | 152 | 0 | 32 |
-| llama.cpp | a25c9865 | 321 | 67 | 141 | 0 | 59 |
-| Ollama | 7af39318 | 243 | 31 | 32 | 0 | 282 |
-| HF transformers | 5.27.1 | 34 | 27 | 14 | 0 | 513 |
-| mlx-lm | 0.32.2 | 187 | 73 | 37 | 0 | 291 |
+| vLLM | 0.36.0 | 397 | 101 | 162 | 0 | 2 |
+| SGLang | 1.0.1 | 381 | 91 | 158 | 0 | 32 |
+| llama.cpp | a25c9865 | 322 | 69 | 145 | 0 | 126 |
+| Ollama | 0.40.26 | 304 | 41 | 49 | 0 | 268 |
+| HF transformers | 5.27.1 | 68 | 28 | 22 | 0 | 544 |
+| mlx-lm | 0.32.2 | 200 | 113 | 46 | 0 | 303 |
 <!-- END generated:results-table -->
 
 - [`Soft pass` and `Unsupported`](https://github.com/redd34/canitoolcall#what-it-checks) are defined below.
 - Compare engines only on fixtures both support.
-- The 514 failing cases are not 514 bugs. Some are policy differences, and several can share a root cause. Triage is pending.
+- The 582 failing cases are not 582 bugs. Some are policy differences, and several can share a root cause. Triage is pending.
 - A family result can hide a model’s result. On Ollama, all 17 DeepSeek-V3.2 cases are unsupported.
-- 118 of these results are [disputed](spec/README.md#disputed-results-15). The table counts them as replayed. The live matrix leaves them out.
+- 50 of these results are [disputed](spec/README.md#disputed-results-15). The table counts them as replayed. The live matrix leaves them out.
 - Ollama and llama.cpp rows have [known limits](https://github.com/redd34/canitoolcall#coverage-limits).
 
-The latest root-cause analysis is the [November 15 triage](results/2026-11-15/triage.jsonl), for [five engines](results/2026-11-15/README.md), with older versions of vLLM, SGLang and transformers.
+The latest root-cause analysis is the [November 15 triage](results/2026-11-15/triage.jsonl), for [five engines](results/2026-11-15/README.md), with older versions of vLLM, SGLang, Ollama and transformers.
 
 ### Reported upstream
 
@@ -167,7 +167,7 @@ Lookup exits 0 even when the status is `fail`, so scripts must read the JSON. Se
   | Engine | Version |
   |---|---|
   | vLLM | 0.36.0 (Python frontend, the one plain `vllm serve` uses in this version) |
-  | vLLM Rust | 0.36.0 (Rust frontend; Linux only; `vllm serve` uses it only with `VLLM_USE_RUST_FRONTEND=1` or `auto`; not in the committed snapshot yet) |
+  | vLLM Rust | 0.36.0 (Rust frontend; Linux only; `vllm serve` uses it only with `VLLM_USE_RUST_FRONTEND=1` or `auto`; not in the committed snapshot) |
   | SGLang | 1.0.1 |
   | llama.cpp | `a25c9865` |
   | HF transformers | 5.27.1 |
@@ -190,7 +190,7 @@ uv run canitoolcall run --engine vllm   # writes results/vllm-<version>.json
 uv run canitoolcall matrix              # renders site/_build/index.html from results/*.json
 ```
 
-`canitoolcall matrix --results results/2026-12-17` renders the [six-engine snapshot](results/2026-12-17/README.md) offline.
+`canitoolcall matrix --results results/2027-01-01` renders the [six-engine snapshot](results/2027-01-01/README.md) offline.
 
 ## For engine maintainers: vendor the fixtures
 

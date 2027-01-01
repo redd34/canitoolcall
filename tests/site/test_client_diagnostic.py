@@ -1,4 +1,4 @@
-"""Run examples/client_diagnostic.py against a matrix built from the committed December snapshot, offline."""
+"""Run examples/client_diagnostic.py against a matrix built from the newest committed snapshot, offline."""
 
 from __future__ import annotations
 
@@ -23,10 +23,7 @@ ERROR = "Tool call could not be parsed."
 @pytest.fixture(scope="module")
 def matrix(tmp_path_factory: pytest.TempPathFactory) -> Path:
     out = tmp_path_factory.mktemp("site")
-    # The snapshot can be older than the corpus. That check has its own tests (test_matrix.py); these are about a match.
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr("canitoolcall.matrix._digest_matches", lambda run, corpus: True)
-        render_site(ROOT / "results" / "2026-12-17", out)
+    render_site(ROOT / "results" / "2027-01-01", out)
     return out / "matrix.json"
 
 
@@ -71,9 +68,9 @@ def test_passing_shared_evidence_says_it_is_not_this_model(matrix: Path) -> None
 
 
 def test_disputed_results_give_no_verdict(matrix: Path) -> None:
-    found = run(matrix, "deepseek-ai/DeepSeek-V3.1-Terminus", "ollama")
+    found = run(matrix, "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16", "ollama")
     assert found.outcome == "disputed" and "no verdict" in found.text
-    assert "does not describe `ollama run`" in found.text and "parser passed" not in found.text
+    assert "only as a cloud model" in found.text and "parser passed" not in found.text
 
 
 def test_disputed_results_beside_a_verdict_are_mentioned(matrix: Path) -> None:
@@ -87,7 +84,7 @@ def test_ollama_models_without_a_built_in_parser_get_no_shared_pass(matrix: Path
 
 
 def test_repo_with_the_same_template_is_not_called_the_tested_model(matrix: Path) -> None:
-    found = run(matrix, "Qwen/Qwen3-14B", "vllm", "0.34.0")
+    found = run(matrix, "Qwen/Qwen3-14B", "vllm", "0.36.0")
     assert found.outcome == "fail" and "replay of Qwen/Qwen3-0.6B on vllm" in found.text
     assert "the scored fixtures came from Qwen/Qwen3-0.6B, not Qwen/Qwen3-14B." in found.text
 

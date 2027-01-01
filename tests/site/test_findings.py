@@ -19,7 +19,7 @@ from canitoolcall.lookup import LookupFailure, check_version, format_table, look
 from canitoolcall.matrix import load_results_file, render_site
 
 SITE = "https://example.org/canitoolcall/"
-SNAPSHOT = "2026-12-17"
+SNAPSHOT = "2027-01-01"
 
 
 def _root() -> Path:
@@ -50,7 +50,7 @@ def results(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 def _write(path: Path, engine: str, digest: str, cases: list[dict[str, Any]]) -> None:
-    old = load_results_file(_root() / "results" / SNAPSHOT / "sglang-1.0.0.json.gz").to_dict()
+    old = load_results_file(_root() / "results" / SNAPSHOT / "sglang-1.0.1.json.gz").to_dict()
     counts = {s: sum(c["status"] == s for c in cases) for s in ("pass", "soft_pass", "fail", "error", "unsupported")}
     old["engine"] = {"name": engine, "version": "9.9.9"}
     old["run"]["fixtures_digest"] = digest

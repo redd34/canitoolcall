@@ -1,4 +1,4 @@
-"""Check a lookup-only stdio server against the December 17 snapshot. See docs/agent-clients.md."""
+"""Check a lookup-only stdio server against the January 1, 2027 snapshot. See docs/agent-clients.md."""
 
 from __future__ import annotations
 
@@ -12,12 +12,13 @@ from mcp import Client, StdioServerParameters
 
 V31 = "deepseek-ai/DeepSeek-V3.1"
 V32 = "deepseek-ai/DeepSeek-V3.2"
+ULTRA = "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16"
 GEMMA = "google/gemma-4-31B-it"
 
 
 def check(condition: bool, label: str) -> None:
     if not condition:
-        raise SystemExit(f"Failed: {label}. Use the site built from results/2026-12-17 and the matching fixtures.")
+        raise SystemExit(f"Failed: {label}. Use the site built from results/2027-01-01 and the matching fixtures.")
     print(f"OK  {label}")
 
 
@@ -44,16 +45,16 @@ async def run(matrix: Path) -> None:
         check(any(f["slug"] == "deepseek" and V32 in f["models"] for f in families), "V3.2 belongs to DeepSeek")
         engines = (await call("list_engines"))["engines"]
         pins = next(e["versions"] for e in engines if e["name"] == "sglang")
-        check(pins == ["1.0.0"], "SGLang 1.0.0 is present. A request for 0.5.23 has no matching pin")
+        check(pins == ["1.0.1"], "SGLang 1.0.1 is present. A request for 0.5.23 has no matching pin")
 
         async def row(name: str, engine: str = "ollama") -> dict[str, Any]:
             (cell,) = (await call("lookup", name=name, engine=engine))["cells"]
             if not isinstance(cell, dict):
                 raise SystemExit("Expected a lookup result")
-            if cell["engine"] != engine or not cell["run_at"].startswith("2026-12-17"):
-                raise SystemExit("Expected the requested engine and December 17 snapshot")
-            if engine == "ollama" and cell["engine_version"] != "7af39318":
-                raise SystemExit("Expected Ollama 7af39318")
+            if cell["engine"] != engine or not cell["run_at"].startswith("2027-01-01"):
+                raise SystemExit("Expected the requested engine and January 1, 2027 snapshot")
+            if engine == "ollama" and cell["engine_version"] != "0.40.26":
+                raise SystemExit("Expected Ollama 0.40.26")
             if name != "deepseek" and (cell["scope"] != "model" or cell["page_scope"] != "model"):
                 raise SystemExit("Expected a model result with a model page")
             return cell
@@ -62,20 +63,31 @@ async def run(matrix: Path) -> None:
         check(
             family["scope"] == "family"
             and family["counts"]["unsupported"] == 77
-            and family["disputed"]["counts"]["pass"] == 12,
-            "Family counts include 77 unsupported cases and leave out 12 disputed passes",
+            and family["counts"]["fail"] == 2
+            and family["disputed"] is None,
+            "Family counts include 77 unsupported cases and 2 failures",
         )
         direct = await row(V31)
         check(
-            direct["disputed"]["headline_withheld"]
-            and direct["disputed"]["counts"]["pass"] == 12
-            and direct["evidence"]["basis"] == "unscored",
-            "V3.1 has 12 disputed passes and no verdict",
+            direct["status"] == "fail"
+            and direct["counts"]["pass"] == 10
+            and direct["evidence"]["basis"] == "direct"
+            and direct["disputed"] is None,
+            "V3.1 fails 2 of 12 cases, and no result is disputed at this pin",
         )
         shared = await row(f"{V31}-Terminus")
         check(
-            shared["disputed"]["headline_withheld"] and shared["evidence"]["reference_models"] == [V31],
-            "V3.1-Terminus has only disputed results from V3.1",
+            shared["status"] == "fail"
+            and shared["evidence"]["basis"] == "shared"
+            and shared["evidence"]["reference_models"] == [V31],
+            "V3.1-Terminus has only shared evidence, from V3.1",
+        )
+        disputed = await row(ULTRA)
+        check(
+            disputed["disputed"]["headline_withheld"]
+            and disputed["disputed"]["counts"] == {"pass": 1, "soft_pass": 7, "fail": 2}
+            and disputed["evidence"]["basis"] == "unscored",
+            "Nemotron-3-Ultra has 10 disputed results and no verdict",
         )
         unsupported = await row(V32)
         check(
@@ -86,11 +98,11 @@ async def run(matrix: Path) -> None:
         )
         failed = await row(GEMMA, "sglang")
         check(
-            failed["engine_version"] == "1.0.0"
+            failed["engine_version"] == "1.0.1"
             and failed["status"] == "fail"
-            and failed["evidence"]["direct"]["fail"] == 12
+            and failed["evidence"]["direct"]["fail"] == 6
             and failed["url"].startswith(matrix.resolve().parent.as_uri() + "/models/"),
-            "Gemma 4 31B links to local evidence with 12 direct failures",
+            "Gemma 4 31B links to local evidence with 6 direct failures",
         )
 
         unknown = await client.call_tool("lookup", {"name": "example/no-such-model"})
@@ -109,7 +121,7 @@ async def run(matrix: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--matrix", required=True, type=Path, help="local matrix.json from results/2026-12-17")
+    parser.add_argument("--matrix", required=True, type=Path, help="local matrix.json from results/2027-01-01")
     args = parser.parse_args()
     if not args.matrix.is_file():
         parser.error("supply an existing local matrix.json")

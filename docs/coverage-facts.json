@@ -21,35 +21,35 @@
     "fixtures_digest": "9ab6f1cef82b582c2e8222079f3085e4f984724dbf369b7d8cb1a853824c7a8e"
   },
   "snapshot": {
-    "date": "2026-12-17",
-    "path": "results/2026-12-17",
-    "fixtures": 588,
-    "families": 12,
-    "fixtures_digest": "2b2794c9d8872801342f465388cef8aa58469b3dfb5153116ccdd2f48f72aec1",
-    "matches_corpus": false,
+    "date": "2027-01-01",
+    "path": "results/2027-01-01",
+    "fixtures": 662,
+    "families": 13,
+    "fixtures_digest": "9ab6f1cef82b582c2e8222079f3085e4f984724dbf369b7d8cb1a853824c7a8e",
+    "matches_corpus": true,
     "totals": {
-      "pass": 1441,
-      "soft_pass": 394,
-      "fail": 514,
+      "pass": 1672,
+      "soft_pass": 443,
+      "fail": 582,
       "error": 0,
-      "unsupported": 1179
+      "unsupported": 1275
     },
-    "disputed": 118
+    "disputed": 50
   },
   "engines": [
     {
       "name": "vllm",
       "label": "vLLM",
-      "version": "0.34.0",
+      "version": "0.36.0",
       "commit": null,
-      "matches_pin": false,
-      "python": "3.12.16",
-      "platform": "linux-x86_64",
-      "finished_at": "2026-12-17T09:58:58Z",
+      "matches_pin": true,
+      "python": "3.12.13",
+      "platform": "darwin-arm64",
+      "finished_at": "2027-01-01T08:49:01Z",
       "counts": {
-        "pass": 346,
-        "soft_pass": 102,
-        "fail": 138,
+        "pass": 397,
+        "soft_pass": 101,
+        "fail": 162,
         "error": 0,
         "unsupported": 2
       }
@@ -57,16 +57,16 @@
     {
       "name": "sglang",
       "label": "SGLang",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "commit": null,
-      "matches_pin": false,
-      "python": "3.12.16",
-      "platform": "linux-x86_64",
-      "finished_at": "2026-12-17T09:59:02Z",
+      "matches_pin": true,
+      "python": "3.12.13",
+      "platform": "darwin-arm64",
+      "finished_at": "2027-01-01T08:49:01Z",
       "counts": {
-        "pass": 310,
-        "soft_pass": 94,
-        "fail": 152,
+        "pass": 381,
+        "soft_pass": 91,
+        "fail": 158,
         "error": 0,
         "unsupported": 32
       }
@@ -77,32 +77,32 @@
       "version": "a25c9865",
       "commit": "a25c9865fe03c954c93fd755b5d79ae86ba99750",
       "matches_pin": true,
-      "python": "3.12.16",
-      "platform": "linux-x86_64",
-      "finished_at": "2026-12-17T09:58:12Z",
+      "python": "3.12.13",
+      "platform": "darwin-arm64",
+      "finished_at": "2027-01-01T08:49:50Z",
       "counts": {
-        "pass": 321,
-        "soft_pass": 67,
-        "fail": 141,
+        "pass": 322,
+        "soft_pass": 69,
+        "fail": 145,
         "error": 0,
-        "unsupported": 59
+        "unsupported": 126
       }
     },
     {
       "name": "ollama",
       "label": "Ollama",
-      "version": "7af39318",
-      "commit": "7af393188defd52d370464de0d2064649cab9b41",
-      "matches_pin": false,
-      "python": "3.12.3",
-      "platform": "linux-x86_64",
-      "finished_at": "2026-12-17T09:57:08Z",
+      "version": "0.40.26",
+      "commit": "e26e8ad74e547a85e3c723c7410cee2ffe87cedf",
+      "matches_pin": true,
+      "python": "3.12.13",
+      "platform": "darwin-arm64",
+      "finished_at": "2027-01-01T08:49:09Z",
       "counts": {
-        "pass": 243,
-        "soft_pass": 31,
-        "fail": 32,
+        "pass": 304,
+        "soft_pass": 41,
+        "fail": 49,
         "error": 0,
-        "unsupported": 282
+        "unsupported": 268
       }
     },
     {
@@ -111,15 +111,15 @@
       "version": "5.27.1",
       "commit": null,
       "matches_pin": true,
-      "python": "3.12.16",
-      "platform": "linux-x86_64",
-      "finished_at": "2026-12-17T09:56:54Z",
+      "python": "3.12.13",
+      "platform": "darwin-arm64",
+      "finished_at": "2027-01-01T08:49:09Z",
       "counts": {
-        "pass": 34,
-        "soft_pass": 27,
-        "fail": 14,
+        "pass": 68,
+        "soft_pass": 28,
+        "fail": 22,
         "error": 0,
-        "unsupported": 513
+        "unsupported": 544
       }
     },
     {
@@ -128,15 +128,15 @@
       "version": "0.32.2",
       "commit": "93e6d4a6447b3080861985947f0820e76fcb957d",
       "matches_pin": true,
-      "python": "3.12.16",
-      "platform": "linux-x86_64",
-      "finished_at": "2026-12-17T09:56:58Z",
+      "python": "3.12.13",
+      "platform": "darwin-arm64",
+      "finished_at": "2027-01-01T08:49:35Z",
       "counts": {
-        "pass": 187,
-        "soft_pass": 73,
-        "fail": 37,
+        "pass": 200,
+        "soft_pass": 113,
+        "fail": 46,
         "error": 0,
-        "unsupported": 291
+        "unsupported": 303
       }
     }
   ],
@@ -152,6 +152,6 @@
   "links": {
     "site": "https://redd34.github.io/canitoolcall/",
     "matrix_json": "https://redd34.github.io/canitoolcall/matrix.json",
-    "snapshot_readme": "results/2026-12-17/README.md"
+    "snapshot_readme": "results/2027-01-01/README.md"
   }
 }

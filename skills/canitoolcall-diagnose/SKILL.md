@@ -27,7 +27,7 @@ Check `scope`, `evidence.basis`, counts and the engine pin. Direct cases used th
 
 Ollama rows for Devstral-Small-2 and Magistral-Small-2509, and rows at version `7af39318` for Qwen3 and DeepSeek-V3.1, replay a built-in parser that the Ollama library models do not select. Nemotron-3-Ultra rows are shared from Nemotron-3.5-Lightning, and the library has Ultra only as a cloud model. Do not apply them to `ollama run`. Matrix schema 1.5 labels them `disputed`; older versions of `lookup` show them as `unsupported`. See [known limits](https://github.com/redd34/canitoolcall/blob/main/docs/DESIGN.md#known-fidelity-limits).
 
-For example, the [December 17, 2026 snapshot](https://github.com/redd34/canitoolcall/blob/main/results/2026-12-17/README.md) has 17 unsupported DeepSeek-V3.2 fixtures on Ollama `7af39318`. The only DeepSeek passes there are 12 disputed V3.1 results. That snapshot cannot establish support for this model.
+For example, the [January 1, 2027 snapshot](https://github.com/redd34/canitoolcall/blob/main/results/2027-01-01/README.md) has 17 unsupported DeepSeek-V3.2 fixtures on Ollama 0.40.26. The only scored DeepSeek results there are for V3.1, which uses another format. That snapshot cannot establish support for this model.
 
 When given a probe summary, confirm which server configuration it describes with the user. The summary omits identity. Group rows by API and scenario. Compare non-streaming and streaming scenario outcomes before interpreting `stream_equals_nonstream`, which checks structure and can pass with incorrect values. Keep request errors, skipped comparisons and failed scenarios separate. A live failure alone cannot isolate the parser from the model, template or server.
 

@@ -202,21 +202,20 @@ llama.cpp ships the Nano template as
 | transformers 5.27.1 | none: no Nemotron 3/3.5 text repo ships a `response_template` (only the Gemma 4 based Bolt does), so the adapter reports `unsupported` | |
 | mlx-lm v0.32.2 (`93e6d4a`) | `qwen3_coder` (`mlx_lm/tool_parsers/qwen3_coder.py`), inferred from the template: no repo sets `tool_parser_type` and the `nemotron_h` model module has no `TOKENIZER_DEFAULTS`, so `_infer_tool_parser` decides, and it returns `qwen3_coder` when the chat template contains `<tool_call>\n<function=` ([`mlx_lm/tokenizer_utils.py#L647-L652`](https://github.com/ml-explore/mlx-lm/blob/93e6d4a6447b3080861985947f0820e76fcb957d/mlx_lm/tokenizer_utils.py#L647-L652)). Run on 2026-12-21 (mlx-lm 0.32.2, mlx 0.32.4, macOS arm64, `HF_HUB_OFFLINE=1`) on all five pinned revisions: `mlx_lm.utils.load_tokenizer` gave `init_kwargs["tool_parser_type"] == "qwen3_coder"`, a direct `_infer_tool_parser` call gave `qwen3_coder`, `_tokenizer_defaults` gave `None`, and the chat template sha256 matched the table above | no reasoning parser names: `_infer_thinking` picks `<think>`/`</think>` (ids 12/13) from the vocab for all five, and in the replays `ResponseGenerator._tokenize` returned the initial state `reasoning` with thinking on (prompt ending `<think>\n`) and `normal` with `enable_thinking=false` (prompt ending `<think></think>`) |
 
-**Replay status.** The committed [December 17, 2026 snapshot](../../results/2026-12-17/README.md) (Linux x86_64)
-has all 33 fixtures in each of its six reports. Four engines were scored. The other two reported all 33 unsupported.
+**Replay status.** The committed [January 1, 2027 snapshot](../../results/2027-01-01/README.md) (macOS arm64) has all
+33 fixtures in each of its six reports. Five engines were scored.
 
 | Engine and pin | Pass | Soft pass | Fail | Unsupported |
 |---|---:|---:|---:|---:|
 | llama.cpp a25c9865 | 11 | 13 | 9 | 0 |
-| Ollama 7af39318 | 9 | 18 | 6 | 0 |
-| SGLang 1.0.0 | 3 | 19 | 11 | 0 |
-| vLLM 0.34.0 | 19 | 3 | 11 | 0 |
-| mlx-lm 0.32.2 | 0 | 0 | 0 | 33 |
+| mlx-lm 0.32.2 | 6 | 23 | 4 | 0 |
+| Ollama 0.40.26 | 9 | 18 | 6 | 0 |
+| SGLang 1.0.1 | 3 | 19 | 11 | 0 |
+| vLLM 0.36.0 | 19 | 3 | 11 | 0 |
 | transformers 5.27.1 | 0 | 0 | 0 | 33 |
 
-Three things changed after the snapshot. The mlx-lm adapter now maps this family, and a 2026-12-21 replay scored all 33 (see
-the mlx-lm observations below). The vLLM pin moved to 0.35.0 and then 0.36.0, which gave the same counts as 0.34.0 on
-2026-12-21 and 2027-01-01. The Ollama pin moved to v0.40.26, which gave the same status for all 33 fixtures as `7af39318` on 2027-01-01.
+The [December 17, 2026 snapshot](../../results/2026-12-17/README.md) (Linux x86_64) has the same counts for llama.cpp,
+Ollama `7af39318`, SGLang 1.0.0 and vLLM 0.34.0. Its adapter did not map this family on mlx-lm yet.
 
 **Official recommendations (model cards):**
 - Nemotron-3-Super-120B-A12B ([README.md#L279-L281](https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16/blob/2dc98e2afe4face0e4ce40972a915c45368bd34a/README.md#L279-L281)) and Nemotron-3.5-Lightning ([README.md#L295-L296](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16/blob/a9904d24bcc1d289a1950fa9d2b978c47cf903b9/README.md#L295-L296)): vLLM `--reasoning-parser nemotron_v3 --tool-call-parser qwen3_coder`.
@@ -259,7 +258,7 @@ contributing session (commit `646d869`) reported the same counts on SGLang 0.5.2
 
 **mlx-lm 0.32.2** (mlx 0.32.4, macOS arm64, `HF_HUB_OFFLINE=1`, 2026-12-21; `canitoolcall run --engine mlx_lm --family
 nemotron`): `pass=6 soft_pass=23 fail=4`, no `error` or `unsupported`. Every strategy (non-streaming and all eight
-streaming chunkings) gave the same status for every fixture. Not backed by a committed `results/` snapshot.
+streaming chunkings) gave the same status for every fixture. The January 1, 2027 snapshot has the same counts.
 
 | Fixture | Observation (mlx-lm) |
 |---|---|
