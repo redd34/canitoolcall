@@ -49,7 +49,7 @@
 <span class="counts">{{ c["pass"] }} exactly{% if c["soft_pass"] %} · {{ c["soft_pass"] }} {{ "apart from edge whitespace" if split else "soft pass" }}{% endif %}{% if c["fail"] %} · {{ c["fail"] }} fail{% endif %}</span>
 {% endif %}
 {% if "recovery" in parts and hard %}
-<span class="counts">Cut-off or malformed output: {{ hard - r["fail"] }} of {{ hard }} match{% if n and r["fail"] and not c["fail"] %} (the only failures){% endif %}</span>
+<span class="counts">Cut-off or malformed output: {{ hard - r["fail"] }} of {{ hard }} match{% if n and r["fail"] and not c["fail"] and not (disputed and disputed.counts.fail) %} (the only failures){% endif %}</span>
 {% endif %}
 {% if "detail" in parts and counts["error"] %}<span class="counts">{{ counts["error"] }} error, no verdict</span>{% endif %}
 {% if "detail" in parts and disputed %}<span class="counts">{{ disputed.counts.values()|sum }} disputed, not counted</span>{% endif %}
@@ -62,7 +62,7 @@
 {%- endfor %}
 {%- endmacro %}
 
-{# A pass from less than half of the cases must not look like a full one. #}
+{# A pass with more than half of its cases unsupported must not look like a full one. #}
 {% macro partial(status, counts) -%}
 {% if status|sv == "pass" and counts["unsupported"] * 2 > counts.values()|sum %} partial{% endif %}
 {%- endmacro %}

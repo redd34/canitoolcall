@@ -169,7 +169,10 @@ details.case > summary .fid { font-weight: 600; margin-right: 0.5rem; }
 .case-body { padding: 0 0.75rem 0.75rem; }
 table.failing { margin: 0.5rem 0; font-size: 0.875rem; }
 table.failing .detail { overflow-wrap: anywhere; }
-@media (max-width: 36rem) { table.failing td { overflow-wrap: anywhere; } }
+@media (max-width: 36rem) {
+  table.failing td { overflow-wrap: anywhere; }
+  table.grid th.fam { min-width: 8rem; overflow-wrap: anywhere; }
+}
 details.record > summary { cursor: pointer; margin: 0.5rem 0; }
 .strats { margin: 0.5rem 0 0; font-size: 0.875rem; }
 ul.unsupported, ul.disputes { font-size: 0.875rem; }

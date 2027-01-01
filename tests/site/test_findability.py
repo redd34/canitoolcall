@@ -91,10 +91,14 @@ def test_finder_accepts_names_as_people_type_them(site: Path, tmp_path: Path) ->
         "qwen 27b": "Qwen/Qwen3.8-27B",
         "gemma-4-3": "google/gemma-4-31B-it",
         "emma": "google/gemma-4-31B-it",
+        "https://huggingface.co/google/gemma-4": "google/gemma-4-31B-it",
     }
     for query, (text, names) in zip(expected, _find(site, tmp_path, *expected), strict=True):
         assert expected[query] in names, query
         assert "Candidates" not in text, query
+    # The address of a listed repository is that repository.
+    ((text, _),) = _find(site, tmp_path, "https://huggingface.co/google/gemma-4-31B-it")
+    assert text == "Choose an engine to see its replay."
     # 3.8 is a version, not "3" and "8B".
     ((_, names),) = _find(site, tmp_path, "qwen3.8")
     assert names == ["Qwen/Qwen3.8-27B"]
@@ -175,6 +179,21 @@ def test_headlines_say_what_was_tested_and_where_it_fails(site: Path) -> None:
     assert index.count("s-pass partial") == 1  # Mistral on Ollama
     assert "on Ollama 7af39318: pass; 14 of 14 ordinary cases match; 14 of 52 cases tested" in index
     assert "100% strict pass" not in index
+    # The family page's own table must not show 3 of 13 cases as a plain green pass either.
+    row = re.search(
+        r"Ministral-3-14B-Reasoning-2512</a></th>\s*<td([^>]*)>", (site / mistral["page"]).read_text(encoding="utf-8")
+    )
+    assert row and "partial" in row[1]
+
+
+def test_recovery_failures_are_not_called_the_only_ones_beside_disputed_failures(site: Path) -> None:
+    seen = set()
+    for c in json.loads((site / "matrix.json").read_bytes())["cells"]:
+        for row in (c, *c.get("models", {}).values()):
+            if "(the only failures)" in _headline(site / row["page"]):
+                assert not row.get("disputed", {}).get("counts", {}).get("fail"), row["page"]
+                seen.add(row["page"])
+    assert seen
 
 
 def test_ordinary_and_recovery_counts_add_up_to_the_published_ones(site: Path) -> None:

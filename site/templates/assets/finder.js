@@ -62,7 +62,7 @@
   function show(selected = '') {
     answer.replaceChildren();
     el('actions').hidden = true;
-    const query = model.value.trim().toLowerCase();
+    const query = model.value.trim().toLowerCase().replace(/^https?:\/\/(?:huggingface|hf)\.co\//, '');
     if (!query) return selectScenario([], '');
     let matches = query.includes(':') ? [] : typed(query);
     const guess = !matches.length;

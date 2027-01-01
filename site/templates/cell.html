@@ -34,7 +34,7 @@
     {% set empty = "no undisputed cases" if row.get("disputed") else "no cases" %}
     <tr>
       <th scope="row"><a href="{{ root }}{{ row.page }}">{{ model }}</a></th>
-      <td>{{ headline(row.status, (row.get("disputed") or {}).get("headline_withheld")) }}{% if row.get("disputed") %} <span class="counts">{{ row.disputed.counts.values()|sum }} disputed</span>{% endif %}</td>
+      <td class="{{ partial(row.status, row.counts)|trim }}">{{ headline(row.status, (row.get("disputed") or {}).get("headline_withheld")) }}{% if row.get("disputed") %} <span class="counts">{{ row.disputed.counts.values()|sum }} disputed</span>{% endif %}</td>
       <td>{{ counts_line(row.evidence.direct, empty=empty) }}</td>
       <td>{{ counts_line(row.evidence.shared, empty=empty) }}</td>
     </tr>
