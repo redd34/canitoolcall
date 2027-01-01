@@ -8,8 +8,9 @@ Run it by hand before a release. It reads public files only, never weights::
 
     uv run --no-project --with huggingface-hub==1.33.0 python scripts/check_template_drift.py
 
-Exit 0 means no file changed, 1 means at least one did or could not be checked.
-Files outside Hugging Face, such as openai/harmony's encoding.rs, are listed as not checked.
+Exit 0 means no file changed, 1 means at least one did, or was not found at its pin.
+Files outside Hugging Face, such as openai/harmony's encoding.rs, are listed as not checked
+and do not change the exit code.
 """
 
 from __future__ import annotations

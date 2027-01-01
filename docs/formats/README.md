@@ -62,7 +62,7 @@ Found with [`scripts/check_template_drift.py`](../../scripts/check_template_drif
 | DeepSeek-V4.1-Flash `encoding/encoding.py` | `dba1be0a` | `314113f8` (2026-10-16): tool images and current-turn thinking |
 | Kimi-K3 `encoding_k3.py` | `f831ab66` | `c7945ea0` and `0352df43` (2026-11-24, 2026-12-01): merges consecutive text parts |
 
-We ran the four generators at the new revisions. All 71 fixtures that use them came out the same, text and token ids, so the pins stay.
+We ran the four generators at the new revisions. The 63 fixtures rendered from these files came out the same, text and token ids, so the pins stay.
 
 ## 2. Engine versions the parser mappings refer to
 

@@ -2,7 +2,7 @@
 
 Public places where someone used a fixture or a finding from this project outside this repository. Update it by hand, with a date. A star, a download or a clone is not a use.
 
-**Last checked: 2027-01-01**, with GitHub issue, PR and code search for `canitoolcall`. That search misses private use and anything that does not name the project.
+**Last checked: 2027-01-01**, with GitHub issue, PR and code search for `canitoolcall`. That search misses private use and anything that does not name the project. Public repositories where a contributor keeps replays made for this project are left out.
 
 | Date | Where | What was used | Who |
 |---|---|---|---|
