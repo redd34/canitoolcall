@@ -106,7 +106,7 @@ Note that K3 **re-used ids 163586–163588**. In K2 they were `<|im_end|>`, `<|i
 
 Other engines:
 - **llama.cpp v0.5.0:** PEG, from template. Test templates: `moonshotai-Kimi-K2.jinja`, `Kimi-K2-Instruct.jinja`, `Kimi-K2-Thinking.jinja`, `Kimi-K3.jinja`. The K3 one is llama.cpp-authored.
-- **Ollama v0.34.4:** no dedicated Kimi parser in `model/parsers/`. Kimi is used mainly via `:cloud` models.
+- **Ollama v0.40.26:** no dedicated Kimi parser in `model/parsers/`. Kimi is used mainly via `:cloud` models.
 
 **Fixture sources:**
 - vLLM (Apache-2.0): `tests/tool_parsers/test_kimi_k2_tool_parser.py`, `test_kimi_k3_named_tool_choice.py`, `tests/reasoning/test_kimi_k2_reasoning_parser.py`, `test_kimi_k3_reasoning_parser.py`

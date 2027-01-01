@@ -18,7 +18,7 @@
 set -euo pipefail
 
 REQUESTED_OLLAMA_REF="${OLLAMA_REF:-}"
-OLLAMA_REF=7af393188defd52d370464de0d2064649cab9b41   # keep in sync with OllamaAdapter.pinned_version
+OLLAMA_REF=e26e8ad74e547a85e3c723c7410cee2ffe87cedf   # tag v0.40.26; keep in sync with OllamaAdapter.pinned_commit
 OLLAMA_REF="${REQUESTED_OLLAMA_REF:-$OLLAMA_REF}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 ENG="$ROOT/.engines/ollama"

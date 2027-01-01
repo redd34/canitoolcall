@@ -33,7 +33,7 @@
       "error": 0,
       "unsupported": 1179
     },
-    "disputed": 114
+    "disputed": 118
   },
   "engines": [
     {
@@ -92,7 +92,7 @@
       "label": "Ollama",
       "version": "7af39318",
       "commit": "7af393188defd52d370464de0d2064649cab9b41",
-      "matches_pin": true,
+      "matches_pin": false,
       "python": "3.12.3",
       "platform": "linux-x86_64",
       "finished_at": "2026-12-17T09:57:08Z",
@@ -144,7 +144,7 @@
     "vllm_rust": "0.35.0",
     "sglang": "1.0.1",
     "llamacpp": "a25c9865fe03c954c93fd755b5d79ae86ba99750",
-    "ollama": "7af393188defd52d370464de0d2064649cab9b41",
+    "ollama": "0.40.26",
     "transformers": "5.27.1",
     "mlx_lm": "0.32.2"
   },

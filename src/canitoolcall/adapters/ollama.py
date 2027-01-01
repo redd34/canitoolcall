@@ -37,7 +37,9 @@ Parser selection: see :data:`PARSER_RULES`. Models with no built-in parser at
 the pin (Kimi, Llama, GLM-4.5/4.6, older DeepSeek formats, most Mistral
 models) are served through a Go template with the legacy ``tools`` parser, or
 through llama-server's own chat parser (the ``llamacpp`` engine). Neither path
-is covered here, so those pairs are ``unsupported``.
+is covered here, so those pairs are ``unsupported``. So are GLM-5.3 and
+DeepSeek-V4.1, whose built-in parsers run behind Ollama's MLX runner
+(:data:`MLX_RUNNER_MODELS`).
 """
 
 from __future__ import annotations
@@ -84,7 +86,7 @@ class ParserRule:
     """Parser to use when the fixture disables thinking (hybrid-thinking models)."""
 
 
-_LIB = "Ollama library model config (registry.ollama.ai, fetched 2026-09-25)"
+_LIB = "Ollama library model config (registry.ollama.ai, fetched 2027-01-01)"
 
 PARSER_RULES: tuple[ParserRule, ...] = (
     ParserRule(
@@ -116,24 +118,18 @@ PARSER_RULES: tuple[ParserRule, ...] = (
         "deepseek3",
         "create/metadata.go: deepseek architectures -> deepseek3, which parses the V3.1 tool format",
     ),
-    ParserRule("glm", r"GLM-4\.7|GLM-5", "glm-4.7", f"{_LIB}: glm-4.7-flash; create/metadata.go glm4 -> glm-4.7"),
+    ParserRule("glm", r"GLM-4\.7", "glm-4.7", f"{_LIB}: glm-4.7-flash; create/metadata.go glm4 -> glm-4.7"),
     ParserRule("gemma4", r"gemma-4", "gemma4", f"{_LIB}: gemma4"),
     ParserRule("mistral", r"Ministral-3|/Devstral-2-", "ministral", f"{_LIB}: ministral-3, devstral-2"),
-    # Both names construct Nemotron3NanoParser (model/parsers/parsers.go). Only the five repos whose templates
-    # docs/formats/nemotron.md checked; Nemotron-3.5-Bolt (Gemma 4 based), 3.5-Super-VL, 3-Nano-Omni, the
-    # Base/GenRM and quantized repos match no rule.
+    # Only the five repos whose templates docs/formats/nemotron.md checked; Nemotron-3.5-Bolt (Gemma 4 based),
+    # 3.5-Super-VL, 3-Nano-Omni, the Base/GenRM and quantized repos match no rule. The library's
+    # nemotron-3.5-lightning says nemotron-3.5-nano, which constructs the same Nemotron3NanoParser.
     ParserRule(
         "nemotron",
-        r"(^|/)NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16$",
-        "nemotron-3.5-nano",
-        "create/metadata.go nemotronRendererParserNameFromTemplate: nemotron_h + '{reasoning effort: efficient}' "
-        "in the template -> nemotron-3.5-nano",
-    ),
-    ParserRule(
-        "nemotron",
-        r"(^|/)NVIDIA-Nemotron-(3-Nano-4B|3-Nano-30B-A3B|3-Super-120B-A12B|3\.5-Lightning-30B-A3B)-BF16$",
+        r"(^|/)NVIDIA-Nemotron-(3-Nano-4B|3-Nano-30B-A3B|3-Super-120B-A12B|3\.5-Lightning-30B-A3B"
+        r"|3-Ultra-550B-A55B)-BF16$",
         "nemotron-3-nano",
-        "create/metadata.go nemotronRendererParserNameFromTemplate: nemotron_h architectures -> nemotron-3-nano",
+        "server/create.go and create/metadata.go: nemotron_h architectures -> nemotron-3-nano",
     ),
 )
 """First matching rule wins. Principle: the built-in parser Ollama ships for the
@@ -148,6 +144,15 @@ UNSUPPORTED_REASON = (
     "no built-in Ollama parser for this model at the pin; Ollama serves it through a Go template "
     "with the legacy tools parser or through llama-server's native chat (see the llamacpp engine); "
     "legacy template parser not covered"
+)
+
+MLX_RUNNER_MODELS = re.compile(r"(^|/)(GLM-5\.3|DeepSeek-V4\.1)", re.IGNORECASE)
+"""Models whose built-in parser (``glm-5.3``, ``deepseek-v41``) Ollama assigns only to safetensors models
+(``create/metadata.go``). ``server/sched.go`` sends those to the MLX runner."""
+
+MLX_RUNNER_REASON = (
+    "Ollama selects its built-in parser for this model only for safetensors models, which run on its MLX runner; "
+    "this adapter replays llama-server's token rendering, so that route is not covered"
 )
 
 
@@ -352,7 +357,9 @@ class _ParserInfo:
 
 class OllamaAdapter(Adapter):
     name: ClassVar[str] = "ollama"
-    pinned_version: ClassVar[str] = "7af393188defd52d370464de0d2064649cab9b41"
+    pinned_version: ClassVar[str] = "0.40.26"
+    pinned_commit: ClassVar[str] = "e26e8ad74e547a85e3c723c7410cee2ffe87cedf"
+    """What tag v0.40.26 points to. The harness reports the commit it was built from, not a version."""
     tokens_per_step: ClassVar[TokensPerStep] = "one"
     """llama-server sends one SSE event per token and Ollama calls ``parser.Add`` once per event."""
 
@@ -403,9 +410,12 @@ class OllamaAdapter(Adapter):
 
     def version(self) -> str:
         commit = str(self._info()["ollama_commit"])
-        if commit != self.pinned_version:
-            raise AdapterUnavailable(f"ctcreplay was built from {commit}, expected {self.pinned_version}")
-        return commit[:8]
+        if commit != self.pinned_commit:
+            raise AdapterUnavailable(
+                f"ctcreplay was built from {commit}, expected {self.pinned_commit} ({self.pinned_version}); "
+                "run scripts/engines/ollama.sh"
+            )
+        return self.pinned_version
 
     def commit(self) -> str | None:
         return str(self._info()["ollama_commit"])
@@ -421,6 +431,8 @@ class OllamaAdapter(Adapter):
         }
 
     def supports(self, family: str, model: str) -> Support:
+        if MLX_RUNNER_MODELS.search(model):
+            return Support(False, MLX_RUNNER_REASON, "unmapped_route")
         if select_rule(family, model) is None:
             return Support(False, UNSUPPORTED_REASON, "unmapped_route")  # legacy template route
         return Support(True)
@@ -456,7 +468,7 @@ class OllamaAdapter(Adapter):
         return {
             "parser": parser,
             "parser_source": rule.source,
-            "ollama_commit": self.pinned_version,
+            "ollama_commit": self.pinned_commit,
             "think_requested": raw.thinking,
             "think_effective": think_effective,
             "preserved_tokens": list(info.preserved_tokens),

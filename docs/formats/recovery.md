@@ -57,7 +57,7 @@ why in `notes`. Merging two calls into one is a wrong value under any reading.
 
 | Fixture | vLLM | SGLang | llama.cpp | Ollama |
 |---|---|---|---|---|
-| `glm/glm47-missing-last-close-arg-value` | fail: drops the last argument | fail | fail: leaks `</tool_call>` into the value | pass at `7af3931`. The first version of [ollama#18663](https://github.com/ollama/ollama/pull/18663) (`42c45ae`) rejected it, a regression. `6a6a3cf2` passes (replayed 2027-01-01) |
+| `glm/glm47-missing-last-close-arg-value` | fail: drops the last argument | fail | fail: leaks `</tool_call>` into the value | pass at `7af3931` and v0.40.26. The first version of [ollama#18663](https://github.com/ollama/ollama/pull/18663) (`42c45ae`) rejected it, a regression. `6a6a3cf2` passes (replayed 2027-01-01) |
 | `qwen3-xml/bug-missing-close-parameter-before-function` | fail: `{}` non-streaming | pass | fail | fail |
 | `qwen3-xml/vllm-coder-missing-close-parameter` | soft_pass | soft_pass | fail | fail |
 

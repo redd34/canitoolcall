@@ -110,7 +110,13 @@ def test_build_uses_fresh_workspace_and_separate_adapter_pin(tmp_path, monkeypat
     assert "--no-venv" in calls[0][0]
     assert ("--no-vocab" in calls[0][0]) == (engine == "llamacpp")
     assert env["PYTHONPATH"] == str(destination)
-    assert SHA in (destination / "ctc_revision_adapter.py").read_text()
+    namespace = {}
+    exec((destination / "ctc_revision_adapter.py").read_text(), namespace)
+    adapter = namespace["RevisionAdapter"]()
+    assert adapter.pinned_version == SHA
+    if engine == "ollama":  # its pin is a tag, and version() compares the commit
+        monkeypatch.setattr(adapter, "_info", lambda: {"ollama_commit": SHA})
+        assert adapter.version() == SHA
     assert not (root / ".venvs").exists()
     assert not (root / "ctc_revision_adapter.py").exists()
 
