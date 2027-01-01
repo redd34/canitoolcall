@@ -16,6 +16,7 @@ import jsonschema
 import pytest
 
 from canitoolcall import cli
+from canitoolcall.fixtures import load_families
 from canitoolcall.probe import (
     BUILTIN_SCENARIOS,
     EQUIVALENCE_CHECK,
@@ -643,9 +644,19 @@ def test_evaluate_expectations() -> None:
         ("<seed:think>", True),
         ("</seed:think>", True),
         ("<seed:eos>", True),
+        # what a parser can leave behind when it strips only the opening marker
+        ("</arg_value>", False),
+        ("<｜tool▁calls▁end｜>", False),  # noqa: RUF001
+        ("</｜DSML｜tool_calls>", False),  # noqa: RUF001
+        ("<|tool_calls_section_end|>", False),
+        ("[CALL_ID]", False),
+        ("<turn|>", True),
+        ("<|observation|>", True),
+        ("<｜end▁of▁sentence｜>", True),  # noqa: RUF001
+        ("<|eot|>", True),
     ],
 )
-def test_minimax_and_seed_oss_markers_are_leaks(marker: str, fails_in_reasoning: bool) -> None:
+def test_format_markers_are_leaks(marker: str, fails_in_reasoning: bool) -> None:
     sc = _scenario(expect_content=True)
     status, detail = evaluate(sc, ParseResult(content=f"It is sunny. {marker}"))
     assert status == "fail" and "leaked into content" in (detail or "")
@@ -663,6 +674,7 @@ def test_seed_oss_budget_note_belongs_to_the_reasoning() -> None:
     ("sid", "changes", "named"),
     [
         ("nested-args", {"title": ""}, "title"),
+        ("nested-args", {"start": ""}, "start"),  # optional in the schema, but never blank in the request
         ("nested-args", {"attendees": []}, "attendees"),
         ("nested-args", {"attendees": [{"name": "Ana", "email": ""}]}, "attendees"),
         ("nested-args", {"location": {"city": " "}}, "location"),
@@ -679,6 +691,16 @@ def test_emptied_required_arguments_fail(mock_openai: Any, sid: str, changes: di
         assert o.status == "fail" and f"empty argument(s) ['{named}']" in (o.detail or "")
 
 
+def test_a_blank_extra_key_is_the_models_choice() -> None:
+    sc = next(s for s in BUILTIN_SCENARIOS if s.id == "nested-args")
+    args = {
+        "title": "Design review",
+        "attendees": [{"name": "Ana", "email": "ana@example.com", "phone": ""}],
+        "location": {"city": "Berlin", "room": "4.12", "notes": ""},
+    }
+    assert evaluate(sc, ParseResult(tool_calls=(_call("create_event", json.dumps(args)),)))[0] == "pass"
+
+
 @pytest.mark.parametrize("sid", ["no-call", "single-call", "call-id-roundtrip/followup"])
 @pytest.mark.parametrize(("api", "reason"), [("chat", "length"), ("responses", "incomplete")])
 def test_cut_off_replies_fail(mock_openai: Any, sid: str, api: Any, reason: str) -> None:
@@ -689,6 +711,44 @@ def test_cut_off_replies_fail(mock_openai: Any, sid: str, api: Any, reason: str)
     for stream in (False, True):
         o = outcome(report, scenario, stream=stream)
         assert o.status == "fail" and "cut off" in (o.detail or "") and repr(reason) in (o.detail or "")
+
+
+@pytest.mark.parametrize("sid", ["no-call", "single-call"])
+@pytest.mark.parametrize(
+    ("api", "reason"),
+    [
+        *(("chat", r) for r in ("abort", "error", "content_filter", "cancelled", "timeout", "repetition")),
+        *(("responses", r) for r in ("failed", "cancelled", "in_progress", "queued")),
+    ],
+)
+def test_replies_the_server_did_not_finish_fail(mock_openai: Any, sid: str, api: Any, reason: str) -> None:
+    # The Responses mock names its last event after the status, so the stream is covered by the next test.
+    mock_openai.override(sid, finish_reason=reason)
+    chosen = [s for s in BUILTIN_SCENARIOS if s.id == sid]
+    modes = (False, True) if api == "chat" else (False,)
+    for o in probe(mock_openai.base_url, "m", scenarios=chosen, apis=(api,), stream_modes=modes).outcomes:
+        if o.check != EQUIVALENCE_CHECK:
+            assert o.status == "fail" and f"did not finish the reply ({reason!r})" in (o.detail or "")
+
+
+@pytest.mark.parametrize(("status", "verdict"), [("failed", "fail"), ("in_progress", "fail"), (None, "pass")])
+def test_the_status_inside_response_completed_counts(status: str | None, verdict: str) -> None:
+    acc = _ResponsesAccumulator()
+    acc.add_chunk({"type": "response.output_text.delta", "output_index": 0, "delta": "42"})
+    acc.add_chunk({"type": "response.completed", "response": {"status": status}})
+    assert _judge(_scenario(expect_content=True), acc.finish(0.0), None)[0] == verdict
+
+
+@pytest.mark.parametrize(("reason", "warned"), [("stop", False), ("eos", False), ("something_new", True), (None, True)])
+def test_an_unknown_or_missing_finish_reason_is_a_warning(mock_openai: Any, reason: str | None, warned: bool) -> None:
+    choice = {"index": 0, "finish_reason": reason}
+    mock_openai.override("no-call", stream=False, raw={"choices": [{**choice, "message": {"content": "42"}}]})
+    mock_openai.override("no-call", stream=True, raw=[{"choices": [{**choice, "delta": {"content": "42"}}]}, "[DONE]"])
+    report = probe(mock_openai.base_url, "m", scenarios=[s for s in BUILTIN_SCENARIOS if s.id == "no-call"])
+    for stream in (False, True):
+        o = outcome(report, "no-call", stream=stream)
+        assert o.status == "pass" and bool(o.warnings) == warned
+        assert not warned or f"finish_reason is {reason!r}" in o.warnings[0]
 
 
 @pytest.mark.parametrize("sid", ["no-call", "single-call"])
@@ -727,6 +787,29 @@ def test_leak_markers_are_unique_and_non_trivial() -> None:
     assert {"<think>", "</think>", "<|channel|>", "<|message|>", "<|start|>", "<|end|>", "<|return|>"} <= set(
         REASONING_DELIMITERS
     )
+
+
+NOT_LEAKS = {
+    # also ordinary text: HTML strikethrough and generic XML tags
+    "</s>",
+    "<response>",
+    "</response>",
+    "<tool_response>",
+    "</tool_response>",
+    # belongs to the reasoning text (test_seed_oss_budget_note_belongs_to_the_reasoning)
+    "<seed:cot_budget_reflect>",
+    "</seed:cot_budget_reflect>",
+    # only ever part of the opening and closing DSML markers, which are listed
+    "｜DSML｜",  # noqa: RUF001
+}
+
+
+def test_every_family_marker_is_a_leak_or_left_out_on_purpose() -> None:
+    known = {m for family in load_families().values() for m in family.markers}
+    assert known >= NOT_LEAKS
+    missed = {m for m in known - NOT_LEAKS if not any(leak in m for leak in LEAK_MARKERS)}
+    assert not missed
+    assert not {m for m in NOT_LEAKS if evaluate(_scenario(expect_content=True), ParseResult(content=m))[0] == "fail"}
 
 
 # --------------------------------------------------------------------------- transport safety
@@ -778,7 +861,7 @@ def test_redirects_are_not_followed_so_the_key_stays_put() -> None:
 
 @pytest.mark.parametrize(
     ("host", "through_proxy"),
-    [("127.0.0.1", False), ("localhost", False), ("probe-target.invalid", True)],
+    [("127.0.0.1", False), ("localhost", False), ("0.0.0.0", False), ("probe-target.invalid", True)],
 )
 def test_a_loopback_server_is_never_probed_through_a_proxy(host: str, through_proxy: bool) -> None:
     class Target(_Recorder):

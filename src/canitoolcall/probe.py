@@ -52,11 +52,11 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar
 
 from canitoolcall import __version__
 from canitoolcall.checks import decode_arguments
-from canitoolcall.probe_redaction import key_forms, redact_report
+from canitoolcall.probe_redaction import _drop_key_tail, key_forms, redact_report
 from canitoolcall.results import ParsedToolCall, ParseResult
 
 ProbeStatus = Literal["pass", "fail", "error", "skip"]
@@ -96,7 +96,9 @@ TOOL_CALL_MARKERS: tuple[str, ...] = (
     "<function=",
     "<parameter=",
     "<arg_key>",
+    "</arg_key>",
     "<arg_value>",
+    "</arg_value>",
     # gpt-oss (Harmony): only used in tool-call messages
     "<|constrain|>",
     "<|call|>",
@@ -104,19 +106,32 @@ TOOL_CALL_MARKERS: tuple[str, ...] = (
     "<｜tool▁calls▁begin｜>",  # noqa: RUF001
     "<｜tool▁call▁begin｜>",  # noqa: RUF001
     "<｜tool▁sep｜>",  # noqa: RUF001
+    "<｜tool▁call▁end｜>",  # noqa: RUF001
+    "<｜tool▁calls▁end｜>",  # noqa: RUF001
     "<｜DSML｜",  # noqa: RUF001
+    "</｜DSML｜",  # noqa: RUF001
     # kimi K2
     "<|tool_calls_section_begin|>",
     "<|tool_call_begin|>",
     "<|tool_call_argument_begin|>",
+    "<|tool_call_end|>",
+    "<|tool_calls_section_end|>",
     # mistral
     "[TOOL_CALLS]",
     "[ARGS]",
+    "[CALL_ID]",
+    "[AVAILABLE_TOOLS]",
+    "[TOOL_RESULTS]",
+    "[/TOOL_RESULTS]",
     # llama
     "<|python_tag|>",
+    "<|python_start|>",
+    "<|python_end|>",
     # gemma 4
     "<|tool_call>",
     "<tool_call|>",
+    "<|tool_response>",
+    "<tool_response|>",
     '<|"|>',
     # minimax
     "<minimax:tool_call>",
@@ -155,21 +170,56 @@ REASONING_DELIMITERS: tuple[str, ...] = (
     # gemma 4 thought channel
     "<|channel>",
     "<channel|>",
-    # turn control tokens (qwen chatml, llama, minimax, seed-oss)
+    "<|think|>",
+    # turn control tokens: qwen chatml and kimi
+    "<|im_start|>",
     "<|im_end|>",
+    "<|im_assistant|>",
+    "<|im_system|>",
+    "<|im_middle|>",
+    "<|end_of_msg|>",
+    "<|endoftext|>",
+    # glm
+    "<|system|>",
+    "<|user|>",
+    "<|assistant|>",
+    "<|observation|>",
+    # deepseek
+    "<｜User｜>",  # noqa: RUF001
+    "<｜Assistant｜>",  # noqa: RUF001
+    "<｜end▁of▁sentence｜>",  # noqa: RUF001
+    # gemma 4
+    "<|turn>",
+    "<turn|>",
+    # mistral
+    "[INST]",
+    "[/INST]",
+    # llama
+    "<|begin_of_text|>",
+    "<|end_of_text|>",
+    "<|start_header_id|>",
+    "<|end_header_id|>",
+    "<|header_start|>",
+    "<|header_end|>",
     "<|eom_id|>",
     "<|eot_id|>",
+    "<|eom|>",
+    "<|eot|>",
+    # minimax and seed-oss
     "]~!b[",
     "]~b]",
     "[e~[",
     "<seed:bos>",
     "<seed:eos>",
+    "<seed:pad>",
 )
 """Reasoning delimiters and channel/turn control markup: a failure everywhere,
 including ``reasoning_content`` (the reasoning parser must strip them)."""
 
 LEAK_MARKERS: tuple[str, ...] = TOOL_CALL_MARKERS + REASONING_DELIMITERS
-"""Every format marker; none may appear in content, tool names or argument values."""
+"""Every format marker; none may appear in content, tool names or argument values.
+
+Left out on purpose: generic tags that are also ordinary text (``</s>``, ``<response>``, ``<tool_response>``)."""
 
 
 REASONING_MARKER_WARNING = (
@@ -191,8 +241,8 @@ class ProbeExpectation:
     """Tools that must be called, in order (as a subsequence); empty means no call expected."""
     min_calls: int = 0
     required_argument_keys: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
-    """Per tool name: argument keys every call to that tool must carry, with no blank string, empty list or empty
-    object as the value or anywhere inside it."""
+    """Per tool name: argument keys every call to that tool must carry. In such a call, no value the tool's schema
+    declares, at any depth, may be a blank string, an empty list or an empty object."""
     expect_reasoning: bool | None = None
     """True: ``reasoning_content`` must be present; False: absent; None: not judged."""
     expect_content: bool | None = None
@@ -350,11 +400,16 @@ class ProbeReport:
         problems = [o for o in self.outcomes if o.status in ("fail", "error")]
         if problems:
             out += ["", "problems:"]
-            out += [f"  {_label(o)} {o.status}: {o.detail}" for o in problems]
+            out += [f"  {_label(o)} {o.status}: {_one_line(o.detail or '')}" for o in problems]
         if warned:
             out += ["", "warnings (*, do not affect the exit code):"]
-            out += [f"  {_label(o)}: {w}" for o in warned for w in o.warnings]
+            out += [f"  {_label(o)}: {_one_line(w)}" for o in warned for w in o.warnings]
         return "\n".join(out)
+
+
+def _one_line(text: str) -> str:
+    """``text`` with control characters and line breaks escaped: a server must not draw on the user's terminal."""
+    return re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]", lambda m: m[0].encode("unicode_escape").decode("ascii"), text)
 
 
 def _label(o: ProbeOutcome) -> str:
@@ -498,7 +553,7 @@ BUILTIN_SCENARIOS: tuple[Scenario, ...] = (
     ),
     Scenario(
         id="unicode-args",
-        description="Non-ASCII, CJK and emoji must survive into the arguments byte-exact.",
+        description="Non-ASCII text in the arguments: 東京 and 🚀 must survive unchanged.",
         messages=(
             _user("Save a note titled 'Grüße aus Zürich' whose body is exactly: Café ☕ in 東京 — naïve résumé 🚀"),
         ),
@@ -594,6 +649,25 @@ class ProbeRequestError(Exception):
     """The request failed (transport, HTTP status, or an unreadable response)."""
 
 
+class MalformedReply(ProbeRequestError):
+    """A reply arrived, but a field has the wrong JSON type, so it cannot be read. Names the field, never its value."""
+
+
+_T = TypeVar("_T", dict[str, Any], list[Any], str)
+_JSON_NAMES: Mapping[type, str] = {dict: "an object", list: "a list", str: "a string"}
+
+
+def _require(value: Any, kind: type[_T], what: str) -> _T:
+    if not isinstance(value, kind):
+        raise MalformedReply(f"{what} is {type(value).__name__}, not {_JSON_NAMES[kind]}")
+    return value
+
+
+def _optional(value: Any, kind: type[_T], what: str) -> _T:
+    """Like :func:`_require`, but ``null`` or a missing field is an empty value."""
+    return kind() if value is None else _require(value, kind, what)
+
+
 @dataclass(frozen=True)
 class ChatResponse:
     """One /chat/completions exchange, accumulated into a :class:`ParseResult`."""
@@ -676,6 +750,20 @@ def is_loopback(url: str) -> bool:
         return ipaddress.ip_address(host).is_loopback
     except ValueError:
         return False
+
+
+def _is_this_machine(url: str) -> bool:
+    """:func:`is_loopback`, or the unspecified address (``0.0.0.0``, ``::``) that servers print at startup."""
+    try:
+        return ipaddress.ip_address(urllib.parse.urlsplit(url).hostname or "").is_unspecified or is_loopback(url)
+    except ValueError:
+        return is_loopback(url)
+
+
+def check_api_key(key: str | None) -> None:
+    """Raise ``ValueError``, without quoting the key, if it cannot be sent in an HTTP header."""
+    if key and not re.fullmatch(r"[\x20-\x7e]+", key):
+        raise ValueError("the API key contains a line break, a control character or a non-ASCII character")
 
 
 def insecure_key_transport(url: str) -> bool:
@@ -811,10 +899,6 @@ def _clip_redacted(raw: bytes, n: int, secret: str | None) -> str:
     return text
 
 
-def _text(value: Any) -> str | None:
-    return value if isinstance(value, str) and value else None
-
-
 class _Accumulator:
     """OpenAI-client-style stream accumulation (content/reasoning concatenated,
     tool-call deltas merged by ``index``: name set once, arguments concatenated)."""
@@ -831,41 +915,40 @@ class _Accumulator:
         if msg not in bucket:
             bucket.append(msg)
 
-    def add_chunk(self, chunk: Mapping[str, Any]) -> None:
-        if "error" in chunk:
-            raise ProbeRequestError(f"error event in stream: {json.dumps(chunk['error'], ensure_ascii=False)[:300]}")
-        for choice in chunk.get("choices") or ():
-            if choice.get("index", 0) != 0:
+    def add_chunk(self, chunk: Any) -> None:
+        chunk = _require(chunk, dict, "stream chunk")
+        if error := chunk.get("error") or (chunk if chunk.get("object") == "error" else None):
+            raise ProbeRequestError(f"error event in stream: {json.dumps(error, ensure_ascii=False)[:300]}")
+        for choice in _optional(chunk.get("choices"), list, "choices"):
+            if _require(choice, dict, "choice").get("index", 0) != 0:
                 continue
-            delta = choice.get("delta") or {}
-            if (c := _text(delta.get("content"))) is not None:
-                self.content.append(c)
-            reasoning = _text(delta.get("reasoning_content"))
-            if reasoning is None:
-                reasoning = _text(delta.get("reasoning"))
-            if reasoning is not None:
-                self.reasoning.append(reasoning)
-            for tc in delta.get("tool_calls") or ():
-                self._add_tool_delta(tc)
-            if choice.get("finish_reason"):
-                self.finish_reason = choice["finish_reason"]
+            content, reasoning, calls = _message_fields(_optional(choice.get("delta"), dict, "delta"))
+            self.content.append(content)
+            self.reasoning.append(reasoning)
+            for tc in calls:
+                self._add_tool_delta(_require(tc, dict, "tool-call delta"))
+            if reason := _optional(choice.get("finish_reason"), str, "finish_reason"):
+                self.finish_reason = reason
 
     def _add_tool_delta(self, tc: Mapping[str, Any]) -> None:
         idx = tc.get("index")
-        if not isinstance(idx, int):
-            self._note(self.problems, "tool-call delta without an integer 'index' (clients cannot merge deltas)")
+        if type(idx) is not int or idx < 0:
+            if type(idx) is int:
+                self._note(self.problems, f"tool-call delta has the negative index {idx}")
+            else:
+                self._note(self.problems, "tool-call delta without an integer 'index' (clients cannot merge deltas)")
             last = max(self.calls, default=None)
             if last is None or (tc.get("id") is not None and tc.get("id") != self.calls[last]["id"]):
                 idx = len(self.calls)
             else:
                 idx = last
         slot = self.calls.setdefault(idx, {"id": None, "name": None, "args": []})
-        if tc.get("id"):
-            if slot["id"] is not None and slot["id"] != tc["id"]:
+        if call_id := _optional(tc.get("id"), str, f"tool call {idx}: id"):
+            if slot["id"] is not None and slot["id"] != call_id:
                 self._note(self.warnings, f"tool call {idx}: id changed mid-stream")
-            slot["id"] = slot["id"] or tc["id"]
-        fn = tc.get("function") or {}
-        name = fn.get("name")
+            slot["id"] = slot["id"] or call_id
+        fn = _optional(tc.get("function"), dict, f"tool call {idx}: function")
+        name = _optional(fn.get("name"), str, f"tool call {idx}: function name")
         if name:
             if slot["name"] is None:
                 slot["name"] = name
@@ -904,13 +987,43 @@ class _Accumulator:
             finish_reason=self.finish_reason,
             problems=tuple(self.problems),
             warnings=tuple(self.warnings),
-            call_ids=tuple(_text(self.calls[idx]["id"]) for idx in sorted(self.calls)),
+            call_ids=tuple(self.calls[idx]["id"] or None for idx in sorted(self.calls)),
         )
+
+
+def _message_fields(msg: Mapping[str, Any]) -> tuple[str, str, list[Any]]:
+    """Content, reasoning (from either field name) and tool calls of a chat message or delta."""
+    content = _optional(msg.get("content"), str, "content")
+    reasoning = _optional(msg.get("reasoning_content"), str, "reasoning_content")
+    reasoning = reasoning or _optional(msg.get("reasoning"), str, "reasoning")
+    return content, reasoning, _optional(msg.get("tool_calls"), list, "tool_calls")
+
+
+_FINISHED = frozenset({"stop", "eos", "tool_calls", "function_call"})
+CUT_OFF_REASONS = frozenset(
+    {
+        "length",
+        "max_tokens",
+        "model_length",
+        "abort",
+        "cancelled",
+        "content_filter",
+        "error",
+        "repetition",
+        "server_interrupted",
+        "timeout",
+    }
+)
+"""Chat ``finish_reason`` values of a reply that the model did not finish."""
+_UNFINISHED_STATUSES = frozenset({"incomplete", "failed", "cancelled", "in_progress", "queued"})
+"""The same for the Responses ``status``: every status in OpenAI's reference except ``completed``."""
 
 
 def _check_finish_reason(reason: str | None, has_calls: bool, warnings: list[str]) -> None:
     if has_calls and reason != "tool_calls":
         warnings.append(f"finish_reason is {reason!r} although tool calls were returned (OpenAI sends 'tool_calls')")
+    elif reason not in _FINISHED | CUT_OFF_REASONS:
+        warnings.append(f"finish_reason is {reason!r}, which does not say whether the reply is complete")
 
 
 def iter_sse_data(lines: Iterable[bytes]) -> Iterator[str]:
@@ -932,46 +1045,47 @@ def iter_sse_data(lines: Iterable[bytes]) -> Iterator[str]:
         yield "\n".join(data)
 
 
-def _parse_message(payload: Mapping[str, Any], latency_s: float) -> ChatResponse:
-    if "error" in payload and not payload.get("choices"):
+def _parse_message(payload: Any, latency_s: float) -> ChatResponse:
+    payload = _require(payload, dict, "reply body")
+    if payload.get("error") and not payload.get("choices"):
         raise ProbeRequestError(f"error response: {json.dumps(payload['error'], ensure_ascii=False)[:300]}")
-    choices = payload.get("choices") or []
+    choices = _optional(payload.get("choices"), list, "choices")
     if not choices:
         raise ProbeRequestError("response has no choices")
-    choice = choices[0]
-    msg = choice.get("message") or {}
+    choice = _require(choices[0], dict, "choice")
+    content, reasoning, tool_calls = _message_fields(_optional(choice.get("message"), dict, "message"))
     problems: list[str] = []
     warnings: list[str] = []
     calls: list[ParsedToolCall] = []
-    for i, tc in enumerate(msg.get("tool_calls") or ()):
-        fn = tc.get("function") or {}
+    ids: list[str | None] = []
+    for i, tc in enumerate(tool_calls):
+        fn = _optional(_require(tc, dict, f"tool call {i}").get("function"), dict, f"tool call {i}: function")
+        name = _optional(fn.get("name"), str, f"tool call {i}: function name")
+        ids.append(_optional(tc.get("id"), str, f"tool call {i}: id") or None)
         args = fn.get("arguments")
         if not isinstance(args, str):
             problems.append(f"tool call {i}: arguments is {type(args).__name__}, not a JSON string")
             args = "" if args is None else json.dumps(args, ensure_ascii=False)
-        if not tc.get("id"):
+        if ids[i] is None:
             warnings.append(f"tool call {i}: no id (needed to send the tool result back)")
-        if not fn.get("name"):
+        if not name:
             problems.append(f"tool call {i}: no function name")
-        calls.append(ParsedToolCall(fn.get("name") or "", args))
-    reasoning = _text(msg.get("reasoning_content"))
-    if reasoning is None:
-        reasoning = _text(msg.get("reasoning"))
-    reason = choice.get("finish_reason")
+        calls.append(ParsedToolCall(name, args))
+    reason = _optional(choice.get("finish_reason"), str, "finish_reason") or None
     _check_finish_reason(reason, bool(calls), warnings)
     return ChatResponse(
-        result=ParseResult(content=_text(msg.get("content")), reasoning_content=reasoning, tool_calls=tuple(calls)),
+        result=ParseResult(content=content or None, reasoning_content=reasoning or None, tool_calls=tuple(calls)),
         latency_s=latency_s,
         finish_reason=reason,
         problems=tuple(problems),
         warnings=tuple(warnings),
-        call_ids=tuple(_text(tc.get("id")) for tc in msg.get("tool_calls") or ()),
+        call_ids=tuple(ids),
     )
 
 
 @dataclass(frozen=True)
 class ResponseLimits:
-    """Optional caps on one response (the CLI sets none; the MCP server sets all)."""
+    """Optional caps on one response (by default :func:`probe` sets only ``deadline_s``; the MCP server sets all)."""
 
     max_bytes: int | None = None
     """Total bytes read from the body (JSON body, or all SSE lines)."""
@@ -979,6 +1093,8 @@ class ResponseLimits:
     """Wall-clock budget for the whole request, however slowly the server drips bytes."""
     error_bytes: int = 300
     """Bytes of an HTTP error body kept in the error message."""
+    error_reason: bool = True
+    """Keep the HTTP reason phrase, which the server chooses, in the error message."""
     ends_at: float | None = None
     """``time.monotonic()`` time after which no request may still run (an overall cap on a whole probe)."""
     cancelled: threading.Event | None = None
@@ -1086,27 +1202,26 @@ class _ResponsesAccumulator(_Accumulator):
         self.done_items: dict[int, Mapping[str, Any]] = {}
         self.final: Mapping[str, Any] | None = None
 
-    def add_chunk(self, chunk: Mapping[str, Any]) -> None:
-        kind = chunk.get("type")
+    def add_chunk(self, chunk: Any) -> None:
+        kind = _require(chunk, dict, "stream event").get("type")
         if kind in ("error", "response.failed"):
-            detail = (chunk.get("response") or {}).get("error") if kind == "response.failed" else chunk
+            detail = chunk
+            if kind == "response.failed":
+                detail = _optional(chunk.get("response"), dict, f"{kind} response").get("error")
             raise ProbeRequestError(f"{kind} event in stream: {json.dumps(detail, ensure_ascii=False)[:300]}")
         idx = chunk.get("output_index")
-        if not isinstance(idx, int):
+        if type(idx) is not int or idx < 0:
             if "output_index" in chunk or str(kind).startswith(("response.output_item.", "response.function_call")):
                 self._note(self.problems, f"{kind} event without an integer 'output_index'")
             idx = -1
-        if (
-            kind == "response.output_item.added"
-            and idx >= 0
-            and (chunk.get("item") or {}).get("type") == "function_call"
-        ):
-            item = chunk["item"]
-            self.calls[idx] = {
-                "id": item.get("call_id"),
-                "name": item.get("name"),
-                "args": [item.get("arguments") or ""],
-            }
+        if kind == "response.output_item.added" and idx >= 0:
+            item = _optional(chunk.get("item"), dict, f"{kind} item")
+            if item.get("type") == "function_call":
+                self.calls[idx] = {
+                    "id": _optional(item.get("call_id"), str, f"{kind} call_id"),
+                    "name": _optional(item.get("name"), str, f"{kind} function name"),
+                    "args": [_optional(item.get("arguments"), str, f"{kind} arguments")],
+                }
         elif kind == "response.function_call_arguments.delta" and idx >= 0:
             if idx not in self.calls:
                 self._note(self.problems, f"arguments delta for output {idx} before its function_call item was added")
@@ -1117,16 +1232,16 @@ class _ResponsesAccumulator(_Accumulator):
             self.calls[idx]["args"].append(delta if isinstance(delta, str) else json.dumps(delta, ensure_ascii=False))
         elif kind == "response.function_call_arguments.done" and idx in self.calls:
             self.calls[idx]["done"] = chunk.get("arguments")
-        elif kind == "response.output_text.delta" and isinstance(chunk.get("delta"), str):
-            self.content.append(chunk["delta"])
-        elif kind == "response.reasoning_text.delta" and isinstance(chunk.get("delta"), str):
-            self.reasoning.append(chunk["delta"])
-        elif kind == "response.reasoning_summary_text.delta" and isinstance(chunk.get("delta"), str):
-            self.summary.append(chunk["delta"])
-        elif kind == "response.output_item.done" and idx >= 0 and isinstance(chunk.get("item"), dict):
-            self.done_items[idx] = chunk["item"]
+        elif kind == "response.output_text.delta":
+            self.content.append(_optional(chunk.get("delta"), str, f"{kind} delta"))
+        elif kind == "response.reasoning_text.delta":
+            self.reasoning.append(_optional(chunk.get("delta"), str, f"{kind} delta"))
+        elif kind == "response.reasoning_summary_text.delta":
+            self.summary.append(_optional(chunk.get("delta"), str, f"{kind} delta"))
+        elif kind == "response.output_item.done" and idx >= 0:
+            self.done_items[idx] = _optional(chunk.get("item"), dict, f"{kind} item")
         elif kind in ("response.completed", "response.incomplete"):
-            self.final = chunk.get("response") or {}
+            self.final = _optional(chunk.get("response"), dict, f"{kind} response")
             if kind == "response.incomplete":
                 self.final = {**self.final, "status": "incomplete"}
                 self._note(self.warnings, f"response.incomplete: {self.final.get('incomplete_details')}")
@@ -1152,59 +1267,74 @@ class _ResponsesAccumulator(_Accumulator):
         if self.final is None:
             self._note(self.problems, "stream ended without response.completed (the OpenAI SDK raises on that)")
 
-        def calls_in(items: Sequence[Mapping[str, Any]]) -> list[tuple[str, str | None]]:
-            return [(c.name, c.arguments_raw) for c in _read_output(items, [])[2]]
+        content = "".join(self.content)
+        reasoning = "".join(self.reasoning) or "".join(self.summary)
 
-        item_done = calls_in([self.done_items[k] for k in sorted(self.done_items)])
+        def calls_in(items: Sequence[Any], where: str) -> list[tuple[str, str | None]]:
+            text, thought, found = _read_output(items, [])
+            # The deltas are judged with the rest of the reply. Text that only the final events carry is judged here.
+            if text and text != content:
+                for leak in _find_leaks(where, [text], LEAK_MARKERS):
+                    self._note(self.problems, leak)
+            if thought and thought != reasoning:
+                for leak in _find_leaks(f"the reasoning in {where}", [thought], REASONING_DELIMITERS):
+                    self._note(self.problems, leak)
+            return [(c.name, c.arguments_raw) for c in found]
+
+        item_done = calls_in([self.done_items[k] for k in sorted(self.done_items)], "response.output_item.done")
         if streamed and not item_done:
             self._note(self.warnings, "no response.output_item.done event for the function_call items")
         elif item_done != streamed:
             self._note(self.problems, f"response.output_item.done items have calls {item_done}, the deltas {streamed}")
-        if self.final and self.final.get("output") and (final := calls_in(self.final["output"])) != streamed:
+        output = _optional((self.final or {}).get("output"), list, "response.completed output")
+        if output and (final := calls_in(output, "the response.completed output")) != streamed:
             self._note(self.problems, f"response.completed output has calls {final}, the deltas {streamed}")
-        reasoning = "".join(self.reasoning) or "".join(self.summary) or None
         return ChatResponse(
-            result=ParseResult(
-                content="".join(self.content) or None, reasoning_content=reasoning, tool_calls=tuple(calls)
-            ),
+            result=ParseResult(content=content or None, reasoning_content=reasoning or None, tool_calls=tuple(calls)),
             latency_s=latency_s,
-            finish_reason=(self.final or {}).get("status"),
+            finish_reason=_optional((self.final or {}).get("status"), str, "response status") or None,
             problems=tuple(self.problems),
             warnings=tuple(self.warnings),
-            call_ids=tuple(_text(self.calls[idx]["id"]) for idx in sorted(self.calls)),
+            call_ids=tuple(self.calls[idx]["id"] or None for idx in sorted(self.calls)),
         )
 
 
-def _read_output(
-    items: Sequence[Mapping[str, Any]], problems: list[str]
-) -> tuple[str | None, str | None, list[ParsedToolCall]]:
+def _part_texts(item: Mapping[str, Any], key: str, kind: str) -> list[str]:
+    """The texts of the ``kind`` parts in an output item's ``key`` list."""
+    parts = [_require(p, dict, f"{key} part") for p in _optional(item.get(key), list, f"output item {key}")]
+    return [_optional(p.get("text"), str, f"{kind} text") for p in parts if p.get("type") == kind]
+
+
+def _read_output(items: Sequence[Any], problems: list[str]) -> tuple[str | None, str | None, list[ParsedToolCall]]:
     """Content, reasoning and calls from Responses API output items."""
     content: list[str] = []
     reasoning: list[str] = []
     summary: list[str] = []
     calls: list[ParsedToolCall] = []
     for item in items:
-        kind = item.get("type")
+        kind = _require(item, dict, "output item").get("type")
         if kind == "message":
-            content += [p.get("text") or "" for p in item.get("content") or () if p.get("type") == "output_text"]
+            content += _part_texts(item, "content", "output_text")
         elif kind == "reasoning":
-            reasoning += [p.get("text") or "" for p in item.get("content") or () if p.get("type") == "reasoning_text"]
-            summary += [p.get("text") or "" for p in item.get("summary") or () if p.get("type") == "summary_text"]
+            reasoning += _part_texts(item, "content", "reasoning_text")
+            summary += _part_texts(item, "summary", "summary_text")
         elif kind == "function_call":
             i = len(calls)
+            name = _optional(item.get("name"), str, f"tool call {i}: function name")
             args = item.get("arguments")
             if not isinstance(args, str):
                 problems.append(f"tool call {i}: arguments is {type(args).__name__}, not a JSON string")
                 args = "" if args is None else json.dumps(args, ensure_ascii=False)
-            if not item.get("call_id"):
+            if not _optional(item.get("call_id"), str, f"tool call {i}: call_id"):
                 problems.append(f"tool call {i}: no call_id (function_call_output cannot refer to it)")
-            if not item.get("name"):
+            if not name:
                 problems.append(f"tool call {i}: no function name")
-            calls.append(ParsedToolCall(item.get("name") or "", args))
-    return _text("".join(content)), _text("".join(reasoning)) or _text("".join(summary)), calls
+            calls.append(ParsedToolCall(name, args))
+    return "".join(content) or None, "".join(reasoning) or "".join(summary) or None, calls
 
 
-def _parse_response(payload: Mapping[str, Any], latency_s: float) -> ChatResponse:
+def _parse_response(payload: Any, latency_s: float) -> ChatResponse:
+    payload = _require(payload, dict, "reply body")
     if payload.get("error") and not payload.get("output"):
         raise ProbeRequestError(f"error response: {json.dumps(payload['error'], ensure_ascii=False)[:300]}")
     output = payload.get("output")
@@ -1212,7 +1342,7 @@ def _parse_response(payload: Mapping[str, Any], latency_s: float) -> ChatRespons
         raise ProbeRequestError("response has no output list")
     problems: list[str] = []
     content, reasoning, calls = _read_output(output, problems)
-    status = payload.get("status")
+    status = _optional(payload.get("status"), str, "response status") or None
     warnings = () if status == "completed" else (f"response status is {status!r}, not 'completed'",)
     return ChatResponse(
         result=ParseResult(content=content, reasoning_content=reasoning, tool_calls=tuple(calls)),
@@ -1220,7 +1350,7 @@ def _parse_response(payload: Mapping[str, Any], latency_s: float) -> ChatRespons
         finish_reason=status,
         problems=tuple(problems),
         warnings=warnings,
-        call_ids=tuple(_text(i.get("call_id")) for i in output if i.get("type") == "function_call"),
+        call_ids=tuple(i.get("call_id") or None for i in output if i.get("type") == "function_call"),
     )
 
 
@@ -1238,19 +1368,27 @@ def chat_response(
 ) -> ChatResponse:
     """One /chat/completions (or ``api="responses"``: /responses) request with protocol diagnostics.
 
-    Raises :class:`ProbeRequestError` on transport/HTTP failures; its message
-    never contains ``api_key``. With ``limits.deadline_s`` the deadline covers everything from connect
-    to the last byte (error bodies included) for openers made by :func:`guarded_opener`.
+    Raises :class:`ProbeRequestError` on transport/HTTP failures and :class:`MalformedReply` for a reply that
+    cannot be read; the message never contains ``api_key`` (keys under 8 characters are not filtered). Raises
+    ``ValueError`` for a key that cannot be sent in a header.
+
+    With ``limits.deadline_s`` the deadline covers everything from connect to the last byte (error bodies
+    included) for openers made by :func:`guarded_opener`. For other openers it is checked whenever part of the
+    body arrives, so a server that goes silent can add one more ``timeout_s``.
     """
+    check_api_key(api_key)
     limits = limits.for_request() if limits else None
     dog = _Watchdog(limits.deadline_s) if limits and limits.deadline_s and opener is not None else None
     token = _WATCHDOG.set(dog)
     try:
         out = _chat_response(base_url, model, scenario, stream, api_key, timeout_s, opener, limits, api)
-    except ProbeRequestError:
+    except ProbeRequestError as e:
         if dog is not None and dog.fired:
             raise ProbeRequestError("request exceeded its overall deadline") from None
-        raise
+        message = _redact(str(e), api_key)
+        if api_key and len(api_key) >= _MIN_REDACT:
+            message = _drop_key_tail(message, key_forms(api_key))  # a cut can leave the start of an echoed key
+        raise type(e)(message) from None
     finally:
         _WATCHDOG.reset(token)
         if dog is not None:
@@ -1258,6 +1396,13 @@ def chat_response(
     if dog is not None and dog.fired:  # sockets were cut mid-body: the response may be partial
         raise ProbeRequestError("request exceeded its overall deadline")
     return out
+
+
+def _load_json(text: str) -> Any:
+    try:
+        return json.loads(text)
+    except (ValueError, RecursionError) as e:
+        raise ProbeRequestError(f"unreadable response: {e}") from None
 
 
 def _chat_response(
@@ -1280,7 +1425,7 @@ def _chat_response(
     budget = _Budget(limits)
     try:
         req = urllib.request.Request(_endpoint(base_url, api), data=body, headers=headers, method="POST")
-        default = _LOOPBACK_OPENER if is_loopback(base_url) else _OPENER
+        default = _LOOPBACK_OPENER if _is_this_machine(base_url) else _OPENER
         with (opener or default).open(req, timeout=timeout_s) as resp:
             ctype = resp.headers.get("Content-Type", "")
             if stream and "text/event-stream" in ctype:
@@ -1288,12 +1433,12 @@ def _chat_response(
                 for data in iter_sse_data(budget.lines(resp)):
                     if data.strip() == "[DONE]":
                         break
-                    acc.add_chunk(json.loads(data))
+                    acc.add_chunk(_load_json(data))
                 else:
                     if api == "chat" and acc.finish_reason is None:
                         acc.problems.append("stream ended without a finish_reason or [DONE]: the reply was cut off")
                 return acc.finish(time.monotonic() - t0)
-            payload = json.loads(budget.read_all(resp).decode("utf-8"))
+            payload = _load_json(budget.read_all(resp).decode("utf-8"))
             out = parse(payload, time.monotonic() - t0)
             if stream:
                 note = f"stream=true was ignored (Content-Type {ctype or 'missing'!r}, not text/event-stream)"
@@ -1302,15 +1447,17 @@ def _chat_response(
     except urllib.error.HTTPError as e:
         n = limits.error_bytes if limits else 300
         extra = max((len(f.encode("utf-8")) for f in key_forms(api_key)), default=0) if api_key else 0
-        raw = e.read(n + extra) if e.fp is not None else b""
+        raw = b""
+        with contextlib.suppress(OSError, http.client.HTTPException):  # the body may stall or be cut; the status stands
+            raw = e.read(n + extra) if e.fp is not None else b""
         snippet = _clip_redacted(raw, n, api_key)
-        reason = f" {e.reason}" if limits is None else ""
+        reason = f" {e.reason}" if limits is None or limits.error_reason else ""
         raise ProbeRequestError(_redact(f"HTTP {e.code}{reason}: {snippet}".strip(), api_key)) from None
     except ProbeRequestError:
         raise
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         raise ProbeRequestError(_redact(f"request failed: {e}", api_key)) from None
-    except (json.JSONDecodeError, UnicodeDecodeError) as e:
+    except UnicodeDecodeError as e:
         raise ProbeRequestError(f"unreadable response: {e}") from None
     except http.client.HTTPException as e:  # InvalidURL, BadStatusLine, LineTooLong, IncompleteRead ...
         raise ProbeRequestError(_redact(f"invalid HTTP exchange: {type(e).__name__}", api_key)) from None
@@ -1353,12 +1500,15 @@ def _find_leaks(field_name: str, texts: Iterable[str], markers: Sequence[str]) -
     return [f"marker {m!r} leaked into {field_name}" for m in _found_markers(texts, markers)]
 
 
-def _has_blank(value: Any) -> bool:
-    """True for a blank string, an empty list or object, or anything that contains one."""
+def _has_blank(value: Any, schema: Mapping[str, Any]) -> bool:
+    """True for a blank string, an empty list or object, or one that contains any under a key ``schema`` declares."""
     if isinstance(value, str):
         return not value.strip()
-    if isinstance(value, (list, dict)):
-        return not value or any(map(_has_blank, value.values() if isinstance(value, dict) else value))
+    if isinstance(value, list):
+        return not value or any(_has_blank(v, schema.get("items") or {}) for v in value)
+    if isinstance(value, dict):
+        declared = schema.get("properties") or {}
+        return not value or any(_has_blank(v, declared[k]) for k, v in value.items() if k in declared)
     return False
 
 
@@ -1473,7 +1623,8 @@ def evaluate_with_warnings(
                 continue
             if missing := [k for k in keys if k not in args]:
                 problems.append(f"{tool} call is missing argument(s) {missing}")
-            if blank := [k for k in keys if k in args and _has_blank(args[k])]:
+            declared = offered.get(tool, {}).get("properties") or {}
+            if blank := [k for k, v in args.items() if k in declared and _has_blank(v, declared[k])]:
                 problems.append(f"{tool} call has empty argument(s) {blank}")
     # Avoid diagnosing missing or malformed calls a second time as wrong values.
     if not problems:
@@ -1540,7 +1691,7 @@ def _shape(result: ParseResult) -> dict[str, Any]:
         try:
             args = decode_arguments(c.arguments_raw)
             keys: Any = sorted(args) if isinstance(args, dict) else "<non-object>"
-        except ValueError:
+        except (ValueError, RecursionError):
             keys = "<invalid json>"
         calls.append((c.name, keys))
     return {
@@ -1575,6 +1726,28 @@ def _run_one(
     opener: urllib.request.OpenerDirector | None = None,
     limits: ResponseLimits | None = None,
 ) -> ProbeOutcome:
+    """One scenario in one mode. Whatever the reply holds, this returns an outcome, so the others still report."""
+    status: ProbeStatus
+    try:
+        return _run_scenario(base_url, model, scenario, stream, api_key, timeout_s, api, opener, limits)
+    except RecursionError:
+        status, detail = "fail", "the reply is nested too deeply to check"
+    except Exception as e:  # a bug in the probe; the text of ``e`` could quote the reply, so only its type is shown
+        status, detail = "error", f"the probe could not judge this reply ({type(e).__name__}); please report it"
+    return ProbeOutcome(scenario.id, stream, status, detail, 0.0, api=api)
+
+
+def _run_scenario(
+    base_url: str,
+    model: str,
+    scenario: Scenario,
+    stream: bool,
+    api_key: str | None,
+    timeout_s: float,
+    api: Api,
+    opener: urllib.request.OpenerDirector | None,
+    limits: ResponseLimits | None,
+) -> ProbeOutcome:
     try:
         resp = chat_response(
             base_url,
@@ -1588,7 +1761,7 @@ def _run_one(
             limits=limits,
         )
     except ProbeRequestError as e:
-        return ProbeOutcome(scenario.id, stream, "error", _redact(str(e), api_key), 0.0, api=api)
+        return ProbeOutcome(scenario.id, stream, _error_status(e), str(e), 0.0, api=api)
     status, detail, warnings = _judge(scenario, resp, api_key)
     if not scenario.followup_results:
         return ProbeOutcome(
@@ -1652,8 +1825,8 @@ def _run_one(
         )
     except ProbeRequestError as e:
         # Like any request error: no observation, so the comparison row is skipped.
-        detail = _redact(f"follow-up with the received call ids failed: {e}", api_key)
-        return ProbeOutcome(scenario.id, stream, "error", detail, resp.latency_s, warnings=warnings, api=api)
+        detail = f"follow-up with the received call ids failed: {e}"
+        return ProbeOutcome(scenario.id, stream, _error_status(e), detail, resp.latency_s, warnings=warnings, api=api)
     status, second, judged = _judge(followup, reply, api_key)
     latency = resp.latency_s + reply.latency_s
     more = tuple(f"follow-up: {w}" for w in judged)
@@ -1662,14 +1835,21 @@ def _run_one(
     return done("pass", f"{detail}; {len(ids)} unique call ids; follow-up: {second}", latency, more)
 
 
+def _error_status(e: ProbeRequestError) -> ProbeStatus:
+    return "fail" if isinstance(e, MalformedReply) else "error"
+
+
 def _judge(
     scenario: Scenario, resp: ChatResponse, api_key: str | None
 ) -> tuple[ProbeStatus, str | None, tuple[str, ...]]:
     """``evaluate_with_warnings`` plus the response's protocol problems and a cut-off (which fail) and warnings."""
     status, detail, judged = evaluate_with_warnings(scenario, resp.result, show_argument_values=not api_key)
     problems = list(resp.problems)
-    if resp.finish_reason in ("length", "incomplete"):  # chat finish_reason, Responses status
-        problems.append(f"the reply was cut off ({resp.finish_reason!r}): check the server's output and context limits")
+    reason = resp.finish_reason  # chat finish_reason or Responses status
+    if reason in ("length", "max_tokens", "model_length", "incomplete"):
+        problems.append(f"the reply was cut off ({reason!r}): check the server's output and context limits")
+    elif reason in CUT_OFF_REASONS | _UNFINISHED_STATUSES:
+        problems.append(f"the server did not finish the reply ({reason!r})")
     if problems:
         protocol = "; ".join(problems)
         detail = f"{protocol}; {detail}" if status == "fail" else protocol
@@ -1685,17 +1865,22 @@ def probe(
     scenarios: Sequence[Scenario] | None = None,
     stream_modes: Sequence[bool] = (False, True),
     timeout_s: float = 60.0,
-    concurrency: int = 4,
+    concurrency: int | None = None,
     apis: Sequence[Api] = ("chat",),
     opener: urllib.request.OpenerDirector | None = None,
     limits: ResponseLimits | None = None,
 ) -> ProbeReport:
     """Run every scenario in every stream mode against each API of the endpoint.
 
-    Requests run on ``concurrency`` threads; the report order is fixed
-    (API order, scenario order, then non-stream, stream, and the equivalence
-    row when both modes ran).
+    Requests run on ``concurrency`` threads: by default one for a server on this machine, which may handle one
+    request at a time, and 4 otherwise. The report order is fixed (API order, scenario order, then non-stream,
+    stream, and the equivalence row when both modes ran). ``timeout_s`` is the longest wait for data. Unless
+    ``limits`` is given, a whole reply may take twice that. Raises ``ValueError`` for a key that cannot be sent.
     """
+    check_api_key(api_key)
+    if concurrency is None:
+        concurrency = 1 if _is_this_machine(base_url) else 4
+    limits = limits or ResponseLimits(deadline_s=2 * timeout_s)
     started = datetime.now(timezone.utc).isoformat(timespec="seconds")
     chosen = BUILTIN_SCENARIOS if scenarios is None else scenarios
     todo = [(api, sc, mode) for api in apis for sc in chosen for mode in stream_modes]
@@ -1714,7 +1899,7 @@ def probe(
             if False in mine and True in mine:
                 ns, st = mine[False], mine[True]
                 status, detail = (
-                    ("skip", "a request errored")
+                    ("skip", "no readable reply in one of the modes")
                     if ns.observed is None or st.observed is None
                     else compare_modes(ns.observed, st.observed)
                 )

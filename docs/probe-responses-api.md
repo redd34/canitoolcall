@@ -42,11 +42,12 @@ The probe reads the `output` list of the `response` object:
   If there are none, the `summary_text` parts of `summary` are used.
 - `function_call` items: `name`, `arguments` (a JSON **string**) and `call_id`.
 
-Failures: `arguments` that are not a string, a call without a `name`, and a
-call without a `call_id`. The reference marks `call_id` as required, and a
-`function_call_output` can only refer to a call by its `call_id`. (In chat, a
-missing `id` is only a warning.) A `status` of `incomplete` also fails, because
-the reply was cut off. Any other `status` except `completed` is a warning.
+Failures: any of these fields with the wrong JSON type, a call without a
+`name`, and a call without a `call_id`. The reference marks `call_id` as
+required, and a `function_call_output` can only refer to a call by its
+`call_id`. (In chat, a missing `id` is only a warning.) A `status` of
+`incomplete`, `failed`, `cancelled`, `in_progress` or `queued` also fails,
+because the reply is not finished. A missing or unknown `status` is a warning.
 An `error` object with no output is reported as an error.
 
 ## Follow-up with the received call IDs
@@ -75,6 +76,9 @@ It then checks the result against the final events:
 | `response.function_call_arguments.done` `arguments` differ from the concatenated deltas | fail |
 | `response.output_item.done` items, or a non-empty `response.completed` `output`, list other calls than the deltas | fail |
 | A call has no `call_id` or no `name` | fail |
+| An event, item or field has the wrong JSON type, such as a `delta` that is not a string | fail |
+| The `status` inside `response.completed` is `incomplete`, `failed`, `cancelled`, `in_progress` or `queued` | fail |
+| The text or reasoning in `response.output_item.done` items or in the `response.completed` `output` has a format marker that the deltas did not have | fail |
 | No `response.function_call_arguments.done`, or no `response.output_item.done`, for a call | warning |
 | `stream: true` answered with plain JSON | fail (same as chat) |
 
@@ -87,6 +91,7 @@ report, so the marker checks treat it the same way as chat's `reasoning_content`
   The probe sends every turn in `input`.
 - `response.content_part.*`, `response.output_text.done`, `sequence_number` ordering and
   `item_id` cross-references are not judged.
+- Text in the final events that differs from the deltas is checked for format markers only. The difference itself is not reported.
 
 ## Tests
 

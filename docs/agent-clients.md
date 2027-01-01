@@ -57,7 +57,7 @@ claude mcp add canitoolcall -- uvx --from 'canitoolcall[mcp]==0.5.0' canitoolcal
 
 The Codex command and the JSON change in the same way. With pip, run `pip install 'canitoolcall[mcp]'` and start `canitoolcall mcp`.
 
-`probe` runs the same scenarios as the [command-line probe](probe.md). Its `api` argument is `chat` (default), `responses` or `both`. One call sends at most 11 requests per API, twice that with streaming (the default), so 22 for `chat` and 44 for `both`. A call can take up to 5 minutes. If your client gives up sooner, raise its tool timeout.
+`probe` runs the same scenarios as the [command-line probe](probe.md). Its `api` argument is `chat` (default), `responses` or `both`. One call sends at most 11 requests per API, twice that with streaming (the default), so 22 for `chat` and 44 for `both`. A call can take up to 5 minutes. If your client gives up sooner, raise its tool timeout. A loopback server gets one request at a time unless the call sets `concurrency`.
 
 ### Choose what probe may reach
 
