@@ -24,8 +24,8 @@ uv run --frozen pytest -q
 snapshot="$work/source/results/2026-12-17"
 # vllm_rust was added after this snapshot. Drop the option when a newer snapshot is committed.
 uv run --frozen python scripts/validate_nightly.py --results "$snapshot" --predates vllm_rust
-uv build --out-dir "$work/packages"
-uvx twine check --strict "$work"/packages/*
+uv build --build-constraints scripts/build-constraints.txt --out-dir "$work/packages"
+uvx --constraints scripts/build-constraints.txt twine check --strict "$work"/packages/*
 wheel=("$work"/packages/*.whl)
 
 # Run outside the checkout to exercise the wheel's bundled fixtures, spec and templates.
