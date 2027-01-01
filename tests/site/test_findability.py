@@ -173,9 +173,7 @@ def test_headlines_say_what_was_tested_and_where_it_fails(site: Path) -> None:
     )
     ministral = mistral["models"]["mistralai/Ministral-3-14B-Reasoning-2512"]
     assert ministral["status"] == "pass" and ministral["counts"]["unsupported"] == 10
-    assert _headline(site / ministral["page"]) == (
-        "✓ pass 3 of 3 ordinary cases match 3 of 13 cases tested 3 exactly"
-    )
+    assert _headline(site / ministral["page"]) == ("✓ pass 3 of 3 ordinary cases match 3 of 13 cases tested 3 exactly")
     assert '<p class="headline partial">' in (site / ministral["page"]).read_text(encoding="utf-8")
     qwen = cells["llamacpp", "qwen3-xml"]["models"]["Qwen/Qwen3.8-27B"]
     assert (qwen["status"], qwen["counts"]["fail"]) == ("fail", 2)
@@ -186,7 +184,10 @@ def test_headlines_say_what_was_tested_and_where_it_fails(site: Path) -> None:
     index = (site / "index.html").read_text(encoding="utf-8")
     partial = [c for c in cells.values() if c["status"] == "pass" and c["counts"]["unsupported"] * 2 > c["total"]]
     assert index.count("s-pass partial") == len(partial)  # none in this snapshot: no family passes as a whole
-    assert "on Ollama 0.40.26: fail; 30 of 31 ordinary cases match; cut-off or malformed output: 6 of 6 match; 39 of 52 cases tested" in index
+    assert (
+        "on Ollama 0.40.26: fail; 30 of 31 ordinary cases match; "
+        "cut-off or malformed output: 6 of 6 match; 39 of 52 cases tested"
+    ) in index
     assert "100% strict pass" not in index
     # The family page's own table must not show 3 of 13 cases as a plain green pass either.
     row = re.search(
