@@ -19,24 +19,26 @@
         "qwen3-xml/coder-marker-in-arguments",
         "qwen3-xml/q38-marker-in-arguments",
         "qwen3-xml/q38-tool-call-token-in-arguments",
+        "qwen4/marker-call-end-in-value",
+        "qwen4/marker-close-parameter-in-value",
         "seed-oss/marker-in-arguments"
       ],
       "causes": {
         "vllm": {
           "checked": "0.36.0",
-          "text": "The parsers treat marker text as markup even inside an argument value. Depending on the format, the value ends there, or `<function=NAME>` in the value starts a second call named `NAME`."
+          "text": "The parsers treat marker text as markup even inside an argument value. Depending on the format, the value ends there, or `<function=NAME>` in the value starts a second call named `NAME`. For Qwen3 (Hermes), the non-streaming reply has no call at all and returns it as content."
         },
         "vllm_rust": {
           "checked": "0.36.0",
-          "text": "For the GLM, Qwen, Nemotron and Seed-OSS formats the call is no longer recognised. Most of these cases return the call as plain content."
+          "text": "For GLM, Qwen3-Coder, Qwen3.8, Qwen4, Nemotron and Seed-OSS the call is no longer recognised and comes back as content. For Qwen3 (Hermes) the call is returned, but its arguments stop at the quoted `<think>`."
         },
         "sglang": {
           "checked": "1.0.1",
-          "text": "Several detectors cut the argument at the first marker. Some cases are correct without streaming and wrong with it."
+          "text": "Several detectors cut the argument at the first marker. Some cases are correct without streaming and wrong with it. DeepSeek V3.1 is the reverse: without streaming, the whole call comes back as content."
         },
         "ollama": {
           "checked": "0.40.26",
-          "text": "The built-in parsers end the call at the first closing marker. The cut text is returned as a shorter argument, or fails to parse and the request returns an error."
+          "text": "The built-in parsers end the call at the first closing marker. The cut text is returned as a shorter argument, or fails to parse and the request returns an error. DeepSeek V3.1 uses the parser for Ollama's Go templates instead. There the call arrives, but the marker tokens are missing from the argument, because llama-server does not print them."
         },
         "transformers": {
           "checked": "5.27.1",
@@ -184,7 +186,7 @@
       "causes": {
         "sglang": {
           "checked": "1.0.1",
-          "text": "The detector looks for `<|start|>assistant<|channel|>commentary` and then `<|constrain|>json`. It misses a call that is the first message, has no `<|constrain|>`, or names the tool before the channel (`<|start|>assistant to=functions.NAME<|channel|>`). Harmony allows these forms."
+          "text": "The detector looks for `<|start|>assistant<|channel|>commentary` and then `<|constrain|>json`. Without streaming, it misses a call that is the first message. It also misses one that has no `<|constrain|>`, or names the tool before the channel (`<|start|>assistant to=functions.NAME<|channel|>`). Harmony allows these forms."
         }
       },
       "upstream": [
