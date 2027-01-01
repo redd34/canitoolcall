@@ -117,6 +117,7 @@ def test_unusable_reply_is_refused(text: str) -> None:
         (_sse({"index": 0, "delta": {}, "finish_reason": "stop"}), False),
         (_sse({"index": 0, "delta": {}, "finish_reason": "length"}), True),
         (_sse({"index": 0, "delta": {}, "finish_reason": "abort"}), True),
+        (_sse({"index": 0, "delta": {}, "finish_reason": "error"}), True),
         (_sse({"index": 0, "delta": {}}), True),
         (json.dumps({"choices": [{"message": {}, "token_ids": [1]}], "usage": {"completion_tokens": 9}}), True),
     ],

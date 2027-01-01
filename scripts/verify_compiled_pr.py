@@ -17,7 +17,7 @@ import tempfile
 from pathlib import Path
 
 from compiled_process import VerificationInterrupted, run_logged
-from replay_report import compare, expected_ids, print_comparison
+from replay_report import Case, compare, expected_ids, print_comparison
 from replay_report import read_cases as read_report
 
 REPOSITORIES = {"ollama": "ollama/ollama", "llamacpp": "ggml-org/llama.cpp"}
@@ -156,14 +156,14 @@ def build(
     return overrides, hashes
 
 
-def read_cases(out: Path, exit_code: int) -> dict[str, str]:
+def read_cases(out: Path, exit_code: int) -> dict[str, Case]:
     try:
         return read_report(out, exit_code)
     except RuntimeError as exc:
         raise RuntimeError(f"{exc}; see replay.log") from exc
 
 
-def replay(root: Path, families: list[str], destination: Path, env: dict[str, str]) -> dict[str, str]:
+def replay(root: Path, families: list[str], destination: Path, env: dict[str, str]) -> dict[str, Case]:
     out = destination / "results"
     out.mkdir()
     command = [sys.executable, "-m", "canitoolcall", "run", "--engine", "ctc_revision_adapter:RevisionAdapter"]
@@ -258,7 +258,7 @@ def verify(
         pr = json.loads(proc.stdout)
         base, head = commit_sha(pr["base"]["sha"]), commit_sha(pr["head"]["sha"])
         report.update(base=base, head=head)
-        results: dict[str, dict[str, str]] = {}
+        results: dict[str, dict[str, Case]] = {}
         builds: dict[str, dict[str, str]] = {}
         for side, sha in (("base", base), ("head", head)):
             destination = work / side

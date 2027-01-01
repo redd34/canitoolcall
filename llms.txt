@@ -6,7 +6,7 @@ Use it to answer "will this model's tool calls parse correctly on this engine?",
 
 ## Look up recorded evidence first
 - `uvx canitoolcall lookup google/gemma-4-31B-it --engine sglang --json` reads the published [matrix.json](https://redd34.github.io/canitoolcall/matrix.json). It contacts no inference server.
-- Use the Hugging Face repository ID. Ollama tags (`qwen3:8b`) and quantized builds are refused, and the error may list candidate IDs. They are candidates, not an answer.
+- Use the Hugging Face repository ID. Ollama tags (`qwen3:8b`), most quantized builds, unknown models and parts of a model name are refused, and the error may list candidate IDs or tested relatives. They are not an answer. If the result has `alias`, your model was not tested but has the same template and tokenizer as `model`. Pass on `note`.
 - Exit 0 means the lookup worked, not that parsing passed. Read each cell's `status` and `counts`.
 - Report the engine pin, run date, scope, counts and result URL. If `freshness.status` is `stale` or `last_attempt` is `failed`, say how old the evidence is.
 - `scope: family` gives no verdict for the requested model.

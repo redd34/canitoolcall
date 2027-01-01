@@ -67,6 +67,7 @@ Matrix = "https://redd34.github.io/canitoolcall/"
 [dependency-groups]
 dev = [
     "pytest>=8.3",
+    "pytest-xdist>=3.6",  # ci runs the tests in parallel
     "ruff>=0.8",
     "mypy>=1.13",
     "types-jsonschema",

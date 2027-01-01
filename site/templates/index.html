@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import counts_line, freshness_flag, headline, legend, version_date %}
+{% from "_macros.html" import case_headline, case_phrase, counts_line, freshness_flag, headline, legend, partial, version_date %}
 {% set fe = freshness.engines %}
 {% set attention = fe|dictsort|selectattr("1.status", "ne", "fresh")|list + fe|dictsort|selectattr("1.status", "eq", "fresh")|selectattr("1.last_attempt", "in", ["failed", "withheld"])|list %}
 {% block main %}
@@ -9,7 +9,7 @@
 <a href="#freshness-h">Freshness</a> · <a href="#grid-h">Jump to family grid</a>{% endif %}</p>
 {% if attention %}
 <p class="fr-note" role="note"><strong>Check the dates before citing.</strong>
-{% for name, f in attention %}{{ name }}: {% if f.status == "unavailable" %}no evidence{% elif f.status == "stale" %}stale, last tested <time datetime="{{ f.last_tested_at }}">{{ f.last_tested_at|date }}</time>{% else %}last tested <time datetime="{{ f.last_tested_at }}">{{ f.last_tested_at|date }}</time>{% endif %}{% if f.last_attempt in ["failed", "withheld", "unavailable"] %} (latest attempt {{ f.last_attempt }}){% endif %}{{ "; " if not loop.last else "." }}
+{% for name, f in attention %}{{ name|engine }}: {% if f.status == "unavailable" %}no evidence{% elif f.status == "stale" %}stale, last tested <time datetime="{{ f.last_tested_at }}">{{ f.last_tested_at|date }}</time>{% else %}last tested <time datetime="{{ f.last_tested_at }}">{{ f.last_tested_at|date }}</time>{% endif %}{% if f.last_attempt in ["failed", "withheld", "unavailable"] %} (latest attempt {{ f.last_attempt }}){% endif %}{{ "; " if not loop.last else "." }}
 {% endfor %}
 See <a href="#freshness-h">Freshness</a>.</p>
 {% endif %}
@@ -29,16 +29,18 @@ Select a cell for fixture evidence, expected parses and replay commands.</p>
 
 <section aria-labelledby="grid-h">
 <h2 id="grid-h">Families × engines</h2>
+<p class="lede">Each cell shows its status, then how many tested cases match the expected parse, soft passes included.
+Ordinary cases are complete, well-formed outputs. Cut-off and malformed output is counted apart, but a failure in either makes the status <em>fail</em>.
+The checks below the counts did not pass strictly on every case.</p>
 <div class="scroll" role="region" aria-labelledby="grid-h" tabindex="0">
 <table class="grid">
-  <caption>Headline status, strict pass rate and case counts per family and engine version.
-  Checks that did not pass on every case are listed in each cell; select a cell for the failing fixtures.</caption>
+  <caption>Status and case counts per family and engine version. Select a cell for the failing fixtures.</caption>
   <thead>
     <tr>
       <th scope="col">Family</th>
       {% for run in matrix.runs %}
       <th scope="col" class="eng">
-        <span class="eng-name">{{ run.engine.name }}</span>
+        <span class="eng-name">{{ run.engine.name|engine }}</span>
         <span class="eng-ver">{{ run.engine.version }}</span>
         {% if version_dates[(run.engine.name, run.engine.version)] %}<span class="eng-date">{{ version_date(version_dates[(run.engine.name, run.engine.version)]) }}</span>{% endif %}
         <span class="eng-date">tested <time datetime="{{ run.run.finished_at }}">{{ run.run.finished_at|date }}</time></span>
@@ -59,13 +61,15 @@ Select a cell for fixture evidence, expected parses and replay commands.</p>
       {% if c is none %}
       <td class="cell s-none"><span class="muted">not run</span></td>
       {% else %}
-      <td class="cell s-{{ "disputed" if c.withheld else c.status|sv }}">
+      {% set split = splits.get((c.family, c.engine, c.engine_version)) %}
+      {% set scored = not c.withheld and c.counts["pass"] + c.counts["soft_pass"] + c.counts["fail"] %}
+      <td class="cell s-{{ "disputed" if c.withheld else c.status|sv }}{{ partial(c.status, c.counts) }}">
         <a class="cell-link" href="{{ cell_path(c.engine, c.engine_version, c.family) }}"
-           aria-label="{{ family_names.get(fam, fam) }} on {{ c.engine }} {{ c.engine_version }}: {{ "disputed, no verdict" if c.withheld else c.status|label }}{% if c.pass_rate is not none %}, {{ c.pass_rate|pct }} strict pass{% endif %}">
+           aria-label="{{ family_names.get(fam, fam)|plain }} on {{ c.engine|engine }} {{ c.engine_version }}: {{ "disputed, no verdict" if c.withheld else c.status|label }}{% if scored %}; {{ case_phrase(split, c.counts, c.disputed) }}{% endif %}">
           {{ headline(c.status, c.withheld) }}
-          {% if c.pass_rate is not none %}<span class="rate">{{ c.pass_rate|pct }}</span>{% endif %}
+          {% if scored %}{{ case_headline(split, c.counts, c.disputed, ["lead"]) }}{% endif %}
         </a>
-        <span class="counts">{{ counts_line(c.counts, c.disputed) }}</span>
+        {% if scored %}{{ case_headline(split, c.counts, c.disputed, ["coverage", "detail", "recovery"]) }}{% else %}<span class="counts">{{ counts_line(c.counts, c.disputed) }}</span>{% endif %}
         {% if c.weak_checks %}
         <ul class="weak" aria-label="Checks below 100%">
           {% for k in c.weak_checks %}
@@ -94,7 +98,7 @@ non-streaming parse and every realistic chunking strategy.</p>
   <thead>
     <tr>
       <th scope="col">Check</th>
-      {% for run in matrix.runs %}<th scope="col">{{ run.engine.name }} {{ run.engine.version }}</th>{% endfor %}
+      {% for run in matrix.runs %}<th scope="col">{{ run.engine.name|engine }} {{ run.engine.version }}</th>{% endfor %}
     </tr>
   </thead>
   <tbody>
@@ -133,7 +137,7 @@ A failed attempt never changes when an engine was last tested.{% if freshness.ge
   <tbody>
     {% for name, f in fe|dictsort %}
     <tr>
-      <th scope="row">{{ name }}</th>
+      <th scope="row">{{ name|engine }}</th>
       <td><span class="fr fr-{{ f.status }}">{{ f.status }}</span></td>
       <td>{% if f.last_tested_at %}<time datetime="{{ f.last_tested_at }}">{{ f.last_tested_at }}</time>{% else %}<span class="muted">never</span>{% endif %}</td>
       <td>{% if f.last_attempted_at %}<time datetime="{{ f.last_attempted_at }}">{{ f.last_attempted_at }}</time>{% else %}<span class="muted">unknown</span>{% endif %}</td>
@@ -149,7 +153,7 @@ A failed attempt never changes when an engine was last tested.{% if freshness.ge
 <h2 id="runs-h">Runs</h2>
 <div class="scroll" role="region" aria-labelledby="runs-h" tabindex="0">
 <table class="runs">
-  <caption>The run behind each column. When an engine version was run more than once, the latest run is shown.</caption>
+  <caption>The run behind each column. When an engine version was run more than once, the latest run that covers every fixture and strategy of the others is shown.</caption>
   <thead>
     <tr>
       <th scope="col">Engine</th><th scope="col">Version</th><th scope="col">Version date</th><th scope="col">Commit</th>
@@ -161,7 +165,7 @@ A failed attempt never changes when an engine was last tested.{% if freshness.ge
   <tbody>
     {% for run in matrix.runs %}
     <tr>
-      <th scope="row">{{ run.engine.name }}</th>
+      <th scope="row">{{ run.engine.name|engine }}</th>
       <td>{{ run.engine.version }}</td>
       <td>{{ version_date(version_dates[(run.engine.name, run.engine.version)]) or "unknown" }}</td>
       <td>{% if run.engine.commit %}<code title="{{ run.engine.commit }}">{{ run.engine.commit|short }}</code>{% else %}<span class="muted">n/a</span>{% endif %}</td>

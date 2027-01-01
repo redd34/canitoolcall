@@ -57,6 +57,9 @@ NONSTREAM = "nonstream"
 ALL_STREAMS = "*"
 """Strategy label for checks that compare all streams with each other."""
 
+CROSS_MODE_CHECKS = ("stream_equals_nonstream", "split_invariance")
+"""Checks that compare parses with each other. A failure does not say which parse is wrong."""
+
 CheckFn = Callable[[Fixture, Family | None, Observation], list[CheckResult]]
 
 _DETAIL_MAX = 160

@@ -1,31 +1,39 @@
 {% extends "base.html" %}
-{% from "_macros.html" import badge, counts_line, dispute_reasons, freshness_note, headline, legend, report_link, report_note, version_date %}
+{% from "_macros.html" import badge, case_headline, case_phrase, counts_line, dispute_reasons, freshness_note, headline, legend, partial, report_link, report_note, version_date %}
 {% set ev = row.evidence %}
 {% set contested = row.get("disputed") %}
 {% set empty = "no undisputed cases" if contested else "no cases" %}
 {% set withheld = contested and contested.headline_withheld %}
 {% set family_url = root ~ family_page %}
-{% set page_description = model ~ " on " ~ cell.engine ~ " " ~ cell.engine_version ~ " · " ~ ("disputed" if withheld else row.status|label) ~ " · " ~ ev.basis ~ " evidence from offline parser replays on " ~ cell.run_at|date ~ "." %}
-{% block title %}{{ model }} on {{ cell.engine }} {{ cell.engine_version }} · CanIToolCall{% endblock %}
+{% set engine = cell.engine|engine %}
+{% set scored = row.counts["pass"] + row.counts["soft_pass"] + row.counts["fail"] %}
+{# Most fixtures are template renders or engine tests, so never say that the model produced the output. #}
+{% set basis_note = {
+  "direct": "Direct evidence.",
+  "mixed": "Mixed evidence: some scored cases use another model with the same format.",
+  "shared": "Shared evidence: every scored case uses another model with the same format.",
+  "unscored": "Unscored: no case has a counted result.",
+}[ev.basis] %}
+{% set page_description = "How " ~ engine ~ " " ~ cell.engine_version ~ "'s own parsers handle the format of " ~ model ~ ", from offline replays on " ~ cell.run_at|date ~ ": " ~ ("disputed, no verdict" if withheld else row.status|label) ~ "." ~ (" " ~ case_phrase(split, row.counts, contested) ~ "." if scored and not withheld) ~ " " ~ basis_note %}
+{% block title %}{{ model.split("/")[-1] }} tool calling on {{ engine }} · CanIToolCall{% endblock %}
 {% block main %}
 <nav aria-label="Breadcrumb" class="crumbs">
   <ol>
     <li><a href="{{ root }}index.html">Matrix</a></li>
-    <li><a href="{{ family_url }}">{{ family_names.get(cell.family, cell.family) }} family</a></li>
+    <li><a href="{{ family_url }}">{{ family_names.get(cell.family, cell.family)|plain }} family</a></li>
     <li aria-current="page">{{ model }}</li>
   </ol>
 </nav>
-<h1>{{ model }} <span class="on">on</span> {{ cell.engine }} {{ cell.engine_version }}</h1>
-<p class="headline">
+<h1>{{ model }} <span class="on">on</span> {{ engine }} {{ cell.engine_version }}</h1>
+<p class="headline{{ partial(row.status, row.counts) }}">
   {{ headline(row.status, withheld) }}
-  {% if row.pass_rate is not none %}<span class="rate">{{ row.pass_rate|pct }} strict pass</span>{% endif %}
-  <span class="counts">{{ counts_line(row.counts, contested) }}</span>
+  {% if scored and not withheld %}{{ case_headline(split, row.counts, contested) }}{% else %}<span class="counts">{{ counts_line(row.counts, contested) }}</span>{% endif %}
 </p>
 {% set came_out = version_dates[(cell.engine, cell.engine_version)] %}
 <p class="lede">Model scope · <a href="{{ family_url }}#run-h">Run details</a> ·
-{% if came_out %}{{ cell.engine }} {{ cell.engine_version }} {{ version_date(came_out) }} · {% endif %}tested <time datetime="{{ cell.run_at }}">{{ cell.run_at|date }}</time> ·
-{{ report_link(mismatch_urls[""], model ~ " on " ~ cell.engine ~ " " ~ cell.engine_version) }}</p>
-{{ freshness_note(cell.engine, freshness.engines.get(cell.engine), freshness.stale_after_hours, generated_at) }}
+{% if came_out %}{{ engine }} {{ cell.engine_version }} {{ version_date(came_out) }} · {% endif %}tested <time datetime="{{ cell.run_at }}">{{ cell.run_at|date }}</time> ·
+{{ report_link(mismatch_urls[""], model ~ " on " ~ engine ~ " " ~ cell.engine_version) }}</p>
+{{ freshness_note(engine, freshness.engines.get(cell.engine), freshness.stale_after_hours, generated_at) }}
 
 {% if contested %}
 <section aria-labelledby="disputed-h">
@@ -97,7 +105,7 @@ Unsupported fixtures and harness errors provide no parser verdict.</p>
           {% if v.reason_code %}<code>{{ v.reason_code }}</code> {% endif %}{{ v.reason or v.harness_error }}
         {% elif problem is defined %}
           <code>{{ problem.check }}</code> ({{ problem.strategy }})
-          {% if problem.detail %}<span class="counts">{{ problem.detail|truncate(160) }}</span>{% endif %}
+          {% if problem.detail %}<span class="counts detail">{{ problem.detail|truncate(160) }}</span>{% endif %}
         {% elif v.stress %}
           Synthetic stress only
         {% else %}

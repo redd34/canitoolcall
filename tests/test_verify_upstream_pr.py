@@ -314,6 +314,7 @@ def test_valid_comparison_preserves_cli_contract(
         "fixtures": count,
         "unsupported": unsupported,
         "changed": changed,
+        "changed_modes": {},
         "fixed": fixed,
         "regressed": regressed,
         "identical_replays": identical,
@@ -604,7 +605,7 @@ def checked(status: str, detail: str | None) -> dict[str, object]:
     return {
         "fixture_id": "fam/a",
         "status": status,
-        "checks": [{"check": "expected_match", "status": status, "detail": detail}],
+        "checks": [{"check": "expected_match", "strategy": "token", "status": status, "detail": detail}],
     }
 
 

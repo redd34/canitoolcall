@@ -58,6 +58,8 @@ class Canned:
     """Responses stream: end without the ``response.completed`` event."""
     call_ids: tuple[str, ...] = ()
     """Call IDs sent instead of ``call_0``, ``call_1``, ... (e.g. duplicates)."""
+    raw: Any = None
+    """Sent instead of the rendered turn: the JSON body, or with streaming the list of ``data:`` payloads."""
 
 
 def _call_id(c: Canned, i: int) -> str:
@@ -322,6 +324,14 @@ def _handler(mock: MockOpenAI) -> type[BaseHTTPRequestHandler]:
             if canned.status != 200:
                 err = canned.error_body or json.dumps({"error": {"message": "mock failure"}})
                 self._send(canned.status, "application/json", err.encode())
+                return
+            if canned.raw is not None and stream:
+                events = [f"data: {c if isinstance(c, str) else json.dumps(c)}\n\n" for c in canned.raw]
+                self._send(200, "text/event-stream", "".join(events).encode())
+                return
+            if canned.raw is not None:
+                raw = canned.raw if isinstance(canned.raw, bytes) else json.dumps(canned.raw).encode()
+                self._send(200, "application/json", raw)
                 return
             if stream and not canned.ignore_stream:
                 self.send_response(200)

@@ -85,7 +85,7 @@ The model made the mistake. SGLang then dropped the call and its text without st
 | the model | A call's JSON is broken in the raw text, or the model called a tool you did not offer | 1 |
 | the model, and the parser … | Both of the above, or a Hermes call has no `"arguments"` and the parser then failed or gave different results | 1 |
 | not this parser version | The parse is clean, but your server returned something else. Compare versions, parser flags and the chat template | 1 |
-| the reply is cut off | It hit its token limit, or the capture is incomplete. Fix that before you look further | 1 |
+| the reply is cut off | It hit its token limit, the server stopped it early (a finish reason such as `abort`, `error`, `timeout` or `content_filter`), or the capture is incomplete. Fix that before you look further | 1 |
 | can't tell | Something looks wrong, but the capture does not show whose fault it is | 1 |
 
 Exit code 2 means the capture could not be replayed. `--json` prints the full report.

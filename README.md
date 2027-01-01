@@ -96,7 +96,7 @@ The latest root-cause analysis is the [November 15 triage](results/2026-11-15/tr
 
 ### Reported upstream
 
-[Upstream reports](docs/upstream-reports.md) lists the engine bugs we reported and their state.
+[Upstream reports](docs/upstream-reports.md) lists the engine bugs we reported and their state. [Outside use](docs/outside-use.md) lists where others used our fixtures or findings.
 
 ## How it works
 
@@ -148,8 +148,9 @@ The [spec](spec/README.md) has the exact rules.
 
 - **Version and date.** Check `engine_version` and `run_at`. Your version may behave differently.
 - **Scope.** A model row covers the fixtures that list that model. A family row, or a “partial match”, gives no verdict on your exact model.
+- **Same template.** If your model was not tested but has the same chat template and tokenizer files as a tested one, lookup shows that model's results, as `shared`, and says so.
 - **Evidence.** `direct` means this model was replayed. `shared` means another model with the same format was. `mixed` is both. `unscored` means no verdict.
-- **Counts.** One failing case makes the whole row `fail`. Open the result link to see what failed.
+- **Counts.** One failing case makes the whole row `fail`. The `Failing` line names the first five, and the result link shows all of them.
 - **Disputed.** `disputed` lists results left out of the counts, and why. If they would change the status, the row has no verdict. Release 0.4.0 does not print this field and shows such a row as `unsupported`.
 
 Lookup exits 0 even when the status is `fail`, so scripts must read the JSON. See the [lookup contract](spec/README.md#matrixjson).
@@ -209,7 +210,7 @@ Each failure’s page in the matrix has a diff, the parser configuration and a c
 
 ## FAQ
 
-**Which names does lookup accept?** A Hugging Face repository ID or a family slug such as `qwen3-hermes`. For an Ollama tag (`qwen3:8b`) or a quantized build, use the original model’s repository ID. For Qwen3, DeepSeek-V3.1, Devstral-Small-2 and Magistral-Small-2509 on Ollama, read the [coverage limits](https://github.com/redd34/canitoolcall#coverage-limits) first.
+**Which names does lookup accept?** A Hugging Face repository ID or a family slug such as `qwen3-hermes`. For part of a model name, an Ollama tag (`qwen3:8b`) or most quantized builds, lookup gives no result but lists the repository IDs it could mean. For an unknown model it lists tested relatives, which are not a result for that model. For Qwen3, DeepSeek-V3.1, Devstral-Small-2 and Magistral-Small-2509 on Ollama, read the [coverage limits](https://github.com/redd34/canitoolcall#coverage-limits) first.
 
 **Can I show a badge?** Yes. Copy the [badge](spec/README.md#badges) snippet from a cell or model page. On a model card, use the model badge. A family badge can overstate what was tested.
 

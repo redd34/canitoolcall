@@ -20,7 +20,7 @@ Look up recorded evidence before you probe anything. This contacts no inference 
 uvx canitoolcall lookup google/gemma-4-31B-it --engine sglang --json
 ```
 
-Cite the engine pin, run date, `scope`, counts and `evidence.basis`. A `shared` basis means the scored cases used another model with the same format, so don't call it direct evidence. `unsupported` is not a failure. If the row has `disputed` results, say so and give the reason; with `headline_withheld` there is no verdict. The [lookup contract](https://github.com/redd34/canitoolcall/blob/main/spec/README.md#matrixjson) explains every field.
+Cite the engine pin, run date, `scope`, counts and `evidence.basis`. A `shared` basis means the scored cases used another model with the same format, so don't call it direct evidence. With `alias`, the requested repo was not tested, but its template and tokenizer are identical to those of `model`. Always pass on `note`. `unsupported` is not a failure. If the row has `disputed` results, say so and give the reason; with `headline_withheld` there is no verdict. The [lookup contract](https://github.com/redd34/canitoolcall/blob/main/spec/README.md#matrixjson) explains every field.
 
 The same lookup over MCP, read-only (0.4.0 or later):
 
@@ -68,7 +68,7 @@ bash scripts/engines/sglang.sh
 uv run python scripts/verify_upstream_pr.py --engine sglang --pr 41319 --family gemma4 --json report.json
 ```
 
-Exit 0 means nothing regressed, 1 means a regression, and 3 means no reliable comparison was possible. Exit 3, or exit 1 with a Python traceback, is not a result about the PR.
+Exit 0 means nothing regressed, 1 means a regression with or without streaming, and 3 means no reliable comparison was possible. Exit 3, or exit 1 with a Python traceback, is not a result about the PR.
 
 **Report in the tracking issue here**, not only upstream:
 

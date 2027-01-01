@@ -135,6 +135,29 @@ def test_run_and_write(
     assert second.run.families_digest == first.run.families_digest
 
 
+def test_lone_surrogate_in_arguments(
+    tmp_path: Path, corpus: Path, reference_adapter_spec: str, reference_env: dict[str, str]
+) -> None:
+    """Half an emoji as a JSON escape is valid JSON. It must reach the results file, not crash the worker."""
+    path = corpus / "qwen3-hermes" / "derived.jsonl"
+    single = json.loads(path.read_text(encoding="utf-8").splitlines()[0])
+    single["raw_output"] = single["raw_output"].replace("Zürich", "\\ud83d")
+    path.write_text(json.dumps(single) + "\n", encoding="utf-8")
+    cfg = config(corpus, reference_adapter_spec, reference_env, out_dir=tmp_path / "res", ids=(SINGLE_ID,))
+    (case,) = RunResults.load(run_and_write(cfg)).cases
+    assert case.harness_error is None and case.status is Status.FAIL  # the expected city is still Zürich
+    assert case.observed is not None
+    for parse in (case.observed.nonstream, *case.observed.streams.values()):
+        assert parse.tool_calls[0].arguments()["city"] == "\ud83d"
+
+
+def test_request_keeps_a_lone_surrogate(reference_adapter_spec: str, reference_env: dict[str, str]) -> None:
+    with WorkerClient(reference_adapter_spec, PY, reference_env) as client:
+        with pytest.raises(WorkerError, match=r"unknown op '\\ud83d'"):
+            client.request({"op": "\ud83d"})
+        assert client.alive
+
+
 def test_parallel_jobs_give_identical_cases(
     corpus: Path, reference_adapter_spec: str, reference_env: dict[str, str]
 ) -> None:

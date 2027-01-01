@@ -91,6 +91,15 @@ def test_supports_declines_honestly(family: str, model: str, why: str) -> None:
     assert sup.reason is not None and why in sup.reason
 
 
+@pytest.mark.parametrize(
+    ("family", "model"), [("qwen3-hermes", "Qwen/Qwen3-0.6B"), ("qwen3-xml", "Qwen/Qwen3-Coder-30B-A3B-Instruct")]
+)
+def test_qwen_reason_names_the_templates_built_into_serve(family: str, model: str) -> None:
+    sup = TransformersAdapter().supports(family, model)
+    assert sup.reason is not None and "`transformers serve` has built-in templates for Qwen" in sup.reason
+    assert sup.code == "unmapped_route"  # not missing_parser: the engine has a route we do not replay
+
+
 def test_family_map_only_lists_pinned_repos() -> None:
     assert set(FAMILY_REPOS) == {"gemma4", "qwen3-xml"}
     assert all(r in PINNED_REPOS for repos in FAMILY_REPOS.values() for r in repos)
@@ -368,6 +377,16 @@ def _decoded(result: Mapping[str, Any], *, strip: bool = False) -> dict[str, Any
         "tool_calls": [{"name": t["name"], "arguments": json.loads(t["arguments_raw"])} for t in result["tool_calls"]],
         "exception": result["exception"],
     }
+
+
+@pytest.mark.engine("transformers")
+def test_serve_has_built_in_templates_for_the_unreplayed_qwen_repos(engine_python_for: Path) -> None:
+    """Backs the unsupported reason. These are the ``model_type`` values in the fixtures' Qwen repos."""
+    code = (
+        "from transformers.cli.serving.utils import _RESPONSE_TEMPLATE_FALLBACKS as f;print(*(t for k in f for t in k))"
+    )
+    out = subprocess.run([str(engine_python_for), "-c", code], capture_output=True, text=True, check=True).stdout
+    assert {"qwen3", "qwen3_moe", "qwen3_next", "qwen3_5", "qwen3_5_moe"} <= set(out.split())
 
 
 @pytest.mark.engine("transformers")

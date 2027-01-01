@@ -400,6 +400,10 @@ def test_worker_replays_core_sample(engine_python_for: Path, sample_fixtures_dir
     assert bye == {"ok": True}
 
 
+DROPS_SEPARATOR = ("deepseek-ai/DeepSeek-V3-0324", "deepseek-ai/DeepSeek-V3.1")
+"""llama.cpp's text for these models lacks <｜tool▁sep｜>, as the test below checks."""  # noqa: RUF001
+
+
 def _one_fixture(family: str) -> Fixture:
     try:
         fixtures = [f for f in load_fixtures(families=[family]) if f.output_token_ids and f.expected is not None]
@@ -407,6 +411,8 @@ def _one_fixture(family: str) -> Fixture:
         fixtures = []
     for fx in fixtures:
         repo = fx.tokenizer.repo if fx.tokenizer else fx.reference_model
+        if repo in DROPS_SEPARATOR:
+            continue
         if (DEFAULT.gguf_dir / f"{gguf_stem(repo)}.vocab.gguf").is_file() and DEFAULT.supports(
             family, fx.reference_model
         ):
@@ -441,6 +447,29 @@ def test_worker_replays_one_fixture_per_family(engine_python_for: Path, family: 
     assert set(rep["streams"]) == {"one", "token", "rand:3:8"}
     for result in (rep["nonstream"], *rep["streams"].values()):
         ParseResult.from_dict(result)  # well-formed parse results (engine exceptions are outcomes)
+
+
+@needs_build
+@pytest.mark.engine("llamacpp")
+@pytest.mark.parametrize("fixture_id", ["deepseek/v3-single-call", "deepseek/v31-single-call"])
+def test_deepseek_v3_text_lacks_the_separator_as_in_llama_server(fixture_id: str) -> None:
+    """llama-server keeps a special token in the text only if a preserved string is exactly that token
+    (tools/server/server-schema.cpp, server-context.cpp). For these templates llama.cpp's analyser
+    joins the separator to other text, so the server drops it. If a new pin fails here, llama.cpp
+    fixed that: empty DROPS_SEPARATOR and review the DeepSeek entries in disputed.json."""
+    fx, raw = _find(fixture_id)
+    assert fx.reference_model in DROPS_SEPARATOR
+    _vocab_or_skip(fx.reference_model)
+    a = LlamaCppAdapter()
+    try:
+        a.parse(raw, fx.tools)
+        cfg = a.parser_config(raw)
+    finally:
+        a.close()
+    sep = "<｜tool▁sep｜>"  # noqa: RUF001
+    assert sep in raw.text
+    assert sep not in cfg["preserved_tokens"] and any(sep in t for t in cfg["preserved_tokens"])
+    assert cfg["detokenized_matches_raw_output"] is False
 
 
 def _find(fixture_id: str) -> tuple[Fixture, ReplayInput]:

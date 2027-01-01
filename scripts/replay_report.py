@@ -11,12 +11,22 @@ the Python verifier imports this before any engine environment.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
-from typing import TypedDict
+from typing import NamedTuple, TypedDict
 
+from canitoolcall.checks import CROSS_MODE_CHECKS, NONSTREAM
 from canitoolcall.fixtures import default_fixtures_dir, load_fixtures
+from canitoolcall.results import Status, worst_status
 
 STATUSES = frozenset({"pass", "soft_pass", "fail", "error", "unsupported"})
+GOOD = frozenset({"pass", "soft_pass"})
+
+
+class Case(NamedTuple):
+    status: str
+    modes: Mapping[str, str] = {}
+    """``non-streaming`` and ``streaming`` -> the worst status of that mode's own checks."""
 
 
 class ReportError(RuntimeError):
@@ -35,8 +45,19 @@ def expected_ids(root: Path, families: list[str]) -> set[str]:
     return ids
 
 
-def read_cases(out: Path, exit_code: int) -> dict[str, str]:
-    """Return fixture_id -> status from the one results file `canitoolcall run` wrote to `out`."""
+def _modes(checks: list[dict[str, str]], synthetic: list[str]) -> dict[str, str]:
+    """Each mode's own verdict. A cross-mode check does not say which mode is wrong, so it is left out."""
+    modes: dict[str, list[Status]] = {}
+    for c in checks:
+        if c["check"] in CROSS_MODE_CHECKS or c["strategy"] in synthetic or c["status"] == "unsupported":
+            continue
+        mode = "non-streaming" if c["strategy"] == NONSTREAM else "streaming"
+        modes.setdefault(mode, []).append(Status(c["status"]))
+    return {mode: worst_status(statuses).value for mode, statuses in modes.items()}
+
+
+def read_cases(out: Path, exit_code: int) -> dict[str, Case]:
+    """Return fixture_id -> verdicts from the one results file `canitoolcall run` wrote to `out`."""
     # `canitoolcall run` exits 1 when any fixture fails, which is expected here.
     # Other exits cannot establish a usable replay, even if a report was written.
     if exit_code not in (0, 1):
@@ -50,7 +71,9 @@ def read_cases(out: Path, exit_code: int) -> dict[str, str]:
         raise ReportError(f"cannot read results JSON {found[0].name}: {e}") from e
     if not isinstance(result, dict) or not isinstance(result.get("cases"), list) or not result["cases"]:
         raise ReportError("results must contain a nonempty cases list")
-    cases: dict[str, str] = {}
+    run = result.get("run")
+    synthetic = (run.get("synthetic_strategies") if isinstance(run, dict) else None) or []
+    cases: dict[str, Case] = {}
     for i, case in enumerate(result["cases"]):
         if not isinstance(case, dict):
             raise ReportError(f"case {i} must be an object")
@@ -64,16 +87,19 @@ def read_cases(out: Path, exit_code: int) -> dict[str, str]:
         # A failing parser check can outrank a harness error in the case status.
         checks = case.get("checks", [])
         if not isinstance(checks, list) or not all(
-            isinstance(c, dict) and isinstance(c.get("status"), str) and c["status"] in STATUSES for c in checks
+            isinstance(c, dict)
+            and all(isinstance(c.get(key), str) for key in ("check", "strategy", "status"))
+            and c["status"] in STATUSES
+            for c in checks
         ):
             raise ReportError(f"invalid checks for {fixture_id!r}")
         if case.get("harness_error") is not None or any(c["status"] == "error" for c in checks):
             status = "error"
-        cases[fixture_id] = status
+        cases[fixture_id] = Case(status, _modes(checks, synthetic))
     return cases
 
 
-def check_inventories(base: dict[str, str], head: dict[str, str]) -> None:
+def check_inventories(base: Mapping[str, object], head: Mapping[str, object]) -> None:
     """Refuse to compare base and head unless they replayed the same fixture IDs."""
     if base.keys() == head.keys():
         return
@@ -89,11 +115,14 @@ class Comparison(TypedDict):
     fixtures: int
     unsupported: int
     changed: list[tuple[str, str, str]]
+    """Fixtures whose status or a mode's verdict changed, with the overall status at base and head."""
+    changed_modes: dict[str, dict[str, tuple[str, str]]]
+    """Fixture -> mode -> (base, head), for each mode whose verdict changed."""
     fixed: int
     regressed: int
 
 
-def compare(base: dict[str, str], head: dict[str, str], expected: set[str]) -> Comparison:
+def compare(base: dict[str, Case], head: dict[str, Case], expected: set[str]) -> Comparison:
     """Compare only complete, error-free replays with stable parser coverage."""
     check_inventories(base, head)
     if missing := sorted(expected - base.keys()):
@@ -101,23 +130,30 @@ def compare(base: dict[str, str], head: dict[str, str], expected: set[str]) -> C
     if extra := sorted(base.keys() - expected):
         raise ReportError(f"unexpected at both revisions: {', '.join(extra)}")
     for side, cases in (("base", base), ("head", head)):
-        if errors := sorted(key for key, status in cases.items() if status == "error"):
+        if errors := sorted(key for key, case in cases.items() if case.status == "error"):
             raise ReportError(f"harness error at {side}: {', '.join(errors)}")
 
-    changed = sorted((key, base[key], head[key]) for key in base if base[key] != head[key])
+    changed = sorted((key, base[key].status, head[key].status) for key in base if base[key] != head[key])
     coverage = [f"{key}: {old} -> {new}" for key, old, new in changed if "unsupported" in (old, new)]
     if coverage:
         raise ReportError("support coverage changed; comparison is incomplete\n" + "\n".join(coverage))
-    unsupported = sum(status == "unsupported" for status in head.values())
+    unsupported = sum(case.status == "unsupported" for case in head.values())
     if unsupported == len(head):
         raise ReportError("no supported fixtures were replayed")
-    good = {"pass", "soft_pass"}
+    modes = {
+        key: {m: (old, new) for m, old in base[key].modes.items() if (new := head[key].modes.get(m, old)) != old}
+        for key, _, _ in changed
+    }
+    regressed = {
+        key for key, *overall in changed if any(a in GOOD and b == "fail" for a, b in (overall, *modes[key].values()))
+    }
     return {
         "fixtures": len(base),
         "unsupported": unsupported,
         "changed": changed,
-        "fixed": sum(old == "fail" and new in good for _, old, new in changed),
-        "regressed": sum(old in good and new == "fail" for _, old, new in changed),
+        "changed_modes": {key: found for key, found in modes.items() if found},
+        "fixed": sum(old == "fail" and new in GOOD for _, old, new in changed),
+        "regressed": len(regressed),
     }
 
 
@@ -128,4 +164,5 @@ def print_comparison(result: Comparison) -> None:
         f"fixed: {result['fixed']}   regressed: {result['regressed']}   other changes: {other}"
     )
     for key, old, new in result["changed"]:
-        print(f"  {key}: {old} -> {new}")
+        modes = ", ".join(f"{m} {b} -> {h}" for m, (b, h) in result["changed_modes"].get(key, {}).items())
+        print(f"  {key}: {old} -> {new}" + (f" ({modes})" if modes else ""))

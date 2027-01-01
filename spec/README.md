@@ -208,7 +208,9 @@ Strict equality gives `pass`. Soft-only equality gives `soft_pass`, which the ma
 
 ## Results files and run identity
 
-`canitoolcall run` writes one results file per run ([`results.schema.json`](results.schema.json)) to `<out>/<engine>-<version>.json`. If that file already holds an earlier run, the new run goes to `<engine>-<version>-<first 12 characters of run_id>.json`, so both are kept. `canitoolcall matrix` still shows the latest run of each engine@version, but refuses a directory in which a `release` and a `development` run share one.
+`canitoolcall run` writes one results file per run ([`results.schema.json`](results.schema.json)) to `<out>/<engine>-<version>.json`. If that file (or its `.json.gz`) already holds an earlier run, the new run goes to `<engine>-<version>-<first 12 characters of run_id>.json`, so both are kept.
+
+`canitoolcall matrix` shows one run per engine@version: the latest one that covers every fixture and strategy of the others. A newer run that covers less, such as a one-fixture replay, is ignored, and the command names its file. The command refuses a directory in which no run covers the others (say, one run per family), in which a `release` and a `development` run share an engine@version, or in which `X.json` and `X.json.gz` both exist.
 
 Results `schema_version` 0.2 adds optional identity fields to `run`. A 0.1 report is a valid 0.2 report. Readers treat a missing or `null` field as unknown and never fill it in.
 
@@ -232,14 +234,15 @@ Two runs are comparable fixture by fixture when they agree on `fixtures_digest`,
 
 | Field | Meaning |
 |---|---|
-| `schema_version` | `MAJOR.MINOR` string, currently `"1.5"` |
+| `schema_version` | `MAJOR.MINOR` string, currently `"1.6"` |
 | `canitoolcall_version` | version of the tool that built it |
 | `generated_at` | ISO 8601 UTC time of the build (since 1.4) |
 | `families` | family slugs |
 | `family_info` | optional `{slug: {name, models}}` (display name, HF repo ids from `family.json` and the fixtures); present when the corpus was available at build time |
+| `aliases` | since 1.6, optional: untested repos with the same template and tokenizer as a tested model ([below](#aliases-16)) |
 | `engines` | one entry per column: `name`, `version`, `commit`, `run_started_at`, `run_finished_at`, and since 1.4 `data`, the site-relative path of the published results file. Since 1.5 `version_date` (`{kind, date}`) says when that engine version came out: its first PyPI upload (`release`) or commit date (`commit`), in UTC. It is absent when we have not recorded it |
 | `freshness` | since 1.4: per engine, how old its evidence is and what the latest nightly attempt did (see below) |
-| `cells` | one per family and engine: `status` (worst over supported cases, see [disputed results](#disputed-results-15) for the exception), `counts` per status, `pass_rate` (strict pass over supported cases, `null` if none), `stress_failures`, per-check `checks`, `unsupported_reasons` (since 1.4, below), `run_at` (ISO 8601 time the run finished; pick an engine's newest version by this, not by the version string, which may be a commit hash), `page` (site-relative cell page), and optional `models`: `{repo: {status, counts, pass_rate, unsupported_reasons?, evidence?, page?}}` over the cases whose fixture lists that repo in its `models` (a fixture listing several models counts for each; published only for a verified selection with complete model metadata) |
+| `cells` | one per family and engine: `status` (worst over supported cases, see [disputed results](#disputed-results-15) for the exception), `counts` per status, `pass_rate` (strict pass over supported cases, `null` if none), `stress_failures`, per-check `checks`, `unsupported_reasons` (since 1.4, below), `run_at` (ISO 8601 time the run finished; pick an engine's newest version by this, not by the version string, which may be a commit hash), `page` (site-relative cell page), and optional `models`: `{repo: {status, counts, pass_rate, unsupported_reasons?, failing_fixtures?, evidence?, page?}}` over the cases whose fixture lists that repo in its `models` (a fixture listing several models counts for each; published only for a verified selection with complete model metadata) |
 
 Versioning rule: adding optional fields is a minor bump; removing or renaming a field, or changing its meaning, is a major bump. Readers must ignore unknown fields and must reject an unknown major version.
 
@@ -280,12 +283,15 @@ The scenario table groups fixtures by expected calls and reasoning, with separat
 | `evidence` | The model's evidence object, or `null` for family results and older rows without an evidence breakdown. |
 | `unsupported_reasons` | Why the scope's unsupported cases were not replayed (see "Unsupported reasons (1.4)"). |
 | `disputed` | What was left out of the scope's `status`, `counts` and `evidence`, and why (see "Disputed results (1.5)"). `null` when nothing is disputed, and for matrices older than 1.5. |
+| `failing_fixtures` | IDs of the model's failing fixtures (see "Failing fixtures (1.6)"). `null` when unknown: a family row, or a matrix older than 1.6. |
 | `version_date` | When the engine version came out, as `{kind, date}`, or `null` when unknown. |
 | `fixtures_digest_matches` | `true` for a verified run, `false` for a mismatch and `null` when unknown. |
 | `page_scope`, `url` | The destination is a model page when available. Older model rows may still link to a family page. |
 | `report_url` | A GitHub new-issue link for the [result mismatch form](../.github/ISSUE_TEMPLATE/result_mismatch.yml), prefilled with this row's family, model (if named), engine, version and commit, run date, status and scope. The page link is included only when it is on the published site, never for a local or other matrix location. Opening it sends nothing; the person reviews the draft and submits it, or not. |
 
-At the top level, `model` is the exact repository ID a model name resolved to, or `null` for a family query. A name without its organisation, or in another case, resolves to a model only when it matches one repository. When the engine was given as an alias such as `llama.cpp`, `mlx-lm` or `hf`, `engine_alias` is `{query, engine}`; it is absent otherwise. Ambiguous names, Ollama tags and quantized names are errors, not answers. The message lists candidate repository IDs when there are any.
+At the top level, `model` is the tested repository ID a model name resolved to, or `null` for a family query, and `matched_by` says how: `family slug`, `family name`, `model name`, `same template` (an [alias](#aliases-16)) or `partial match` (part of one family's slug or name). A name without its organisation, in another case or as a huggingface.co URL resolves to a model only when it matches one repository. Version numbers are compared whole, so `qwen3.8` is not `Qwen3-8B`. A hyphen or underscore can stand for the version dot when that fits one repository: `glm-4-5` is `GLM-4.5`.
+
+`note` is a sentence about what the rows do not cover. It is present for a partial match, for an alias, and when a named model only has family rows. Show it with the result. When the engine was given as an alias such as `llama.cpp`, `mlx-lm` or `hf`, `engine_alias` is `{query, engine}`; it is absent otherwise. Part of a model name, ambiguous names, Ollama tags, unlisted quantized builds and unknown models are errors, not answers. The message lists candidate repository IDs, or else "tested relatives" that share the leading name and version (or size, for a name without a version, such as gpt-oss). Neither is a result for the name that was asked for.
 
 For a local matrix, both clients resolve links as `file:` URLs. Keep the generated site alongside the JSON file if you want to open these links locally. A remote matrix uses the source URL's directory without user credentials, query or fragment.
 
@@ -306,7 +312,7 @@ In `lookup --json` and the MCP `lookup` tool, each cell has `unsupported_reasons
 | `last_attempt` | `published` (this attempt's report is the evidence), `withheld` (the report validated, but another engine failed or a status changed without an explanation, so the night published nothing new), `failed` (setup, replay or report validation failed) or `unavailable` (the engine's setup reported that it cannot run on the nightly's platform, so it was skipped; today only `mlx_lm.sh` reports this, with exit 3). `null` when unknown. |
 | `status` | At `generated_at`: `unavailable` without evidence, `stale` when `last_tested_at` is more than `stale_after_hours` older, else `fresh`. |
 
-`stale_after_hours` is 72. A healthy nightly keeps evidence under about 30 hours old (03:17 UTC start, up to two hours of replay, and scheduled runs that GitHub may start late). One failed night takes it to about 54 hours, so 72 hours lets one bad night pass, since the failed attempt is reported separately, and marks the engine stale after a second night without new evidence. A static page cannot update its own status, so recompute it against your clock: `lookup` (CLI and MCP) does, and returns each row's `freshness` with `freshness_checked_at`, `stale_after_hours`, `generated_at` and `unavailable_engines`. For a matrix older than 1.4, lookup derives `last_tested_at` from the runs and leaves the attempt fields `null`.
+`stale_after_hours` is 72. A healthy nightly keeps evidence under about 30 hours old (03:17 UTC start, up to two hours of replay, and scheduled runs that GitHub may start late). One failed night takes it to about 54 hours, so 72 hours lets one bad night pass, since the failed attempt is reported separately, and marks the engine stale after a second night without new evidence. A static page cannot update its own status, so recompute it against your clock: `lookup` (CLI and MCP) does, and returns each row's `freshness` with `freshness_checked_at`, `stale_after_hours`, `generated_at` and `unavailable_engines`. A row's `status` and `last_tested_at` come from that row's own `run_at`, since a newer version of the engine may not have replayed the family. For a matrix older than 1.4, lookup derives `last_tested_at` from the runs and leaves the attempt fields `null`.
 
 `canitoolcall matrix --attempts FILE` supplies the attempt. `scripts/validate_nightly.py --attempt-out FILE` writes it: `{"attempted_at", "url"?, "engines": {name: outcome}}`. The build refuses a record that says an engine was `published` without a run for it, or that is older than an engine's evidence.
 
@@ -337,6 +343,27 @@ The list is [`src/canitoolcall/disputed.json`](../src/canitoolcall/disputed.json
 - `engine: "*"` and `fixtures`: those cases on every engine, when the fixture itself is in doubt.
 
 Harness errors and unsupported cases are never disputed, because they claim nothing about a parser. Remove an entry once the cause is fixed or a live test settles it. When an engine's pin moves, a test fails until someone checks whether each of its entries still holds. Results files are never changed, and `compare`, `run` and the pytest plugin ignore the list.
+
+### Aliases (1.6)
+
+Many models ship another model's chat template and tokenizer unchanged: Qwen3-14B has the files of Qwen3-0.6B. `aliases` lists such repos, so that `lookup` can answer for them. [`fixtures/aliases.json`](../fixtures/aliases.json) is the source, written by [`scripts/fixtures/aliases.py`](../scripts/fixtures/aliases.py). The script compares hashes and never names.
+
+| Field | Meaning |
+|---|---|
+| `repo`, `revision` | The untested repo and the revision that was compared. |
+| `model`, `model_revision` | The reference model and the revision its fixtures use. |
+| `basis` | `same_template`: all three hashes below are equal. Ignore rows with a value you don't know. |
+| `template_sha256` | The chat template. |
+| `tokenizer_sha256` | `tokenizer.json`. |
+| `tokenizer_config_sha256` | `tokenizer_config.json` without its chat template, as JSON with sorted keys. |
+
+If a repo matches only at an older revision, it is listed only if both repos were also identical at their current revisions when the script ran. Ollama tags and GGUF files are never in the table.
+
+For a repo in the table, `lookup --json` and the MCP tool return the rows of `model`, with `matched_by` `same template` and the table row as `alias`. All its evidence counts as `shared`, because the repo itself was never replayed. Equal files mean equal prompts and equal token IDs for equal text. They don't show that an engine picks the same parser: one that chooses by model name or architecture may not.
+
+### Failing fixtures (1.6)
+
+A model row's `failing_fixtures` lists the IDs of its cases with status `fail`, sorted, at most 20. `counts.fail` is the total. Disputed cases are not in either. Each ID is on the row's `page`, and every result is in the file that `engines[].data` names.
 
 ## `badges/`
 

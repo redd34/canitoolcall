@@ -10,6 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import replay_report
+from replay_report import Case
 
 
 def write(out: Path, *payloads: bytes) -> Path:
@@ -31,7 +32,7 @@ def cases(*entries: tuple[object, object]) -> bytes:
 def test_accepts_a_complete_report_with_every_status(tmp_path: Path, code: int) -> None:
     statuses = ["pass", "soft_pass", "fail", "error", "unsupported"]
     write(tmp_path, cases(*((f"fam/{s}", s) for s in statuses)))
-    assert replay_report.read_cases(tmp_path, code) == {f"fam/{s}": s for s in statuses}
+    assert replay_report.read_cases(tmp_path, code) == {f"fam/{s}": Case(s) for s in statuses}
 
 
 @pytest.mark.parametrize("code", [2, 3, -9, 130])
@@ -88,32 +89,90 @@ def test_expected_selection_respects_replay_directory_and_all_requested_families
         replay_report.expected_ids(root, ["qwen3-hermes", "typo"])
 
 
-@pytest.mark.parametrize("detail", [{"harness_error": "timeout"}, {"checks": [{"status": "error"}]}])
+@pytest.mark.parametrize(
+    "detail",
+    [{"harness_error": "timeout"}, {"checks": [{"check": "expected_match", "strategy": "token", "status": "error"}]}],
+)
 def test_failure_cannot_mask_harness_error(tmp_path: Path, detail: dict) -> None:
     write(tmp_path, document({"cases": [{"fixture_id": "fam/a", "status": "fail", **detail}]}))
     base = replay_report.read_cases(tmp_path, 1)
     with pytest.raises(replay_report.ReportError, match="harness error at base: fam/a"):
-        replay_report.compare(base, {"fam/a": "pass"}, {"fam/a"})
+        replay_report.compare(base, {"fam/a": Case("pass")}, {"fam/a"})
 
 
 def test_support_changes_name_all_affected_fixtures() -> None:
-    base = {"fam/a": "pass", "fam/b": "unsupported"}
-    head = {"fam/a": "unsupported", "fam/b": "fail"}
+    base = {"fam/a": Case("pass"), "fam/b": Case("unsupported")}
+    head = {"fam/a": Case("unsupported"), "fam/b": Case("fail")}
     with pytest.raises(replay_report.ReportError, match="support coverage changed") as exc:
         replay_report.compare(base, head, set(base))
     assert "fam/a: pass -> unsupported" in str(exc.value)
     assert "fam/b: unsupported -> fail" in str(exc.value)
 
 
-@pytest.mark.parametrize("checks", [None, [None], [{}], [{"status": []}], [{"status": "broken"}]])
+@pytest.mark.parametrize(
+    "checks",
+    [
+        None,
+        [None],
+        [{}],
+        [{"status": "fail"}],  # no check or strategy, so no mode to judge
+        [{"check": "expected_match", "strategy": "token", "status": []}],
+        [{"check": "expected_match", "strategy": "token", "status": "broken"}],
+    ],
+)
 def test_invalid_nested_checks_stop_comparison(tmp_path: Path, checks: object) -> None:
     write(tmp_path, document({"cases": [{"fixture_id": "fam/a", "status": "fail", "checks": checks}]}))
     with pytest.raises(replay_report.ReportError, match="invalid checks"):
         replay_report.read_cases(tmp_path, 1)
 
 
+def report(nonstream: str, stream: str, synthetic: str = "pass") -> bytes:
+    """One case with the rows a real report has: a wrong parse in one mode also fails the cross-mode check."""
+    rows = [
+        ("expected_match", "nonstream", nonstream),
+        ("expected_match", "token", stream),
+        ("expected_match", "rand:1:8", synthetic),
+        ("stream_equals_nonstream", "token", "pass" if nonstream == stream else "fail"),
+    ]
+    checks = [dict(zip(("check", "strategy", "status"), row, strict=True)) for row in rows]
+    status = "fail" if "fail" in (nonstream, stream) else "pass"
+    case = {"fixture_id": "fam/a", "status": status, "checks": checks}
+    return document({"run": {"synthetic_strategies": ["rand:1:8"]}, "cases": [case]})
+
+
+@pytest.mark.parametrize(
+    ("base", "head", "line", "fixed", "regressed"),
+    [
+        (("pass", "fail"), ("fail", "fail"), "fail -> fail (non-streaming pass -> fail)", 0, 1),
+        (("fail", "pass"), ("fail", "fail"), "fail -> fail (streaming pass -> fail)", 0, 1),
+        (("fail", "pass"), ("pass", "fail"), "fail -> fail (non-streaming fail -> pass, streaming pass -> fail)", 0, 1),
+        (("pass", "pass"), ("fail", "pass"), "pass -> fail (non-streaming pass -> fail)", 0, 1),
+        (("fail", "fail"), ("pass", "fail"), "fail -> fail (non-streaming fail -> pass)", 0, 0),
+        (("fail", "pass"), ("pass", "pass"), "fail -> pass (non-streaming fail -> pass)", 1, 0),
+        (("pass", "pass", "pass"), ("pass", "pass", "fail"), None, 0, 0),  # a synthetic stream never counts
+    ],
+)
+def test_regressions_are_judged_per_mode(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    base: tuple[str, ...],
+    head: tuple[str, ...],
+    line: str | None,
+    fixed: int,
+    regressed: int,
+) -> None:
+    sides = []
+    for name, verdicts in (("base", base), ("head", head)):
+        (tmp_path / name).mkdir()
+        sides.append(replay_report.read_cases(write(tmp_path / name, report(*verdicts)), 1))
+    result = replay_report.compare(*sides, {"fam/a"})
+    assert (result["fixed"], result["regressed"]) == (fixed, regressed)
+    replay_report.print_comparison(result)
+    assert capsys.readouterr().out.splitlines()[1:] == ([f"  fam/a: {line}"] if line else [])
+
+
 def test_identical_extra_fixture_on_both_sides_is_rejected() -> None:
-    results = {"fam/a": "pass", "fam/b": "pass"}
+    results = {"fam/a": Case("pass"), "fam/b": Case("pass")}
     with pytest.raises(replay_report.ReportError, match="unexpected at both revisions: fam/b"):
         replay_report.compare(results, results, {"fam/a"})
 

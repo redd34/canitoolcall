@@ -104,7 +104,7 @@ All four templates share the same assistant-turn rendering. They differ only in 
 
 Model-card documents describing the same format (M2.7 rev `0a65367`, read for the format description only; the fixtures are not rendered from it): `docs/tool_calling_guide.md`, `docs/vllm_deploy_guide.md`, `docs/sglang_deploy_guide.md` and `docs/transformers_deploy_guide.md` in https://huggingface.co/MiniMaxAI/MiniMax-M2.7/tree/0a6536713b0b03f3be97494e5cf8d22f668a3164.
 
-**Licenses.** The reference model, MiniMax-M2.1, declares `license: other`, `license_name: modified-mit` in its model card, with `license_link` pointing at `https://github.com/MiniMax-AI/MiniMax-M2.1/blob/main/LICENSE`. The Hugging Face repository ships no LICENSE file, so the license text was not read for this repository and is not copied into `LICENSES/`; the fixtures' provenance records it as `LicenseRef-minimax-m2.1-modified-mit` (the license as declared). The fixtures contain only format syntax and text written for this repository. M2.7 ships a different text, headed "NON-COMMERCIAL LICENSE", whose clause 3 prohibits any commercial use without "a separate, prior written authorization from MiniMax". That is why it is not the reference; its template and tokenizer are only compared against, and nothing from them is copied.
+**Licenses.** The reference model, MiniMax-M2.1, declares `license: other`, `license_name: modified-mit` in its model card, with `license_link` pointing at `https://github.com/MiniMax-AI/MiniMax-M2.1/blob/main/LICENSE`. The Hugging Face repository ships no LICENSE file. The linked file ([at `ea93fc40`](https://github.com/MiniMax-AI/MiniMax-M2.1/blob/ea93fc40128a5bc366e3531a924f01f3d6d9cc15/LICENSE)) is the MIT text plus one condition: commercial products or services that use the software must prominently display "MiniMax M2.1" in their user interface. It is copied verbatim to `LICENSES/minimax-m2.1-modified-MIT.txt`, and the fixtures' provenance records it as `LicenseRef-minimax-m2.1-modified-mit`. The fixtures contain only format syntax and text written for this repository. M2.7 ships a different text, headed "NON-COMMERCIAL LICENSE", whose clause 3 prohibits any commercial use without "a separate, prior written authorization from MiniMax". That is why it is not the reference; its template and tokenizer are only compared against, and nothing from them is copied.
 
 ## Engine parser mapping (M2.x)
 
@@ -117,8 +117,14 @@ Checked in the source of the pinned releases (the PyPI artifacts of vLLM 0.30.0 
 | llama.cpp v0.5.0 | **not verified.** There is no per-model format enum; the parser is derived from the chat template, and the adapter has no `minimax` entry, so the family is reported `unsupported`. | |
 | Ollama v0.34.4 | **not verified.** The adapter has no `minimax` rule, so the family is reported `unsupported`. | |
 | transformers 5.27.1 | none: none of the four MiniMax repos ships a `response_template` in `tokenizer_config.json` at its fixture pin (checked 2026-11-19), so the family is unsupported. | |
+| mlx-lm v0.32.2 (`93e6d4a`) | `minimax_m2` (`mlx_lm/tool_parsers/minimax_m2.py`), inferred because the chat template contains `<minimax:tool_call>` ([`mlx_lm/tokenizer_utils.py#L633-L634`](https://github.com/ml-explore/mlx-lm/blob/93e6d4a6447b3080861985947f0820e76fcb957d/mlx_lm/tokenizer_utils.py#L633-L634)). `load_tokenizer` picked it for all four repos at their pins (2027-01-01) | no parser names: the text between `<think>` and `</think>` |
 
 **Official recommendation:** the model cards' deployment guides use `--tool-call-parser minimax_m2 --reasoning-parser minimax_m2_append_think` (vLLM) and `--tool-call-parser minimax-m2 --reasoning-parser minimax-append-think` (SGLang). Those append-think parsers deliberately leave the reasoning inside `content`. The adapters map the family to the reasoning parsers that **separate** reasoning (`minimax_m2` and `minimax`), because the checks compare `reasoning_content`. The matrix therefore says nothing about the append-think parsers.
+
+**mlx-lm 0.32.2 replay** (macOS arm64, 2027-01-01, not a committed snapshot): `pass=4 soft_pass=17 fail=2`. Every chunking gave the same status. The soft passes only keep template whitespace in the reasoning and content. The two failures:
+
+- `marker-in-arguments`: `</minimax:tool_call>` inside the value ends the tool block. The cut call does not parse and is dropped, and the rest of the value leaks into content.
+- `significant-whitespace`: `parse_tool_call` strips each value, so `"  two  spaces\n"` becomes `"two  spaces"`.
 
 ## Known edge cases (M2.x)
 

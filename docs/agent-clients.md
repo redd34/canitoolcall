@@ -57,7 +57,7 @@ claude mcp add canitoolcall -- uvx --from 'canitoolcall[mcp]==0.5.0' canitoolcal
 
 The Codex command and the JSON change in the same way. With pip, run `pip install 'canitoolcall[mcp]'` and start `canitoolcall mcp`.
 
-`probe` runs the same scenarios as the [command-line probe](probe.md). Its `api` argument is `chat` (default), `responses` or `both`. One call sends at most 11 requests per API, twice that with streaming (the default), so 22 for `chat` and 44 for `both`. A call can take up to 5 minutes. If your client gives up sooner, raise its tool timeout.
+`probe` runs the same scenarios as the [command-line probe](probe.md). Its `api` argument is `chat` (default), `responses` or `both`. One call sends at most 11 requests per API, twice that with streaming (the default), so 22 for `chat` and 44 for `both`. A call can take up to 5 minutes. If your client gives up sooner, raise its tool timeout. A loopback server gets one request at a time unless the call sets `concurrency`.
 
 ### Choose what probe may reach
 
@@ -124,7 +124,7 @@ For Codex, use `codex mcp add` with the same name and command. If you move the c
 - Why is `deepseek-ai/DeepSeek-V3.2` unsupported on Ollama?
 - Full server only: probe `http://localhost:11434/v1` with model `qwen3:8b`.
 
-A good answer gives the engine version, run date, counts and evidence basis. It does not treat a result for the family, or for another version, as a result for your model. Use Hugging Face repository IDs for lookup, because Ollama tags are refused. See [how to read a result](../spec/README.md#matrixjson), the [symptom guide](troubleshooting.md) and the [diagnostic skill](../skills/canitoolcall-diagnose/SKILL.md).
+A good answer gives the engine version, run date, counts and evidence basis. It does not treat a result for the family, or for another version, as a result for your model. Use Hugging Face repository IDs for lookup, because Ollama tags are refused. If the result has an `alias` or a `note`, a good answer says so. See [how to read a result](../spec/README.md#matrixjson), the [symptom guide](troubleshooting.md) and the [diagnostic skill](../skills/canitoolcall-diagnose/SKILL.md).
 
 ## Remove the server
 

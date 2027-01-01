@@ -1,0 +1,13 @@
+# Exact versions of the tools that build and check the package, so that the rehearsed
+# build and the published build use the same ones. setup-uv reads the uv line.
+# Update by hand: change a version here, then run scripts/check_candidate.sh.
+uv==0.14.0
+twine==7.0.0
+hatchling==1.33.0
+hatch-fancy-pypi-readme==25.1.0
+# what hatchling needs
+packaging==26.4
+pathspec==1.1.1
+pluggy==1.7.0
+tomlkit==0.15.3
+trove-classifiers==2026.9.21.13

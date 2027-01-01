@@ -7,6 +7,8 @@
 - Kimi-K2.7-Code (2026-06)
 - **Kimi-K3 (2026-06)**, the most-downloaded Moonshot model on HF as of 2026-09-25
 
+Kimi-K3.1-Pro (2026-11) is not covered yet. On 2027-01-01 its `encoding_k3.py` matched Kimi-K3's current one apart from formatting and comments, `tiktoken.model` was the same file, and `tokenizer_config.json` differed only in key order and in leaving out an empty `extra_special_tokens`. We have not rendered fixtures with it.
+
 K2.x and K3 use **completely different** encodings, so they are two sub-formats: `kimi-k2` and `kimi-k3`.
 
 ## Sub-format A: K2.x section tokens (`kimi-k2`)

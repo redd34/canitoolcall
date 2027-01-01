@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from canitoolcall.cli import EXIT_ERROR, EXIT_FAILURES, EXIT_OK, main
-from canitoolcall.compare import CompareError, compare_runs
+from canitoolcall.compare import CompareError, compare_runs, render_text
 from canitoolcall.fixtures import fixtures_digest, load_fixtures
 from canitoolcall.results import CaseResult, CheckResult, EngineInfo, RunInfo, RunResults, Status
 
@@ -31,6 +31,8 @@ def make_case(fixture_id: str, verdict: Verdict) -> CaseResult:
     checks = (
         CheckResult("expected_match", "nonstream", nonstream, "nonstream detail"),
         CheckResult("expected_match", "token", stream, "stream detail"),
+        # As in real reports: this row has a streaming strategy, but a wrong non-streaming parse fails it too.
+        CheckResult("stream_equals_nonstream", "token", P if nonstream is stream else F, "cross-mode detail"),
     )
     worst = next(s for s in (F, E, S, P) if s in (nonstream, stream))
     return CaseResult(fixture_id, FAMILY, worst, checks)
@@ -60,6 +62,7 @@ def make_run(verdicts: Mapping[str, Verdict], version: str = "1.0", **run_fields
         (P, F, "regressed"),
         (S, F, "regressed"),
         ((P, F), (F, F), "regressed"),  # still fails overall, but non-streaming users just broke
+        ((F, P), (F, F), "regressed"),  # the same for streaming users
         ((F, P), (P, F), "regressed"),  # one mode fixed does not excuse the other
         (P, U, "lost"),
         (F, U, "lost"),
@@ -80,10 +83,49 @@ def test_change_kinds(base: Verdict, head: Verdict, kind: str | None) -> None:
 
 def test_change_names_the_mode_reason_scenario_and_models() -> None:
     (change,) = compare_runs(make_run({A: P}), make_run({A: (P, F)}, "2.0")).changes
-    assert change.modes == {"non-streaming": ("pass", "pass"), "streaming": ("pass", "fail")}
+    assert change.modes == {
+        "non-streaming": ("pass", "pass"),
+        "streaming": ("pass", "fail"),
+        "cross-mode": ("pass", "fail"),
+    }
     assert change.detail == "expected_match: stream detail"
     assert change.scenario == "Single call"
     assert change.models == FIXTURES[A].models
+
+
+def test_a_non_streaming_regression_is_not_blamed_on_streaming() -> None:
+    (change,) = compare_runs(make_run({A: P}), make_run({A: (F, P)}, "2.0")).changes
+    assert change.kind == "regressed"
+    assert change.modes == {
+        "non-streaming": ("pass", "fail"),
+        "streaming": ("pass", "pass"),
+        "cross-mode": ("pass", "fail"),
+    }
+    assert change.detail == "expected_match: nonstream detail"
+
+
+def test_a_failure_only_between_the_modes_still_regresses() -> None:
+    base = make_run({A: P})
+    checks = (*base.cases[0].checks[:2], CheckResult("split_invariance", "*", F, "streams differ"))
+    head = replace(make_run({A: P}, "2.0"), cases=(CaseResult(A, FAMILY, F, checks),))
+    result = compare_runs(base, head)
+    (change,) = result.changes
+    assert (change.kind, change.detail) == ("regressed", "split_invariance: streams differ")
+    assert "    non-streaming still pass; streaming still pass; cross-mode pass -> fail\n" in render_text(result)
+
+
+def skip(run: RunResults, strategy: str) -> RunResults:
+    return replace(run, cases=tuple(replace(c, skipped_strategies={strategy: "no ids"}) for c in run.cases))
+
+
+def test_refuses_a_strategy_skipped_in_one_run_only() -> None:
+    base, head = make_run({A: F}), make_run({A: P}, "2.0")
+    for pair in ((base, skip(head, "special")), (skip(base, "special"), head)):
+        with pytest.raises(CompareError, match=f"skipped in one run only.*{A}"):
+            compare_runs(*pair)
+    # No difference between the runs, or one that never counts toward a verdict.
+    assert compare_runs(skip(base, "special"), skip(head, "special")).counts["fixed"] == 1
+    assert compare_runs(base, skip(head, "char:0")).counts["fixed"] == 1
 
 
 def test_synthetic_strategies_never_make_a_regression() -> None:
@@ -156,6 +198,7 @@ def test_cli_exit_codes_and_json(tmp_path: Path, capsys: pytest.CaptureFixture[s
     assert (data["breaking"], pair["counts"]["regressed"], pair["changes"][0]["fixture_id"]) == (True, 1, A)
 
     assert main(["compare", base, str(tmp_path / "missing.json")]) == EXIT_ERROR
+    assert "missing.json: cannot read: No such file or directory" in capsys.readouterr().err
 
 
 def test_cli_pairs_directories_by_engine(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

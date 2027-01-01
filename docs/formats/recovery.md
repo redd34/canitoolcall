@@ -37,9 +37,11 @@ to the recovered parse. A clean rejection is `fail`. A silently wrong value is `
   is not in doubt, and an agent loop cannot do anything with that.
 - These are real generations, not stress strings. `qwen3-xml/bug-missing-close-parameter-before-function` is
   Qwen3.8-27B at temperature 0 ([vllm#57699](https://github.com/vllm-project/vllm/issues/57699)), and the GLM case is
-  the malformation reported in [vllm#57826](https://github.com/vllm-project/vllm/issues/57826). vLLM fixed the Qwen3
-  equivalent in [vllm#57707](https://github.com/vllm-project/vllm/issues/57707), and its own test
-  (`qwen3-xml/vllm-coder-missing-close-parameter`) asserts recovery.
+  the malformation reported in [vllm#57826](https://github.com/vllm-project/vllm/issues/57826). vLLM's own test
+  (`qwen3-xml/vllm-coder-missing-close-parameter`) asserts recovery when the next `<parameter=` ends the value. Two open
+  PRs, [vllm#57707](https://github.com/vllm-project/vllm/pull/57707) and
+  [vllm#59882](https://github.com/vllm-project/vllm/pull/59882), would extend that to a last parameter ended by
+  `</function>` (checked 2027-01-01).
 - The matrix answers "will this model's tool calls work on this engine?". For these inputs, an engine that rejects
   them does not work.
 
@@ -55,12 +57,13 @@ why in `notes`. Merging two calls into one is a wrong value under any reading.
 
 | Fixture | vLLM | SGLang | llama.cpp | Ollama |
 |---|---|---|---|---|
-| `glm/glm47-missing-last-close-arg-value` | fail: drops the last argument | fail | fail: leaks `</tool_call>` into the value | pass at `7af3931`. Fail with [ollama#18663](https://github.com/ollama/ollama/pull/18663): a clean rejection, so a regression |
+| `glm/glm47-missing-last-close-arg-value` | fail: drops the last argument | fail | fail: leaks `</tool_call>` into the value | pass at `7af3931`. The first version of [ollama#18663](https://github.com/ollama/ollama/pull/18663) (`42c45ae`) rejected it, a regression. `6a6a3cf2` passes (replayed 2027-01-01) |
 | `qwen3-xml/bug-missing-close-parameter-before-function` | fail: `{}` non-streaming | pass | fail | fail |
 | `qwen3-xml/vllm-coder-missing-close-parameter` | soft_pass | soft_pass | fail | fail |
 
-So #37 is a regression under this rule, and the patch drafted there (recover at `done` by splitting at the first
-`</tool_call>`) is the fix to offer upstream.
+So #37 was a regression under this rule. We posted a patch on ollama#18663 on 2026-11-15, and its author fixed this case
+on 2026-12-20. What the new version still gets wrong is in
+[Upstream reports](../upstream-reports.md#ollama-glm-fix-prs).
 
 ## 2. Truncated before the outer close (`max_tokens`)
 
@@ -185,4 +188,4 @@ other `expected_error` fixture's `accept` list already follows sections 2 and 4.
    The Mistral v3 cuts before `]` are in `fixtures/mistral/derived-truncated.jsonl`. Llama 4 pythonic gets none:
    its tokenizer merges `)]` into one token, so no token boundary falls before `]`.
    `llama/l4-truncated-missing-close-bracket` covers that shape.
-4. **#37:** post the recovery patch on ollama#18663, following Ollama's contribution policy.
+4. **#37** (done 2026-11-15): post the recovery patch on ollama#18663.

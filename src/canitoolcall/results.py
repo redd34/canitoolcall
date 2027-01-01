@@ -446,9 +446,9 @@ class RunResults:
     def output_path(self, out_dir: Path) -> Path:
         """Where to write this run in ``out_dir``: :meth:`default_filename`, or
         ``<engine>-<version>-<run_id>.json`` when that name already holds another
-        run, so a second run of the same engine version never replaces the first."""
+        run (gzipped or not), so a second run of the same engine version never replaces the first."""
         path = out_dir / self.default_filename()
-        if path.exists() and self.run.run_id:
+        if self.run.run_id and (path.exists() or path.with_name(f"{path.name}.gz").exists()):
             path = path.with_name(f"{path.stem}-{_SAFE_NAME.sub('_', self.run.run_id[:12])}.json")
         return path
 
@@ -462,7 +462,8 @@ class RunResults:
         text = json.dumps(self.to_dict(), indent=2, ensure_ascii=False) + "\n"
         fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
         try:
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            # Engines can return lone surrogates. UTF-8 has none, but ``\udXXX`` is their JSON escape.
+            with os.fdopen(fd, "w", encoding="utf-8", errors="backslashreplace") as fh:
                 fh.write(text)
             # mkstemp creates 0600; results are meant to be shared, so use the umask like open() would.
             os.chmod(tmp, 0o666 & ~_umask())

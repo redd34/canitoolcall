@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Page not found · CanIToolCall{% endblock %}
+{% block main %}
+<h1>Page not found</h1>
+<div id="moved" hidden>
+  <p class="lede">The address is for version <code id="old"></code>, which this site does not list. It keeps one tested version of each engine.
+  The current result is <a id="current"></a>. That is another version, so it may differ from the result you were sent.</p>
+  <p>Results of some earlier versions are <a href="https://github.com/redd34/canitoolcall/tree/main/results">committed in the repository</a>.</p>
+</div>
+<p><a href="{{ root }}index.html">Find a model or family in the matrix</a></p>
+<script type="application/json" id="moved-data">{{ moved|tojson }}</script>
+<script src="{{ root }}assets/moved.js" defer></script>
+{% endblock %}

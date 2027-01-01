@@ -36,6 +36,7 @@ import json
 import re
 import shlex
 import shutil
+import sys
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
@@ -44,6 +45,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from canitoolcall import __version__
+from canitoolcall.adapters import ENGINE_TITLES
 from canitoolcall.chunking import ChunkStrategy
 from canitoolcall.disputes import SCORED, Dispute, dispute_summary, headline, load_disputes
 from canitoolcall.fixtures import (
@@ -304,6 +306,8 @@ class Matrix:
     cells: tuple[Cell, ...]
     runs: tuple[RunResults, ...] = ()
     """The run behind each column, aligned with ``engines``."""
+    ignored: tuple[RunResults, ...] = ()
+    """Runs newer than their column's run, left out because that one covers more."""
 
     def cell(self, family: str, engine: str, version: str) -> Cell | None:
         return next(
@@ -329,15 +333,39 @@ def _parse_time(ts: str) -> datetime:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
+def _covers(run: RunResults, other: RunResults) -> bool:
+    """True when ``run`` replayed every fixture and every strategy that ``other`` did."""
+    fixtures, others = ({c.fixture_id for c in r.cases} for r in (run, other))
+    return fixtures >= others and set(run.run.strategies) >= set(other.run.strategies)
+
+
+def _select_run(runs: Sequence[RunResults]) -> tuple[RunResults, list[RunResults]]:
+    """The newest of one engine@version's runs that covers all the others, and the newer runs it beats."""
+    by_time = sorted(runs, key=lambda r: _parse_time(r.run.finished_at))
+    for i in reversed(range(len(by_time))):
+        if all(_covers(by_time[i], other) for other in by_time):
+            return by_time[i], by_time[i + 1 :]
+    found = ", ".join(f"{r.run.finished_at} ({len(r.cases)} cases)" for r in by_time)
+    raise ValueError(
+        f"{runs[0].engine.name} {runs[0].engine.version} has runs that cover different fixtures or strategies, "
+        f"and showing one would hide the others: finished {found}; replay everything in one run, "
+        "or move the files you do not want out of the results directory"
+    )
+
+
 def build_matrix(runs: Sequence[RunResults], disputes: Sequence[Dispute] = ()) -> Matrix:
-    """Aggregate runs into a Matrix (latest run wins per engine@version).
+    """Aggregate runs into a Matrix, with one run per engine@version.
+
+    That is the latest run, unless an earlier one covers fixtures or strategies
+    that it does not. Then the latest run that covers all the others is used,
+    and the newer ones are listed in ``Matrix.ignored``.
 
     Cases covered by ``disputes`` are left out of every status, count and rate.
     Without any, the matrix counts what the runs recorded.
 
-    Raises ``ValueError`` when release and development runs share an
-    engine@version: one must not stand in for the other. An unknown track
-    (older reports) conflicts with neither.
+    Raises ``ValueError`` when no run of an engine@version covers all the others,
+    and when release and development runs share an engine@version: one must not
+    stand in for the other. An unknown track (older reports) conflicts with neither.
     """
     tracks: dict[tuple[str, str], set[str]] = {}
     for run in runs:
@@ -345,19 +373,18 @@ def build_matrix(runs: Sequence[RunResults], disputes: Sequence[Dispute] = ()) -
             tracks.setdefault((run.engine.name, run.engine.version), set()).add(run.run.track)
     if mixed := sorted(f"{n} {v}" for (n, v), t in tracks.items() if len(t) > 1):
         raise ValueError(f"release and development runs share a version ({', '.join(mixed)}); build them separately")
-    latest: dict[tuple[str, str], RunResults] = {}
+    by_version: dict[tuple[str, str], list[RunResults]] = {}
     for run in runs:
-        key = (run.engine.name, run.engine.version)
-        prev = latest.get(key)
-        if prev is None or _parse_time(run.run.finished_at) >= _parse_time(prev.run.finished_at):
-            latest[key] = run
-    engines = tuple(sorted(latest, key=lambda k: (k[0], _natural_key(k[1]))))
-    chosen = tuple(latest[k] for k in engines)
+        by_version.setdefault((run.engine.name, run.engine.version), []).append(run)
+    engines = tuple(sorted(by_version, key=lambda k: (k[0], _natural_key(k[1]))))
+    selected = [_select_run(by_version[k]) for k in engines]
+    chosen = tuple(run for run, _ in selected)
     families = tuple(sorted({c.family for r in chosen for c in r.cases}))
     cells = tuple(
         build_cell(fam, run, disputes) for fam in families for run in chosen if any(c.family == fam for c in run.cases)
     )
-    return Matrix(families=families, engines=engines, cells=cells, runs=chosen)
+    ignored = tuple(run for _, newer in selected for run in newer)
+    return Matrix(families=families, engines=engines, cells=cells, runs=chosen, ignored=ignored)
 
 
 # --------------------------------------------------------------------------- loading
@@ -372,7 +399,7 @@ def results_files(results_dir: Path) -> list[Path]:
 
 def no_results_hint(results_dir: Path) -> str:
     """Why ``results_dir`` has nothing to render, with the likely fix."""
-    dated = sorted(p for p in results_dir.iterdir() if p.is_dir() and results_files(p)) if results_dir.is_dir() else []
+    dated = sorted(p for p in results_dir.glob("????-??-??") if results_files(p))
     hint = f"; did you mean --results {dated[-1]}?" if dated else "; run `canitoolcall run --engine ...` first"
     return f"no results files (*.json, *.json.gz) in {results_dir}{hint}"
 
@@ -406,7 +433,9 @@ def load_results_file(path: Path) -> RunResults:
 def _load_run(path: Path, validator: Any) -> RunResults:
     try:
         data = json.loads(read_results_text(path))
-    except (json.JSONDecodeError, OSError, EOFError) as e:
+    except OSError as e:
+        raise ValueError(f"{path}: cannot read: {e.strerror or e}") from e
+    except (json.JSONDecodeError, EOFError) as e:
         raise ValueError(f"{path}: invalid JSON: {e}") from e
     errors = sorted(validator.iter_errors(data), key=lambda e: list(e.absolute_path))
     if errors:
@@ -579,6 +608,7 @@ def _rel_source(fx: Fixture, fixtures_dir: Path | None) -> str | None:
 def repro_command(case: CaseResult, engine: str, source: str | None, synthetic: Collection[str] = ()) -> str:
     """A minimal command that replays just this fixture (``--id``) with the failing strategies.
 
+    It writes to its own directory: ``results/`` is what ``canitoolcall matrix`` reads.
     Every interpolated value is shell-quoted: results files are untrusted input.
     """
     strategies = sorted(
@@ -593,7 +623,10 @@ def repro_command(case: CaseResult, engine: str, source: str | None, synthetic: 
     q = shlex.quote
     target = f"--fixtures {q(source)}" if source else f"--family {q(case.family)}"
     flags = " ".join(f"--strategy {q(s)}" for s in strategies)
-    return f"uv run canitoolcall run --engine {q(engine)} {target} --id {q(case.fixture_id)} {flags} --observed all"
+    return (
+        f"uv run canitoolcall run --engine {q(engine)} {target} --id {q(case.fixture_id)} {flags} "
+        "--observed all --out results/repro"
+    )
 
 
 def _http_url(url: str) -> str | None:
@@ -735,10 +768,16 @@ def _date(ts: str) -> str:
     return ts[:10]
 
 
+def _plain_family(name: str) -> str:
+    """A family's name without its notation: ``Gemma 4 (<|tool_call>...)`` is ``Gemma 4``."""
+    return name.split(" (")[0].removesuffix(" tool calls")
+
+
 @dataclass
 class _Corpus:
     fixtures: dict[str, Fixture] = field(default_factory=dict)
     families: dict[str, Family] = field(default_factory=dict)
+    aliases: list[dict[str, str]] = field(default_factory=list)
     root: Path | None = None
     note: str | None = None
 
@@ -751,12 +790,14 @@ def _load_corpus(fixtures_dir: Path | None) -> _Corpus:
     try:
         fixtures = {f.id: f for f in load_fixtures([root])}
         families = load_families(root)
+        table = root / "aliases.json"
+        aliases = json.loads(table.read_text(encoding="utf-8"))["aliases"] if table.is_file() else []
     except (OSError, ValueError, KeyError, TypeError) as e:
         detail = type(e).__name__ if isinstance(e, OSError) else str(e).replace(str(root.resolve()), root.name)
         return _Corpus(
             root=root, note=f"could not read the fixture corpus {root.name!r} ({detail}); raw outputs are not shown"
         )
-    return _Corpus(fixtures=fixtures, families=families, root=root)
+    return _Corpus(fixtures=fixtures, families=families, aliases=aliases, root=root)
 
 
 def _digest_matches(run: RunResults, corpus: _Corpus) -> bool:
@@ -785,13 +826,29 @@ def _environment(templates_dir: Path) -> jinja2.Environment:
     env.filters["label"] = lambda s: STATUS_LABELS[Status(s).value]
     env.filters["icon"] = lambda s: STATUS_ICONS[Status(s).value]
     env.filters["sv"] = lambda s: Status(s).value
+    env.filters["engine"] = lambda name: ENGINE_TITLES.get(name, name)
+    env.filters["plain"] = _plain_family
     env.filters["short"] = lambda s, n=12: (s or "")[:n]
     env.filters["pretty"] = lambda v: _pretty(dict(v) if isinstance(v, Mapping) else v)
     return env
 
 
-MATRIX_SCHEMA_VERSION = "1.5"
+MATRIX_SCHEMA_VERSION = "1.6"
 """``matrix.json`` schema version (``MAJOR.MINOR``, see ``spec/README.md``)."""
+
+ALIAS_FIELDS = (
+    "repo",
+    "revision",
+    "model",
+    "model_revision",
+    "basis",
+    "template_sha256",
+    "tokenizer_sha256",
+    "tokenizer_config_sha256",
+)
+"""Fields of one ``aliases`` row, written by ``scripts/fixtures/aliases.py``."""
+MAX_FAILING = 20
+"""Most fixture IDs a model row lists in ``failing_fixtures``; ``counts.fail`` has the total."""
 
 
 # --------------------------------------------------------------------------- freshness
@@ -940,6 +997,7 @@ def _per_model(cell: Cell, fixture_models: Mapping[str, Sequence[str]]) -> dict[
             return cell.disputes_for(case, model, fixture_models[case.fixture_id][0])
 
         counts, status, disputed = tally(cases, cell.synthetic, disputes_of)
+        failing = [c.fixture_id for c in cases if case_status(c, cell.synthetic) is Status.FAIL and not disputes_of(c)]
         total = sum(counts[s.value] for s in COUNTED)
         withheld = disputed is not None and disputed["headline_withheld"]
         out[model] = {
@@ -948,6 +1006,7 @@ def _per_model(cell: Cell, fixture_models: Mapping[str, Sequence[str]]) -> dict[
             "counts": counts,
             "pass_rate": counts[Status.PASS.value] / total if total and not withheld else None,
             "unsupported_reasons": unsupported_reasons(cases),
+            "failing_fixtures": sorted(failing)[:MAX_FAILING],
             **({"disputed": disputed} if disputed else {}),
             "evidence": {
                 "basis": _evidence_basis(direct, shared),
@@ -970,6 +1029,7 @@ def matrix_json(
     family_info: Mapping[str, Any] | None = None,
     fixture_models: Mapping[str, Sequence[str]] | None = None,
     *,
+    aliases: Sequence[Mapping[str, str]] = (),
     verified_runs: Collection[tuple[str, str]] = (),
     data_files: Mapping[tuple[str, str], str] | None = None,
     attempt: Attempt | None = None,
@@ -999,6 +1059,7 @@ def matrix_json(
         "generated_at": _utc_iso(at),
         "families": list(matrix.families),
         **({"family_info": dict(family_info)} if family_info else {}),
+        **({"aliases": [dict(a) for a in aliases]} if aliases else {}),
         "engines": [
             {
                 "name": r.engine.name,
@@ -1116,12 +1177,15 @@ def render_site(
 
     ``site_url`` is the absolute URL the site is published at. When given,
     pages get canonical, ``og:url`` and ``og:image`` links and a ``sitemap.xml``
-    is written; without it the site stays location-independent. (No
+    (only pages with a scored or disputed case) and a ``404.html`` for pages of
+    retired versions are written; without it the site stays location-independent. (No
     ``robots.txt``: crawlers only read it at a host's root, which a project
     page under a path does not own.)
     """
-    from canitoolcall.badges import cell_snippets, model_snippet, write_badges  # badges -> lookup -> matrix
-    from canitoolcall.breakdowns import model_breakdown
+    # badges -> lookup -> matrix
+    from canitoolcall.badges import cell_snippets, model_snippet, newest_versions, write_badges
+    from canitoolcall.breakdowns import model_breakdown, split_counts
+    from canitoolcall.lookup import _QUANT
     from canitoolcall.mismatch import issue_url, pin
 
     base_url = _site_base_url(site_url)
@@ -1130,7 +1194,18 @@ def render_site(
         raise FileNotFoundError(f"no site templates in {templates_dir}")
     files = results_files(results_dir)
     runs = load_results(results_dir)
+    for path in files:
+        if path.name.endswith(".gz") and path.with_name(_data_name(path)) in files:
+            raise ValueError(f"{_data_name(path)} and {path.name} in {results_dir} have one published name; rename one")
     matrix = build_matrix(runs, load_disputes() if disputes is None else disputes)
+    for path, run in zip(files, runs, strict=True):
+        if any(run is r for r in matrix.ignored):
+            used = matrix.run_for(run.engine.name, run.engine.version)
+            wider = next(p.name for p, r in zip(files, runs, strict=True) if r is used)
+            print(
+                f"canitoolcall matrix: ignored {path.name}: it is newer, but {wider} covers more cases or strategies",
+                file=sys.stderr,
+            )
     if attempt is not None:
         _check_attempt(attempt, matrix.runs)
     generated_at = generated_at or datetime.now(timezone.utc)
@@ -1163,12 +1238,13 @@ def render_site(
         matrix,
         _family_info(corpus),
         fixture_models,
+        aliases=corpus.aliases,
         verified_runs=verified_runs,
         data_files=data_files,
         attempt=attempt,
         generated_at=generated_at,
     )
-    (out_dir / "matrix.json").write_text(_pretty(document) + "\n", encoding="utf-8")
+    (out_dir / "matrix.json").write_text(_pretty(document) + "\n", encoding="utf-8", errors="backslashreplace")
     write_badges(matrix, out_dir, document)
 
     family_names = {slug: fam.name for slug, fam in corpus.families.items()}
@@ -1201,6 +1277,14 @@ def render_site(
         "version_dates": {(r.engine.name, r.engine.version): _version_date(r) for r in matrix.runs},
     }
 
+    # Ordinary and recovery counts per cell, where the corpus is the one that was replayed.
+    splits = {
+        (c.family, c.engine, c.engine_version): split_counts(
+            [k for k in c.cases if not c.disputes_for(k)], corpus.fixtures, c.synthetic
+        )
+        for c in matrix.cells
+        if (c.engine, c.engine_version) in verified_runs
+    }
     finder: dict[str, list[dict[str, Any]]] = {}
     cell_tpl = env.get_template("cell.html")
     model_pages: set[Path] = set()
@@ -1245,6 +1329,7 @@ def render_site(
             cell_tpl.render(
                 root="../" * rel.count("/"),
                 cell=cell,
+                split=splits.get((cell.family, cell.engine, cell.engine_version)),
                 run=cell_run,
                 views=[v for v in views if v.status is not Status.PASS or v.stress or v.fixture_id in disputed],
                 passing=[v for v in views if v.status is Status.PASS and not v.stress and v.fixture_id not in disputed],
@@ -1261,6 +1346,7 @@ def render_site(
                 **common,
             ),
             encoding="utf-8",
+            errors="backslashreplace",  # parser output can hold lone surrogates
         )
         for model, row in models.items():
             # Use exactly the row published in matrix.json for the verdict and totals.
@@ -1299,6 +1385,7 @@ def render_site(
                 scope=f"model, {row['evidence']['basis']} evidence",
                 page=model_ref,
             )
+            undisputed = [c for c in cases if c.fixture_id not in row_disputed]
             path.write_text(
                 _MODEL_MARKER
                 + "\n"
@@ -1309,9 +1396,8 @@ def render_site(
                     model=model,
                     row=row,
                     common_reason=next(iter(reasons)) if len(reasons) == 1 else None,
-                    breakdown=model_breakdown(
-                        [c for c in cases if c.fixture_id not in row_disputed], corpus.fixtures, syn
-                    ),
+                    split=split_counts(undisputed, corpus.fixtures, syn),
+                    breakdown=model_breakdown(undisputed, corpus.fixtures, syn),
                     views=model_views,
                     disputed=row_disputed,
                     fixture_models=fixture_models,
@@ -1321,12 +1407,15 @@ def render_site(
                     **common,
                 ),
                 encoding="utf-8",
+                errors="backslashreplace",
             )
     index = out_dir / "index.html"
     index.write_text(
         env.get_template("index.html").render(
             root="",
             finder=dict(sorted(finder.items())),
+            quant_words=_QUANT.pattern,
+            splits=splits,
             matrix=matrix,
             cell_path=cell_path,
             data_files=data_files,
@@ -1338,14 +1427,45 @@ def render_site(
             **common,
         ),
         encoding="utf-8",
+        errors="backslashreplace",
     )
 
     _prune_model_pages(out_dir, model_pages)
     if base_url:
-        pages = [base_url] + [f"{base_url}{c['page']}" for c in document["cells"]]
-        pages.extend(base_url + p.relative_to(out_dir).as_posix() for p in sorted(model_pages))
+        rows = [*document["cells"], *(row for c in document["cells"] for row in c.get("models", {}).values())]
+        # A page with no scored and no disputed case stays online, but a search result for it answers nothing.
+        pages = [base_url] + [
+            base_url + row["page"] for row in rows if row.get("disputed") or any(row["counts"][s.value] for s in SCORED)
+        ]
         (out_dir / "sitemap.xml").write_text(_sitemap(pages, latest), encoding="utf-8")
+        _write_not_found(env, out_dir, base_url, document, newest_versions(matrix), common)
     return index
+
+
+def _write_not_found(
+    env: jinja2.Environment,
+    out_dir: Path,
+    base_url: str,
+    document: Mapping[str, Any],
+    newest: Mapping[str, str],
+    common: Mapping[str, Any],
+) -> None:
+    """``404.html``, which GitHub Pages serves for any missing path.
+
+    Page paths hold the engine version, so a pin bump retires them. This page finds the same
+    family or model at the newest version. It links there and says so; it never redirects.
+    """
+    pages: dict[str, str] = {}
+    for c in document["cells"]:
+        if newest[c["engine"]] == c["engine_version"]:
+            on = f"on {ENGINE_TITLES.get(c['engine'], c['engine'])} {c['engine_version']}"
+            pages[c["page"]] = f"{_plain_family(common['family_names'].get(c['family'], c['family']))} {on}"
+            pages.update({row["page"]: f"{model} {on}" for model, row in c.get("models", {}).items()})
+    # It is served at any depth, so its links must be absolute.
+    html = env.get_template("404.html").render(
+        root=base_url, page_url=None, moved={"base": urlsplit(base_url).path, "pages": pages}, **common
+    )
+    (out_dir / "404.html").write_text(html, encoding="utf-8")
 
 
 def _shown_status(status: Status, disputed: bool) -> str:

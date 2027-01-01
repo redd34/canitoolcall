@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -184,8 +185,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="API to probe: /chat/completions (default), /responses (OpenAI Responses API), or both",
     )
     pr.add_argument("--no-stream", action="store_true", help="skip the streaming variants")
-    pr.add_argument("--timeout", type=float, default=60.0, help="per-request timeout in seconds (default 60)")
-    pr.add_argument("--concurrency", type=_positive_int, default=4, help="parallel requests (default 4)")
+    pr.add_argument(
+        "--timeout",
+        type=float,
+        default=60.0,
+        help="seconds to wait for data (default 60); a whole reply may take twice that",
+    )
+    pr.add_argument(
+        "--concurrency",
+        type=_positive_int,
+        default=None,
+        help="parallel requests (default: 1 for a server on this machine, otherwise 4)",
+    )
     output = pr.add_mutually_exclusive_group()
     output.add_argument(
         "--json",
@@ -274,7 +285,8 @@ def build_parser() -> argparse.ArgumentParser:
     m.add_argument(
         "--site-url",
         default=None,
-        help="absolute URL the site will be published at; adds canonical and preview links and a sitemap.xml",
+        help="absolute URL the site will be published at; adds canonical and preview links, a sitemap.xml "
+        "and a 404.html that links pages of retired versions to the listed one",
     )
     m.add_argument(
         "--attempts",
@@ -326,8 +338,16 @@ def _env_arg(value: str) -> tuple[str, str]:
     return key, val
 
 
+def _check_out_dir(out: Path) -> None:
+    """Fail before a long replay, not after it, when ``out`` cannot hold the results. Creates nothing."""
+    existing = next(p for p in (out, *out.absolute().parents) if p.exists() or p.is_symlink())
+    if not existing.is_dir() or not os.access(existing, os.W_OK | os.X_OK):
+        raise ValueError(f"cannot write to --out {out}: {existing} is not a writable directory")
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     from canitoolcall.chunking import parse_strategies
+    from canitoolcall.matrix import unsupported_reasons
     from canitoolcall.runner import FixtureValidationError, RunConfig, WorkerError, run
 
     try:
@@ -347,19 +367,31 @@ def cmd_run(args: argparse.Namespace) -> int:
             validate=not args.no_validate,
             track=args.track,
         )
+        _check_out_dir(cfg.out_dir)
         results = run(cfg)
     except WorkerError as e:
         return _worker_failed("run", args.engine, e)
-    except (FixtureValidationError, ValueError, FileNotFoundError) as e:
+    except (FixtureValidationError, ValueError, OSError) as e:
         print(f"canitoolcall run: {e}", file=sys.stderr)
         return EXIT_ERROR
-    path = results.write(results.output_path(cfg.out_dir))
+    try:
+        path = results.write(results.output_path(cfg.out_dir))
+    except OSError as e:
+        print(f"canitoolcall run: cannot write the results: {e}", file=sys.stderr)
+        return EXIT_ERROR
     summary = results.summary()
     totals = summary["totals"]
     print(f"{results.engine.name} {results.engine.version}: {len(results.cases)} case(s) -> {path}")
     for fam, counts in summary["by_family"].items():
         print(f"  {fam:14} " + "  ".join(f"{k}={v}" for k, v in counts.items() if v))
     print("  total          " + "  ".join(f"{k}={v}" for k, v in totals.items()))
+    if totals["unsupported"] == len(results.cases):
+        main = unsupported_reasons(results.cases)[0]
+        print(
+            f"canitoolcall run: no parser verdict: all {len(results.cases)} case(s) are unsupported, "
+            f"{main['count']} of them because: {main['reason'] or main['code']}",
+            file=sys.stderr,
+        )
     return EXIT_FAILURES if totals["fail"] or totals["error"] else EXIT_OK
 
 
@@ -458,11 +490,10 @@ def cmd_compare(args: argparse.Namespace) -> int:
 
 
 def cmd_probe(args: argparse.Namespace) -> int:
-    import os
-
     from canitoolcall.probe import (
         API_MODES,
         ProbeRequestError,
+        check_api_key,
         check_reachable,
         insecure_key_transport,
         probe,
@@ -476,6 +507,11 @@ def cmd_probe(args: argparse.Namespace) -> int:
             f"{safe_url(args.base_url)}; use https, unset the variable, or pass --allow-insecure",
             file=sys.stderr,
         )
+        return EXIT_ERROR
+    try:
+        check_api_key(api_key)
+    except ValueError as e:
+        print(f"canitoolcall probe: ${args.api_key_env}: {e}", file=sys.stderr)
         return EXIT_ERROR
     try:
         check_reachable(args.base_url, timeout_s=min(args.timeout, 10.0))
@@ -505,9 +541,12 @@ def cmd_probe(args: argparse.Namespace) -> int:
         text = "summary: " + ", ".join(f"{n} {status}" for status, n in data["summary"].items())
     else:
         text = report.render_text()
-    print(text, file=sys.stderr if to_stdout else sys.stdout)
+    # A reply can hold characters that the output encoding lacks (cp1252 on Windows) or lone surrogates.
+    terminal = sys.stderr if to_stdout else sys.stdout
+    encoding = terminal.encoding or "utf-8"
+    print(text.encode(encoding, "backslashreplace").decode(encoding), file=terminal)
     if destination is not None:
-        blob = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+        blob = json.dumps(data, indent=2) + "\n"
         if to_stdout:
             sys.stdout.write(blob)
         else:
