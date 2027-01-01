@@ -1,11 +1,11 @@
 """vLLM adapter: replays fixtures through vLLM's real tool/reasoning parsers.
 
-Runs in ``.venvs/vllm`` (built by ``scripts/engines/vllm.sh``: the vLLM 0.35.0
+Runs in ``.venvs/vllm`` (built by ``scripts/engines/vllm.sh``: the vLLM 0.36.0
 manylinux wheel unzipped under ``.engines/vllm/`` and added via ``.pth``, CPU
 torch, no model weights). vLLM is imported lazily, inside methods, so this
 module loads with the standard library only.
 
-Every step mirrors what vLLM 0.35.0's OpenAI server does for
+Every step mirrors what vLLM 0.36.0's OpenAI server does for
 ``/v1/chat/completions`` with ``--enable-auto-tool-choice``
 (``vllm/entrypoints/openai/chat_completion/serving.py`` and
 ``vllm/renderers/online_renderer.py``). That is the Python frontend, the
@@ -114,7 +114,7 @@ def _rule(pattern: str, tool: str, reasoning: str | None, source: str) -> ModelR
     return ModelRule(pattern, ParserChoice(tool, reasoning, source))
 
 
-# Every name below is registered in vLLM 0.35.0 (ToolParserManager /
+# Every name below is registered in vLLM 0.36.0 (ToolParserManager /
 # ReasoningParserManager.list_registered(); checked by the engine tests).
 # Rules are tried in order and the first match wins, so specific rules go
 # before general ones.
@@ -146,22 +146,22 @@ PARSERS: dict[str, tuple[ModelRule, ...]] = {
     ),
     "gpt-oss": (_rule(r"gpt-oss", "openai", "openai_gptoss", "vLLM gpt-oss recipe; HarmonyParser (is_harmony)"),),
     "deepseek": (
-        _rule(r"DeepSeek-V4\.1", "deepseek_v41", "deepseek_v41", "docs/formats/deepseek.md (vLLM v0.35.0 row)"),
-        _rule(r"DeepSeek-V4", "deepseek_v4", "deepseek_v4", "docs/formats/deepseek.md (vLLM v0.35.0 row)"),
-        _rule(r"DeepSeek-V3\.2", "deepseek_v32", "deepseek_v3", "docs/formats/deepseek.md (vLLM v0.35.0 row)"),
-        _rule(r"DeepSeek-V3\.1", "deepseek_v31", "deepseek_v3", "docs/formats/deepseek.md (vLLM v0.35.0 row)"),
-        _rule(r"DeepSeek-R1", "deepseek_v3", "deepseek_r1", "docs/formats/deepseek.md (vLLM v0.35.0 row)"),
+        _rule(r"DeepSeek-V4\.1", "deepseek_v41", "deepseek_v41", "docs/formats/deepseek.md (vLLM v0.36.0 row)"),
+        _rule(r"DeepSeek-V4", "deepseek_v4", "deepseek_v4", "docs/formats/deepseek.md (vLLM v0.36.0 row)"),
+        _rule(r"DeepSeek-V3\.2", "deepseek_v32", "deepseek_v3", "docs/formats/deepseek.md (vLLM v0.36.0 row)"),
+        _rule(r"DeepSeek-V3\.1", "deepseek_v31", "deepseek_v3", "docs/formats/deepseek.md (vLLM v0.36.0 row)"),
+        _rule(r"DeepSeek-R1", "deepseek_v3", "deepseek_r1", "docs/formats/deepseek.md (vLLM v0.36.0 row)"),
         _rule(r"DeepSeek-V3", "deepseek_v3", None, "docs/formats/deepseek.md (V3: no reasoning)"),
     ),
     "kimi": (
-        _rule(r"Kimi-K3", "kimi_k3", "kimi_k3", "docs/formats/kimi.md (vLLM v0.35.0 row)"),
+        _rule(r"Kimi-K3", "kimi_k3", "kimi_k3", "docs/formats/kimi.md (vLLM v0.36.0 row)"),
         _rule(
             r"Kimi-K2-Instruct",
             "kimi_k2",
             None,
             "Kimi-K2-Instruct model card: non-thinking; --tool-call-parser kimi_k2",
         ),
-        _rule(r"Kimi-K2", "kimi_k2", "kimi_k2", "docs/formats/kimi.md (vLLM v0.35.0 row; thinking K2.x)"),
+        _rule(r"Kimi-K2", "kimi_k2", "kimi_k2", "docs/formats/kimi.md (vLLM v0.36.0 row; thinking K2.x)"),
     ),
     "glm": (
         _rule(
@@ -170,20 +170,20 @@ PARSERS: dict[str, tuple[ModelRule, ...]] = {
             "glm45",
             "GLM-4.5/4.6 model cards: --tool-call-parser glm45 --reasoning-parser glm45",
         ),
-        _rule(r"GLM-(4\.7|5)", "glm47", "glm47", "docs/formats/glm.md (vLLM v0.35.0 row)"),
+        _rule(r"GLM-(4\.7|5)", "glm47", "glm47", "docs/formats/glm.md (vLLM v0.36.0 row)"),
     ),
     "minimax": (
         _rule(
             r"MiniMax-M2(?!\d)",
             "minimax_m2",
             "minimax_m2",
-            "docs/formats/minimax.md (vLLM v0.35.0 row); the model cards use minimax_m2_append_think, "
+            "docs/formats/minimax.md (vLLM v0.36.0 row); the model cards use minimax_m2_append_think, "
             "which keeps <think> in content",
         ),
     ),
     "llama": (
-        _rule(r"Llama-4", "llama4_pythonic", None, "docs/formats/llama.md (vLLM v0.35.0 row)"),
-        _rule(r"Llama-3", "llama3_json", None, "docs/formats/llama.md (vLLM v0.35.0 row)"),
+        _rule(r"Llama-4", "llama4_pythonic", None, "docs/formats/llama.md (vLLM v0.36.0 row)"),
+        _rule(r"Llama-3", "llama3_json", None, "docs/formats/llama.md (vLLM v0.36.0 row)"),
     ),
     "mistral": (
         _rule(
@@ -194,7 +194,7 @@ PARSERS: dict[str, tuple[ModelRule, ...]] = {
         ),
         _rule(r"mistral|ministral|devstral", "mistral", None, "Mistral model cards: --tool-call-parser mistral"),
     ),
-    "gemma4": (_rule(r"gemma-4", "gemma4", "gemma4", "docs/formats/gemma4.md (vLLM v0.35.0 row)"),),
+    "gemma4": (_rule(r"gemma-4", "gemma4", "gemma4", "docs/formats/gemma4.md (vLLM v0.36.0 row)"),),
     "nemotron": (
         # Only the five repos whose templates docs/formats/nemotron.md checked. Nemotron-3.5-Bolt (Gemma 4
         # based), 3.5-Super-VL, 3-Nano-Omni, the Base/GenRM and quantized repos match no rule.
@@ -212,7 +212,7 @@ PARSERS: dict[str, tuple[ModelRule, ...]] = {
             r"Seed-OSS",
             "seed_oss",
             "seed_oss",
-            "Seed-OSS model card: --tool-call-parser seed_oss; docs/formats/seed-oss.md (vLLM v0.35.0 row)",
+            "Seed-OSS model card: --tool-call-parser seed_oss; docs/formats/seed-oss.md (vLLM v0.36.0 row)",
         ),
     ),
 }
@@ -321,10 +321,10 @@ class _Setup:
 
 
 class VllmAdapter(Adapter):
-    """vLLM 0.35.0 through its unified ``Parser`` (``ParserManager``) path."""
+    """vLLM 0.36.0 through its unified ``Parser`` (``ParserManager``) path."""
 
     name: ClassVar[str] = "vllm"
-    pinned_version: ClassVar[str] = "0.35.0"
+    pinned_version: ClassVar[str] = "0.36.0"
 
     def __init__(self) -> None:
         self._models: dict[tuple[str, str | None, str], _Model] = {}
@@ -650,15 +650,20 @@ class VllmAdapter(Adapter):
         )
 
     @staticmethod
-    def _parser_kwargs(request: Any) -> dict[str, Any]:
-        """``OpenAIServingChat._effective_chat_template_kwargs`` (no server defaults)."""
-        return dict(request.build_chat_params(None, "auto").chat_template_kwargs)
+    def _chat_params(request: Any, template_kwargs: dict[str, Any] | None = None) -> Any:
+        """``BaseRenderer.resolve_chat_params`` as serving calls it, with no server defaults set."""
+        return _imp("vllm.renderers.base").BaseRenderer.resolve_chat_params(
+            None,  # self: read only when template_config is not given
+            request.build_chat_params(),
+            template_config=_imp("vllm.renderers.types").ChatTemplateConfig(),
+            template_kwargs=template_kwargs,
+        )
 
     def _request_and_parser(self, setup: _Setup, *, stream: bool) -> tuple[Any, Any]:
         """A fresh request adjusted as the renderer does, and the parser instance serving uses."""
         request = self._make_request(setup, stream=stream)
         tok = setup.model.tok
-        ctk = self._parser_kwargs(request)
+        ctk = dict(self._chat_params(request).chat_template_kwargs)  # _effective_chat_template_kwargs
         if setup.is_harmony:
             # OnlineRenderer.render_chat (harmony branch): always adjusts, without chat_template_kwargs.
             setup.parser_cls(tok, request.tools, model_config=None).adjust_request(request=request)
@@ -694,9 +699,7 @@ class VllmAdapter(Adapter):
         tok = setup.model.tok
         # OnlineRenderer.render_chat: tool dicts are the pydantic tools' model_dump(), or None.
         tool_dicts = None if request.tools is None else [t.model_dump() for t in request.tools]
-        params = request.build_chat_params(None, "auto").with_defaults(
-            {"tools": tool_dicts, "tokenize": setup.renderer == "mistral"}
-        )
+        params = self._chat_params(request, {"tools": tool_dicts, "tokenize": setup.renderer == "mistral"})
         kwargs = params.get_apply_chat_template_kwargs()
         messages: list[dict[str, Any]] = [{"role": "user", "content": PLACEHOLDER_USER_MESSAGE}]
         conversation = [dict(m) for m in messages]
@@ -706,7 +709,11 @@ class VllmAdapter(Adapter):
             # OnlineRenderer.render_chat (harmony branch): openai_harmony preamble + render_for_completion.
             renderer_cls = _imp("vllm.renderers.online_renderer").OnlineRenderer
             fake_self = SimpleNamespace(
-                renderer=None, reasoning_effort_map={}, supports_browsing=False, supports_code_interpreter=False
+                renderer=None,
+                enable_prompt_token_ids=False,
+                chat_template_config=_imp("vllm.renderers.types").ChatTemplateConfig(),
+                supports_browsing=False,
+                supports_code_interpreter=False,
             )
             _, (engine_input,) = renderer_cls._make_request_with_harmony(fake_self, request, tool_dicts is not None)
             return _as_ids(engine_input["prompt_token_ids"])
@@ -721,16 +728,15 @@ class VllmAdapter(Adapter):
             if mode != "deepseek_v32":
                 raw_prompt, _image_order = raw_prompt  # DeepseekV4Renderer returns (prompt, image order)
         elif mode == "kimi_k3":
-            # KimiK3Renderer.render_messages (0.35, vllm#69584): parse_chat_messages(content_format="openai")
-            # gives text parts, kept as part lists for the XTML encoder, then tool messages are reordered.
+            # KimiK3Renderer.render_messages: tool messages are ordered first, then
+            # parse_chat_messages(content_format="openai") gives text parts, kept as lists for the XTML encoder.
             k3 = _imp("vllm.renderers.kimi_k3")
             efforts = k3._K31_THINKING_EFFORTS if setup.model.model_type == "kimi_k31" else k3._K3_THINKING_EFFORTS
-            k3_conversation = [{**m, "content": [{"type": "text", "text": m["content"]}]} for m in conversation]
-            k3._keep_k3_content_parts(messages, k3_conversation)
+            messages, tool_attrs = k3._order_k3_tool_messages(messages)
+            k3_conversation = [{**m, "content": [{"type": "text", "text": m["content"]}]} for m in messages]
+            k3._prepare_k3_conversation(messages, k3_conversation, tool_attrs)
             raw_prompt = k3.KimiK3Renderer._apply_chat_template(
-                SimpleNamespace(get_tokenizer=lambda: tok, _thinking_efforts=efforts),
-                k3._normalize_k3_tool_messages(k3_conversation),
-                params,
+                SimpleNamespace(get_tokenizer=lambda: tok, _thinking_efforts=efforts), k3_conversation, params
             )
         else:
             hf = _imp("vllm.renderers.hf")

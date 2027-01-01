@@ -233,17 +233,51 @@ def _fake_setup(parser_cls: Any, *, tools: list[Any] | None = None) -> Any:
     )
 
 
+class _FakeChatRequest:
+    """``ChatCompletionRequest``: the fields and the 0.36 method signature the adapter uses."""
+
+    tools = None
+    tool_choice = "none"
+    add_special_tokens = False
+
+    def build_chat_params(self) -> Any:
+        return SimpleNamespace(chat_template_kwargs={}, get_apply_chat_template_kwargs=dict)
+
+
+class _FakeBaseRenderer:
+    """``BaseRenderer.resolve_chat_params`` with its 0.36 signature."""
+
+    def resolve_chat_params(
+        self,
+        chat_params: Any,
+        *,
+        template_config: Any = None,
+        template_kwargs: dict[str, Any] | None = None,
+        mm_processor_kwargs: dict[str, Any] | None = None,
+    ) -> Any:
+        assert template_config is not None  # upstream reads self.chat_template_config without one
+        return chat_params
+
+
+class _FakeChatTemplateConfig:
+    """``ChatTemplateConfig``: every argument has a default."""
+
+
+REQUEST_MODULES: dict[str, Any] = {
+    "vllm.entrypoints.openai.chat_completion.protocol": SimpleNamespace(
+        ChatCompletionRequest=lambda **kw: _FakeChatRequest()
+    ),
+    "vllm.renderers.base": SimpleNamespace(BaseRenderer=_FakeBaseRenderer),
+    "vllm.renderers.types": SimpleNamespace(ChatTemplateConfig=_FakeChatTemplateConfig),
+}
+
+
 def _fake_engine(monkeypatch: pytest.MonkeyPatch) -> None:
     """Stand-ins for the vLLM modules ``_request_and_parser`` imports (no engine needed)."""
     import canitoolcall.adapters.vllm as vllm_adapter
 
-    request = SimpleNamespace(
-        tools=None,
-        tool_choice="none",
-        build_chat_params=lambda *a: SimpleNamespace(chat_template_kwargs={}),
-    )
     modules = {
-        "vllm.entrypoints.openai.chat_completion.protocol": SimpleNamespace(ChatCompletionRequest=lambda **kw: request),
+        **REQUEST_MODULES,
         "vllm.utils.mistral": SimpleNamespace(
             is_mistral_tool_parser=lambda cls: False, is_mistral_tokenizer=lambda tok: False
         ),
@@ -324,29 +358,31 @@ def test_engine_details_records_oss_harmony(monkeypatch: pytest.MonkeyPatch) -> 
 
 
 def test_kimi_k3_prompt_gets_text_parts(monkeypatch: pytest.MonkeyPatch) -> None:
-    """vLLM 0.35 KimiK3Renderer.render_messages parses with content_format="openai" (text parts)."""
+    """vLLM 0.36 KimiK3Renderer.render_messages: order, parse into text parts, prepare, then encode."""
     import canitoolcall.adapters.vllm as vllm_adapter
 
     seen: dict[str, Any] = {}
-    params = SimpleNamespace(get_apply_chat_template_kwargs=dict)
-    params.with_defaults = lambda defaults: params
-    request = SimpleNamespace(tools=None, add_special_tokens=False, build_chat_params=lambda *a: params)
+    tool_attrs: dict[int, tuple[str, int]] = {}
 
-    def keep_parts(messages: Any, conversation: Any) -> None:
-        seen["kept"] = (messages, conversation)
+    def order(messages: list[Any]) -> tuple[list[Any], dict[int, tuple[str, int]]]:
+        return messages, tool_attrs
 
-    def apply(fake_self: Any, conversation: Any, chat_params: Any) -> list[int]:
-        seen["conversation"] = conversation
-        return [5, 6]
+    def prepare(messages: list[Any], conversation: list[Any], tool_attrs: dict[int, tuple[str, int]]) -> None:
+        seen["prepared"] = (messages, conversation, tool_attrs)
+
+    class Renderer:
+        def _apply_chat_template(self, conversation: list[Any], params: Any) -> list[int]:
+            seen["conversation"] = conversation
+            return [5, 6]
 
     modules = {
-        "vllm.entrypoints.openai.chat_completion.protocol": SimpleNamespace(ChatCompletionRequest=lambda **kw: request),
+        **REQUEST_MODULES,
         "vllm.renderers.kimi_k3": SimpleNamespace(
             _K3_THINKING_EFFORTS=("low", "high", "max"),
             _K31_THINKING_EFFORTS=("low", "medium", "high", "max"),
-            _keep_k3_content_parts=keep_parts,
-            _normalize_k3_tool_messages=lambda conversation: conversation,
-            KimiK3Renderer=SimpleNamespace(_apply_chat_template=apply),
+            _order_k3_tool_messages=order,
+            _prepare_k3_conversation=prepare,
+            KimiK3Renderer=Renderer,
         ),
     }
     monkeypatch.setattr(vllm_adapter, "_imp", modules.__getitem__)
@@ -355,7 +391,30 @@ def test_kimi_k3_prompt_gets_text_parts(monkeypatch: pytest.MonkeyPatch) -> None
     assert VllmAdapter()._render_prompt(setup) == [5, 6]
     text = vllm_adapter.PLACEHOLDER_USER_MESSAGE
     assert seen["conversation"] == [{"role": "user", "content": [{"type": "text", "text": text}]}]
-    assert seen["kept"][0] == [{"role": "user", "content": text}]
+    messages, conversation, attrs = seen["prepared"]
+    assert messages == [{"role": "user", "content": text}]
+    assert conversation is seen["conversation"] and attrs is tool_attrs
+
+
+def test_harmony_prompt_stand_in_has_what_the_renderer_reads(monkeypatch: pytest.MonkeyPatch) -> None:
+    """vLLM 0.36 OnlineRenderer._make_request_with_harmony reads these attributes of ``self``."""
+    import canitoolcall.adapters.vllm as vllm_adapter
+
+    class OnlineRenderer:
+        def _make_request_with_harmony(
+            self: Any, request: Any, should_include_tools: bool = True, tok_params: Any = None
+        ) -> tuple[list[Any], list[Any]]:
+            assert self.renderer is None and self.enable_prompt_token_ids is False
+            assert not self.supports_browsing and not self.supports_code_interpreter
+            assert isinstance(self.chat_template_config, _FakeChatTemplateConfig)
+            assert should_include_tools is False
+            return [], [{"prompt_token_ids": [5, 6]}]
+
+    modules = {**REQUEST_MODULES, "vllm.renderers.online_renderer": SimpleNamespace(OnlineRenderer=OnlineRenderer)}
+    monkeypatch.setattr(vllm_adapter, "_imp", modules.__getitem__)
+    setup = _fake_setup(_FakeParser)
+    setup.renderer, setup.is_harmony = "hf", True
+    assert VllmAdapter()._render_prompt(setup) == [5, 6]
 
 
 def _delta(content: str | None = None, reasoning: str | None = None, calls: list[Any] | None = None) -> Any:

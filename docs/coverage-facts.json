@@ -140,7 +140,7 @@
     }
   ],
   "pins": {
-    "vllm": "0.35.0",
+    "vllm": "0.36.0",
     "vllm_rust": "0.35.0",
     "sglang": "1.0.1",
     "llamacpp": "a25c9865fe03c954c93fd755b5d79ae86ba99750",

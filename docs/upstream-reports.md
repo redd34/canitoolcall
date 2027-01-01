@@ -4,7 +4,7 @@ The parser bugs this project reported to inference engines, and the findings we 
 
 **Last checked: 2026-12-22, and the SGLang threads on 2026-12-27.** An issue marked "closed by the inactivity bot" was closed automatically. GitHub shows it as completed, but that says nothing about a fix.
 
-"Our result" is the listed fixture's status on vLLM 0.35.0 and Ollama `7af39318` in the published run of 2026-12-21, and on SGLang 1.0.1 in a local replay on 2026-12-27. "Open" and "closed" are the state on GitHub. The two can disagree.
+"Our result" is the listed fixture's status on Ollama `7af39318` in the published run of 2026-12-21, on SGLang 1.0.1 in a local replay on 2026-12-27, and on vLLM 0.36.0 in a local replay on 2027-01-01. "Open" and "closed" are the state on GitHub. The two can disagree.
 
 ## Reported
 
@@ -15,7 +15,7 @@ On 2026-09-26 we opened 7 issues and added a repro or a fix check to 12 existing
 | Thread | Finding | Fixture | Our result | State | Checked |
 |---|---|---|---|---|---|
 | [vllm#58824](https://github.com/vllm-project/vllm/issues/58824) (ours) | `llama3_json` streaming drops an answer that starts with `{` | [`llama/l3-json-answer-not-a-call`](../fixtures/llama/l3-render.jsonl) | fail | Open. Fix [#58829](https://github.com/vllm-project/vllm/pull/58829) is open | 2026-12-22 |
-| [vllm#58825](https://github.com/vllm-project/vllm/issues/58825) (ours) | gpt-oss: a stray header becomes a tool call with a bogus name | [`gpt-oss/llamacpp-stray-commentary-header`](../fixtures/gpt-oss/imported.jsonl) | pass | Open, although the fixture passes on 0.34.0 and 0.35.0 | 2026-12-22 |
+| [vllm#58825](https://github.com/vllm-project/vllm/issues/58825) (ours) | gpt-oss: a stray header becomes a tool call with a bogus name | [`gpt-oss/llamacpp-stray-commentary-header`](../fixtures/gpt-oss/imported.jsonl) | pass | Open, although the fixture passes on 0.34.0, 0.35.0 and 0.36.0 | 2026-12-22 |
 | [vllm#48020](https://github.com/vllm-project/vllm/issues/48020) | DeepSeek V3/V3.1: a call is lost when one delta holds several special tokens | [`deepseek/v3-single-call`](../fixtures/deepseek/v3.jsonl) | fail | Open. Fix [#48636](https://github.com/vllm-project/vllm/pull/48636) is open | 2026-12-22 |
 | [vllm#47906](https://github.com/vllm-project/vllm/issues/47906) | Gemma 4: nested numbers and booleans come back as strings | [`gemma4/nested-objects-and-arrays`](../fixtures/gemma4/edge.jsonl) | fail | Open. Fix [#47909](https://github.com/vllm-project/vllm/pull/47909) was closed unmerged by the inactivity bot | 2026-12-22 |
 | [vllm#56263](https://github.com/vllm-project/vllm/issues/56263) | Non-streaming drops text after a call | [`qwen3-xml/bug-coder-text-after-call`](../fixtures/qwen3-xml/imported.jsonl) | fail | Open. Fix [#55199](https://github.com/vllm-project/vllm/pull/55199) was closed unmerged | 2026-12-22 |
@@ -59,7 +59,7 @@ Other people reported these. We have a matching fixture and have added nothing t
 | [vllm#48294](https://github.com/vllm-project/vllm/issues/48294) | [`llama/l3-bug-whole-call-single-delta`](../fixtures/llama/imported.jsonl) | pass | Open |
 | [vllm#56840](https://github.com/vllm-project/vllm/issues/56840) | [`llama/l4-bug-leading-underscore-identifier`](../fixtures/llama/imported.jsonl) | fail | Open |
 | [vllm#57353](https://github.com/vllm-project/vllm/issues/57353) | [`kimi/k3-bug-truncated-reasoning-recorded`](../fixtures/kimi/imported.jsonl) | pass | Open |
-| [vllm#57688](https://github.com/vllm-project/vllm/issues/57688) | [`kimi/k3-bug-response-only-completion`](../fixtures/kimi/imported.jsonl) | fail | Open |
+| [vllm#57688](https://github.com/vllm-project/vllm/issues/57688) | [`kimi/k3-bug-response-only-completion`](../fixtures/kimi/imported.jsonl) | pass | Open. Passes since 0.36.0 ([#65169](https://github.com/vllm-project/vllm/pull/65169)) |
 | [vllm#57699](https://github.com/vllm-project/vllm/issues/57699) | [`qwen3-xml/bug-missing-close-parameter-before-function`](../fixtures/qwen3-xml/imported.jsonl) | fail | Open |
 | [sglang#25073](https://github.com/sgl-project/sglang/issues/25073) | [`gemma4/parallel-three-calls`](../fixtures/gemma4/parallel.jsonl) | pass | Closed by the inactivity bot. Fixed in 1.0.1 by [#51592](https://github.com/sgl-project/sglang/pull/51592) |
 | [sglang#40739](https://github.com/sgl-project/sglang/issues/40739) | [`qwen3-xml/bug-coder-text-after-call`](../fixtures/qwen3-xml/imported.jsonl) | fail | Closed by the inactivity bot |

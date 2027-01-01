@@ -165,7 +165,7 @@ Lookup exits 0 even when the status is `fail`, so scripts must read the JSON. Se
 
   | Engine | Version |
   |---|---|
-  | vLLM | 0.35.0 |
+  | vLLM | 0.36.0 |
   | vLLM Rust | 0.35.0 (Linux only; `vllm serve` uses it only with `VLLM_USE_RUST_FRONTEND=1`; not in the committed snapshot yet) |
   | SGLang | 1.0.1 |
   | llama.cpp | `a25c9865` |
