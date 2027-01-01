@@ -54,7 +54,7 @@ from canitoolcall.fixtures import read_jsonl, repo_root
 from canitoolcall.results import ParsedToolCall
 
 ROOT = repo_root() or Path(__file__).resolve().parents[2]
-PIN = OllamaAdapter.pinned_version
+PIN = OllamaAdapter.pinned_commit
 STRATEGIES = [s.id for s in DEFAULT_STRATEGIES]
 SAMPLE_DIR = ROOT / "tests" / "core" / "data" / "fixtures" / "qwen3-hermes"
 
@@ -92,7 +92,7 @@ def test_registered_and_pinned() -> None:
         ("nemotron", "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16", None, "nemotron-3-nano"),
         ("nemotron", "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-BF16", None, "nemotron-3-nano"),
         ("nemotron", "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16", None, "nemotron-3-nano"),
-        ("nemotron", "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16", None, "nemotron-3.5-nano"),
+        ("nemotron", "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16", None, "nemotron-3-nano"),
     ],
 )
 def test_parser_selection(family: str, model: str, thinking: bool | None, parser: str) -> None:
@@ -128,6 +128,27 @@ def test_unsupported_is_honest(family: str, model: str) -> None:
     sup = OllamaAdapter().supports(family, model)
     assert not sup
     assert sup.reason is not None and "legacy template parser not covered" in sup.reason
+
+
+@pytest.mark.parametrize(
+    ("family", "model"), [("glm", "zai-org/GLM-5.3"), ("deepseek", "deepseek-ai/DeepSeek-V4.1-Flash")]
+)
+def test_models_on_the_mlx_runner_are_unsupported(family: str, model: str) -> None:
+    """Ollama has a parser for them, but not behind llama-server, so "no built-in parser" would be wrong."""
+    sup = OllamaAdapter().supports(family, model)
+    assert not sup and sup.code == "unmapped_route"
+    assert sup.reason is not None and "MLX runner" in sup.reason
+
+
+@pytest.mark.parametrize("built_from", [PIN, "7af393188defd52d370464de0d2064649cab9b41"])
+def test_version_is_the_tag_only_for_its_commit(monkeypatch: pytest.MonkeyPatch, built_from: str) -> None:
+    adapter = OllamaAdapter()
+    monkeypatch.setattr(adapter, "_info", lambda: {"ollama_commit": built_from})
+    if built_from == PIN:
+        assert adapter.version() == OllamaAdapter.pinned_version
+    else:
+        with pytest.raises(AdapterUnavailable, match=r"expected .*scripts/engines/ollama\.sh"):
+            adapter.version()
 
 
 def test_every_rule_cites_a_source() -> None:
@@ -293,7 +314,7 @@ def test_hello_reports_pins(worker: Worker) -> None:
     hello = worker.call({"op": "hello"})
     assert hello["ok"], hello.get("error")
     assert hello["engine"] == "ollama"
-    assert hello["commit"] == PIN and hello["version"] == PIN[:8]
+    assert hello["commit"] == PIN and hello["version"] == OllamaAdapter.pinned_version
     assert hello["details"]["llama_cpp_build"].startswith("b")
 
 
@@ -389,7 +410,7 @@ OLLAMA_TEST_CASES: list[tuple[str, str, bool | None, str, list[dict[str, Any]], 
         "glm",
         "zai-org/GLM-4.7",
         None,
-        "model/parsers/glm47_test.go#L21",
+        "model/parsers/glm47_test.go#L20",
         [_tool("calculate", {"count": "integer", "enabled": "boolean"})],
         "plan</think>Answer<tool_call>calculate<arg_key>count</arg_key><arg_value>3</arg_value><arg_key>enabled</arg_key><arg_value>true</arg_value></tool_call>",
         {"reasoning": "plan", "content": "Answer", "calls": [("calculate", {"count": 3, "enabled": True})]},
@@ -420,7 +441,7 @@ OLLAMA_TEST_CASES: list[tuple[str, str, bool | None, str, list[dict[str, Any]], 
         "qwen3-xml",
         "Qwen/Qwen3-Coder-30B-A3B-Instruct",
         None,
-        "model/parsers/qwen3coder_test.go#L1042",
+        "model/parsers/qwen3coder_test.go#L1077",
         [_tool("first", {"a": "string"}), _tool("second", {"b": "string"}), _tool("third", {"c": "string"})],
         "<tool_call><function=first><parameter=a>1</parameter></function></tool_call>\n<tool_call><function=second><parameter=b>2</parameter></function></tool_call>\n<tool_call><function=third><parameter=c>3</parameter></function></tool_call>",
         {

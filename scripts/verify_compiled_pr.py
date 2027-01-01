@@ -148,7 +148,7 @@ def build(
     module, cls = ADAPTERS[engine].split(":")
     (destination / "ctc_revision_adapter.py").write_text(
         f"from canitoolcall.adapters.{module} import {cls}\n\n"
-        f"class RevisionAdapter({cls}):\n    pinned_version = {sha!r}\n",
+        f"class RevisionAdapter({cls}):\n    pinned_version = pinned_commit = {sha!r}\n",
         encoding="utf-8",
     )
     overrides["PYTHONPATH"] = str(destination)

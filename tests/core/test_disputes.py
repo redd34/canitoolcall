@@ -35,7 +35,17 @@ def test_committed_dispute_names_real_things(dispute: Dispute, corpus: dict[str,
     assert dispute.models <= shared, "a models entry only affects shared cases, and these models have none"
     if dispute.engine != ANY_ENGINE:
         assert dispute.engine in ENGINES
-        assert _pinned(dispute.engine) in dispute.engine_versions, (
+        # An entry may name only older versions when its cases are unsupported at the pin: there is nothing to dispute.
+        # Only Ollama: llama.cpp's support depends on files that may be missing here.
+        scored_at_pin = (
+            dispute.engine != "ollama"
+            or not dispute.fixtures
+            or any(
+                adapter_class("ollama")().supports(corpus[i].family, corpus[i].reference_model)
+                for i in dispute.fixtures
+            )
+        )
+        assert not scored_at_pin or _pinned(dispute.engine) in dispute.engine_versions, (
             f"the {dispute.engine} pin moved: check whether the dispute still holds there, then add the version or "
             "remove the entry"
         )

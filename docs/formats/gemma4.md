@@ -86,7 +86,7 @@ The asymmetric `<|x>` / `<x|>` open/close style is unique to Gemma 4. **The stri
 | vLLM v0.35.0 | `gemma4` (`Gemma4EngineToolParser`, grammar `vllm/parser/gemma4.py`: `TOOL_CALL_START = "<\|tool_call>"`, `STRING_DELIM = '<\|"\|>'`) | `gemma4` (`Gemma4ParserReasoningAdapter`) |
 | SGLang v1.0.1 | `gemma4` (`Gemma4Detector`). v1.0.1 fixed `null` and exponent numbers, text after a call without streaming, and the index of streamed parallel calls | `gemma4` |
 | llama.cpp v0.5.0 | dedicated `COMMON_CHAT_FORMAT_PEG_GEMMA4`. Test templates: `google-gemma-4-31B-it.jinja`, `google-gemma-4-31B-it-interleaved.jinja` | same |
-| Ollama v0.34.4 | `gemma4`, `gemma4-no-thinking` | built in |
+| Ollama v0.40.26 | `gemma4`, `gemma4-no-thinking` | built in |
 
 **Fixture sources (Apache-2.0):**
 - vLLM: `tests/tool_parsers/test_gemma4_tool_parser.py`, `tests/reasoning/test_gemma4_reasoning_parser.py`
@@ -107,9 +107,10 @@ The asymmetric `<|x>` / `<x|>` open/close style is unique to Gemma 4. **The stri
 | llama.cpp: a Gemma 4 tool call is returned as content | https://github.com/ggml-org/llama.cpp/issues/22786 |
 | llama.cpp: PEG→GBNF `until()` stops mid-delimiter, leaving calls unconstrained under `required` | https://github.com/ggml-org/llama.cpp/issues/29089 |
 | Ollama: calls using `key=value` instead of `key:value` fail to parse | https://github.com/ollama/ollama/issues/17882 |
-| Ollama: object keys containing spaces are left unquoted and the call is dropped | https://github.com/ollama/ollama/issues/18390 |
-| Ollama: string-placeholder collision silently drops valid tool calls | https://github.com/ollama/ollama/issues/18354 |
+| Ollama: object keys containing spaces are left unquoted and the call is dropped (v0.40.26 returns an error instead) | https://github.com/ollama/ollama/issues/18390 |
+| Ollama: string-placeholder collision silently drops valid tool calls (v0.40.26 returns an error instead) | https://github.com/ollama/ollama/issues/18354 |
 | Ollama: a missing brace drops the call | https://github.com/ollama/ollama/issues/17562 |
+| Ollama: a call without braces fails the whole request | https://github.com/ollama/ollama/issues/20898 |
 
 **Fixture tags to cover:**
 - `string-delim-token`

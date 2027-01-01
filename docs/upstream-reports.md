@@ -2,9 +2,9 @@
 
 The parser bugs this project reported to inference engines, and the findings we have not reported yet. Check this page before you file anything.
 
-**Last checked: 2026-12-22, and the SGLang threads on 2026-12-27.** An issue marked "closed by the inactivity bot" was closed automatically. GitHub shows it as completed, but that says nothing about a fix.
+**Last checked: 2026-12-22, the SGLang threads on 2026-12-27 and the Ollama threads on 2027-01-01.** An issue marked "closed by the inactivity bot" was closed automatically. GitHub shows it as completed, but that says nothing about a fix.
 
-"Our result" is the listed fixture's status on vLLM 0.35.0 and Ollama `7af39318` in the published run of 2026-12-21, and on SGLang 1.0.1 in a local replay on 2026-12-27. "Open" and "closed" are the state on GitHub. The two can disagree.
+"Our result" is the listed fixture's status on vLLM 0.35.0 in the published run of 2026-12-21, on SGLang 1.0.1 in a local replay on 2026-12-27, and on Ollama v0.40.26 in a local replay on 2027-01-01. "Open" and "closed" are the state on GitHub. The two can disagree.
 
 ## Reported
 
@@ -40,13 +40,13 @@ The pull requests that fixed our two issues name them, but neither mentions this
 
 | Thread | Finding | Fixture | Our result | State | Checked |
 |---|---|---|---|---|---|
-| [ollama#18658](https://github.com/ollama/ollama/issues/18658) (ours) | GLM-4.7: a newline at either end of an argument is stripped | [`glm/glm47-significant-whitespace`](../fixtures/glm/glm47-render.jsonl) | fail | Open. The fixture passed on v0.40.25 in an unofficial partial replay | 2026-12-22 |
-| [ollama#18659](https://github.com/ollama/ollama/issues/18659) (ours) | GLM-4.7: `</tool_call>` inside an argument ends the call | [`glm/glm47-marker-in-arguments`](../fixtures/glm/glm47-render.jsonl) | fail | Open. Fix [#18663](https://github.com/ollama/ollama/pull/18663) is open | 2026-12-22 |
-| [ollama#18390](https://github.com/ollama/ollama/issues/18390) | Gemma 4: an object key with spaces drops the call | [`gemma4/bug-ollama-18390-key-with-spaces`](../fixtures/gemma4/bug-reports.jsonl) | fail | Open. Fixes [#18398](https://github.com/ollama/ollama/pull/18398) and [#18400](https://github.com/ollama/ollama/pull/18400) are open | 2026-12-22 |
-| [ollama#18354](https://github.com/ollama/ollama/issues/18354) | Gemma 4: a string placeholder collision drops the call | [`gemma4/many-strings-then-string-array`](../fixtures/gemma4/edge.jsonl) | fail | Open. Fix [#18355](https://github.com/ollama/ollama/pull/18355) is open | 2026-12-22 |
-| [ollama#18421](https://github.com/ollama/ollama/issues/18421) | qwen3-coder: numbers outside int64 change value | [`qwen3-xml/bug-coder-number-outside-int64`](../fixtures/qwen3-xml/imported.jsonl) | fail | Open. Fixes [#18422](https://github.com/ollama/ollama/pull/18422) and [#18341](https://github.com/ollama/ollama/pull/18341) are open | 2026-12-22 |
-| [ollama#16075](https://github.com/ollama/ollama/pull/16075) (fix PR) | Gemma 4: marker text in a string ends the call | [`gemma4/marker-in-arguments`](../fixtures/gemma4/edge.jsonl) | fail | Open | 2026-12-22 |
-| [ollama#18340](https://github.com/ollama/ollama/pull/18340) (fix PR) | qwen3: marker text in a string ends the call | [`qwen3-hermes/marker-in-arguments`](../fixtures/qwen3-hermes/edge.jsonl) | fail | Closed unmerged. Its change moved to [#19563](https://github.com/ollama/ollama/pull/19563), which is open | 2026-12-22 |
+| [ollama#18658](https://github.com/ollama/ollama/issues/18658) (ours) | GLM-4.7: a newline at either end of an argument is stripped | [`glm/glm47-significant-whitespace`](../fixtures/glm/glm47-render.jsonl) | pass | Open, although the fixture passes on v0.40.26. It failed at `7af39318` | 2027-01-01 |
+| [ollama#18659](https://github.com/ollama/ollama/issues/18659) (ours) | GLM-4.7: `</tool_call>` inside an argument ends the call | [`glm/glm47-marker-in-arguments`](../fixtures/glm/glm47-render.jsonl) | fail | Open. Fix [#18663](https://github.com/ollama/ollama/pull/18663) is open | 2027-01-01 |
+| [ollama#18390](https://github.com/ollama/ollama/issues/18390) | Gemma 4: an object key with spaces loses the call. v0.40.26 returns an error, `7af39318` returned nothing | [`gemma4/bug-ollama-18390-key-with-spaces`](../fixtures/gemma4/bug-reports.jsonl) | fail | Open. Fixes [#18398](https://github.com/ollama/ollama/pull/18398) and [#18400](https://github.com/ollama/ollama/pull/18400) are open | 2027-01-01 |
+| [ollama#18354](https://github.com/ollama/ollama/issues/18354) | Gemma 4: a string placeholder collision loses the call. v0.40.26 returns an error, `7af39318` returned nothing | [`gemma4/many-strings-then-string-array`](../fixtures/gemma4/edge.jsonl) | fail | Open. Fix [#18355](https://github.com/ollama/ollama/pull/18355) is open | 2027-01-01 |
+| [ollama#18421](https://github.com/ollama/ollama/issues/18421) | qwen3-coder: numbers outside int64 change value | [`qwen3-xml/bug-coder-number-outside-int64`](../fixtures/qwen3-xml/imported.jsonl) | pass | Open, although the fixture passes on v0.40.26. It failed at `7af39318`. Fix [#18422](https://github.com/ollama/ollama/pull/18422) was closed unmerged, and [#18341](https://github.com/ollama/ollama/pull/18341) is open. `main` also has [#21174](https://github.com/ollama/ollama/pull/21174), which keeps exact numbers and is not in v0.40.26 | 2027-01-01 |
+| [ollama#16075](https://github.com/ollama/ollama/pull/16075) (fix PR) | Gemma 4: marker text in a string ends the call | [`gemma4/marker-in-arguments`](../fixtures/gemma4/edge.jsonl) | fail | Open | 2027-01-01 |
+| [ollama#18340](https://github.com/ollama/ollama/pull/18340) (fix PR) | qwen3: marker text in a string ends the call | [`qwen3-hermes/marker-in-arguments`](../fixtures/qwen3-hermes/edge.jsonl) | fail | Closed unmerged. Its change moved to [#19563](https://github.com/ollama/ollama/pull/19563), which is open | 2027-01-01 |
 
 Since then, on 2026-11-15, we posted a regression and a suggested patch on [ollama#18663](https://github.com/ollama/ollama/pull/18663), the open fix for both GLM issues. Its author pushed a new version on 2026-12-20. We have not replayed that version ([#37](https://github.com/redd34/canitoolcall/issues/37)).
 
@@ -54,7 +54,7 @@ Since then, on 2026-11-15, we posted a regression and a suggested patch on [olla
 
 Other people reported these. We have a matching fixture and have added nothing to the thread.
 
-| Thread | Fixture | Our result | State on 2026-12-22 |
+| Thread | Fixture | Our result | State on 2026-12-22 (Ollama: 2027-01-01) |
 |---|---|---|---|
 | [vllm#48294](https://github.com/vllm-project/vllm/issues/48294) | [`llama/l3-bug-whole-call-single-delta`](../fixtures/llama/imported.jsonl) | pass | Open |
 | [vllm#56840](https://github.com/vllm-project/vllm/issues/56840) | [`llama/l4-bug-leading-underscore-identifier`](../fixtures/llama/imported.jsonl) | fail | Open |
@@ -64,6 +64,7 @@ Other people reported these. We have a matching fixture and have added nothing t
 | [sglang#25073](https://github.com/sgl-project/sglang/issues/25073) | [`gemma4/parallel-three-calls`](../fixtures/gemma4/parallel.jsonl) | pass | Closed by the inactivity bot. Fixed in 1.0.1 by [#51592](https://github.com/sgl-project/sglang/pull/51592) |
 | [sglang#40739](https://github.com/sgl-project/sglang/issues/40739) | [`qwen3-xml/bug-coder-text-after-call`](../fixtures/qwen3-xml/imported.jsonl) | fail | Closed by the inactivity bot |
 | [ollama#18530](https://github.com/ollama/ollama/issues/18530) | [`qwen3-xml/bug-coder-missing-tool-call-opener`](../fixtures/qwen3-xml/imported.jsonl) | fail | Open |
+| [ollama#20898](https://github.com/ollama/ollama/issues/20898) | [`gemma4/vllm-malformed-no-brace`](../fixtures/gemma4/malformed.jsonl) | fail | Open. The fixture passed at `7af39318`. [#20239](https://github.com/ollama/ollama/pull/20239), on `main` and not in v0.40.26, adds a grammar meant to prevent it |
 
 ## Before you file
 
@@ -115,6 +116,7 @@ The DeepSeek (L1) and Mistral (L5) notes come from replays on 2026-12-22 with a 
 | Finding | Fixture | Before filing | Draft |
 |---|---|---|---|
 | gpt-oss: marker text inside an argument raises `error parsing tool call` | [`gpt-oss/harmony-marker-in-arguments`](../fixtures/gpt-oss/rendered.jsonl) | [ollama#17638](https://github.com/ollama/ollama/issues/17638) (open) reports the same error. Check whether the cause is the same. Leave out qwen3: Ollama's library builds of it do not use the built-in parser we replayed. Gemma 4 and GLM are already reported above | O2, remainder |
+| Gemma 4: output cut off inside a second call fails the request with `expected '{' in tool call`. Without streaming, the complete first call is lost. New since `7af39318` | [`gemma4/vllm-two-calls-cut-after-second-name`](../fixtures/gemma4/derived-truncated.jsonl) | The likely cause is [#20046](https://github.com/ollama/ollama/pull/20046) (not bisected). Four short searches on 2027-01-01 found no report. Replay `main` first: its parser has changed since v0.40.26 | none |
 
 ### transformers
 

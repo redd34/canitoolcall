@@ -92,7 +92,8 @@
       "id": "ollama-qwen3-route",
       "engine": "ollama",
       "engine_versions": [
-        "7af39318"
+        "7af39318",
+        "0.40.26"
       ],
       "fixtures": [
         "qwen3-hermes/bug-sglang-30480-truncated-at-opener",
@@ -157,7 +158,8 @@
       "id": "ollama-deepseek-v31-route",
       "engine": "ollama",
       "engine_versions": [
-        "7af39318"
+        "7af39318",
+        "0.40.26"
       ],
       "fixtures": [
         "deepseek/v31-empty-arguments",
@@ -177,10 +179,26 @@
       "url": "https://github.com/redd34/canitoolcall/blob/main/docs/DESIGN.md#known-fidelity-limits"
     },
     {
-      "id": "ollama-mistral-shared-route",
+      "id": "ollama-glm-5.3-route",
       "engine": "ollama",
       "engine_versions": [
         "7af39318"
+      ],
+      "fixtures": [
+        "glm/glm53-no-call",
+        "glm/glm53-parallel-same-tool",
+        "glm/glm53-schema-coercion",
+        "glm/glm53-single-call"
+      ],
+      "reason": "The replay uses Ollama's glm-4.7 parser. At this pin Ollama does not select a built-in parser for GLM-5.3.",
+      "url": "https://github.com/redd34/canitoolcall/blob/main/docs/DESIGN.md#known-fidelity-limits"
+    },
+    {
+      "id": "ollama-mistral-shared-route",
+      "engine": "ollama",
+      "engine_versions": [
+        "7af39318",
+        "0.40.26"
       ],
       "models": [
         "mistralai/Devstral-Small-2-24B-Instruct-2512",

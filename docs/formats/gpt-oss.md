@@ -82,7 +82,7 @@ The spec's own examples also differ in spacing before `<|constrain|>`. One has `
 | vLLM v0.35.0 | `openai` (`GptOssToolParser`, `vllm/tool_parsers/gptoss_tool_parser.py`, which its docstring calls a "Stub tool parser"; the real parsing is in `vllm/parser/harmony.py`) | `openai_gptoss` (`GptOssReasoningParser`) | `vllm/parser/harmony.py` wraps the `openai_harmony` `StreamableParser`. Since vllm#55128 that module comes from the `oss-harmony` fork (>=0.0.11), not `openai-harmony` |
 | SGLang v1.0.1 | `gpt-oss` (`GptOssDetector`, bot token `"<\|start\|>assistant<\|channel\|>commentary"`, eot `"<\|call\|>"`) | `gpt-oss` | From reading the source, the extract regex is `to=([a-zA-Z_][a-zA-Z0-9_.-]*)\s*<\|constrain\|>json<\|message\|>(.*?)(?:<\|call\|>\|$)`. It requires a channel-section recipient and the literal `<\|constrain\|>json`. The [1.0.0 replay](../missing-call-after-reasoning.md), and the one on 1.0.1, lost the role-section call and passed the channel-first spec example. That comparison does not test the plain ` json` variant. |
 | llama.cpp v0.5.0 | PEG, from template. Test template: `models/templates/openai-gpt-oss-120b.jinja` | same | |
-| Ollama v0.34.4 | `harmony` (top-level `harmony/` package) | built in | |
+| Ollama v0.40.26 | `harmony` (top-level `harmony/` package) | built in | |
 
 **Fixture sources (Apache-2.0):**
 - `vllm/tests/parser/test_harmony.py`, which includes `test_tool_call_split_across_deltas`

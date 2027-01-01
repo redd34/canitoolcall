@@ -1,7 +1,7 @@
 """When each engine version we have published results for came out.
 
 A run date says when we tested, not how old the engine was. Release dates are the first
-upload to PyPI, commit dates the committer date on GitHub (both UTC). Add a row with every
+upload to PyPI (Ollama: the GitHub release), commit dates the committer date on GitHub (both UTC). Add a row with every
 pin bump; ``tests/core/test_disputes.py`` fails without one.
 """
 
@@ -20,7 +20,7 @@ VERSION_DATES: dict[str, dict[str, tuple[str, str]]] = {
         "1.0.1": ("release", "2026-12-19"),
     },
     "llamacpp": {"a25c9865": ("commit", "2026-09-25")},
-    "ollama": {"7af39318": ("commit", "2026-09-24")},
+    "ollama": {"7af39318": ("commit", "2026-09-24"), "0.40.26": ("release", "2026-12-24")},
     "transformers": {"5.17.0": ("release", "2026-09-09"), "5.27.1": ("release", "2026-12-11")},
     "mlx_lm": {"0.32.2": ("release", "2026-10-16")},
 }
