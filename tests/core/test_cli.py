@@ -194,9 +194,10 @@ def test_run_checks_the_output_directory_first(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     (taken := tmp_path / "file").touch()
+    (dangling := tmp_path / "link").symlink_to(tmp_path / "gone")
     with monkeypatch.context() as m:
         m.setattr("canitoolcall.runner.run", lambda cfg: pytest.fail("replayed before checking --out"))
-        for out in (taken, taken / "sub"):
+        for out in (taken, taken / "sub", dangling):
             assert main(_run_args(corpus, out, reference_adapter_spec, reference_env)) == EXIT_ERROR
             assert f"canitoolcall run: cannot write to --out {out}" in capsys.readouterr().err
 

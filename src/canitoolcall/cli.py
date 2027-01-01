@@ -329,7 +329,7 @@ def _env_arg(value: str) -> tuple[str, str]:
 
 def _check_out_dir(out: Path) -> None:
     """Fail before a long replay, not after it, when ``out`` cannot hold the results. Creates nothing."""
-    existing = next(p for p in (out, *out.absolute().parents) if p.exists())
+    existing = next(p for p in (out, *out.absolute().parents) if p.exists() or p.is_symlink())
     if not existing.is_dir() or not os.access(existing, os.W_OK | os.X_OK):
         raise ValueError(f"cannot write to --out {out}: {existing} is not a writable directory")
 

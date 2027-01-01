@@ -398,7 +398,7 @@ def results_files(results_dir: Path) -> list[Path]:
 
 def no_results_hint(results_dir: Path) -> str:
     """Why ``results_dir`` has nothing to render, with the likely fix."""
-    dated = sorted(p for p in results_dir.iterdir() if p.is_dir() and results_files(p)) if results_dir.is_dir() else []
+    dated = sorted(p for p in results_dir.glob("????-??-??") if results_files(p))
     hint = f"; did you mean --results {dated[-1]}?" if dated else "; run `canitoolcall run --engine ...` first"
     return f"no results files (*.json, *.json.gz) in {results_dir}{hint}"
 
@@ -1209,7 +1209,7 @@ def render_site(
         attempt=attempt,
         generated_at=generated_at,
     )
-    (out_dir / "matrix.json").write_text(_pretty(document) + "\n", encoding="utf-8")
+    (out_dir / "matrix.json").write_text(_pretty(document) + "\n", encoding="utf-8", errors="backslashreplace")
     write_badges(matrix, out_dir, document)
 
     family_names = {slug: fam.name for slug, fam in corpus.families.items()}
@@ -1381,6 +1381,7 @@ def render_site(
             **common,
         ),
         encoding="utf-8",
+        errors="backslashreplace",
     )
 
     _prune_model_pages(out_dir, model_pages)

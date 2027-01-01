@@ -276,6 +276,8 @@ def test_site_names_the_ignored_results_file(tmp_path: Path, capsys: pytest.Capt
     assert {e["name"]: e["data"] for e in data["engines"]}["vllm"] == "data/vllm-0.30.0.json"
     err = capsys.readouterr().err
     assert "ignored vllm-0.30.0-later.json" in err and "vllm-0.30.0.json covers more" in err
+    page = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
+    assert "the latest run that covers every fixture and strategy of the others is shown" in page
 
 
 def test_site_refuses_two_files_with_one_published_name(tmp_path: Path) -> None:
@@ -294,11 +296,15 @@ def test_site_shows_a_lone_surrogate_as_an_escape(tmp_path: Path) -> None:
         checks=(*case.checks, _check("no_leakage", "one", Status.FAIL, "left over: \ud83d")),
         observed=Observation(nonstream=odd, streams={"one": odd}),
     )
-    results = _write(tmp_path, [_run(cases=(case,))])
-    assert load_results(results) == [_run(cases=(case,))]
+    skipped = CaseResult("gemma4/x", "gemma4", Status.UNSUPPORTED, reason="no parser for \ud83d")
+    run = _run(cases=(case, skipped))
+    results = _write(tmp_path, [run])
+    assert load_results(results) == [run]
     render_site(results, tmp_path / "site", fixtures_dir=tmp_path / "none")
     page = (tmp_path / "site" / "cells/vllm/0.30.0/qwen3-hermes.html").read_text(encoding="utf-8")
     assert "left over: \\ud83d" in page
+    cells = json.loads((tmp_path / "site" / "matrix.json").read_bytes())["cells"]
+    assert [r["reason"] for c in cells for r in c["unsupported_reasons"]] == ["no parser for \ud83d"]
 
 
 class _Html(HTMLParser):
@@ -524,6 +530,7 @@ def test_cli_matrix_empty_results_dir_hints_at_snapshots(tmp_path: Path, capsys:
     results = tmp_path / "results"
     _write(results / "x", _sample_runs()).rename(results / "2026-01-01")
     (results / "x").rmdir()
+    _sample_runs()[0].write(results / "repro" / "vllm-0.30.0.json")  # a case page's replay, not a snapshot
     assert main(["matrix", "--results", str(results), "--out", str(tmp_path / "o")]) == EXIT_ERROR
     err = capsys.readouterr().err
     assert "no results files" in err and "2026-01-01" in err

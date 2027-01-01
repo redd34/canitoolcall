@@ -82,7 +82,7 @@ Suppose the new family's slug is `acme`, for a model `acme-ai/Acme-3`. The PR co
 
 5. **Validate:** `uv run canitoolcall validate fixtures/acme/`.
 
-6. **Replay it** through every engine you can build, for example `uv run canitoolcall run --engine vllm --family acme`, and look at the result with `uv run canitoolcall matrix`. If the engine has no parser for the family, the adapter's `supports()` must say so with a reason and a [reason code](spec/README.md#unsupported-reason-codes), and the result is `unsupported`. When a failure looks like a real engine bug, first check that the fixture is right, then say so in the PR.
+6. **Replay it** through every engine you can build, for example `uv run canitoolcall run --engine vllm --family acme --out results/acme`, and look at the result with `uv run canitoolcall matrix --results results/acme`. If the engine has no parser for the family, the adapter's `supports()` must say so with a reason and a [reason code](spec/README.md#unsupported-reason-codes), and the result is `unsupported`. When a failure looks like a real engine bug, first check that the fixture is right, then say so in the PR.
 
 7. **Open the PR** with the checklist below.
 
