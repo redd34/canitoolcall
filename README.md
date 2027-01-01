@@ -105,7 +105,7 @@ flowchart TB
     T["Official chat-template<br/>renders"] --> F
     E["Engine test-suite<br/>cases"] --> F
     B["Public bug<br/>reports"] --> F
-    F["Fixture (622 total, each with provenance)<br/>raw output · token ids · tools · expected parse"]
+    F["Fixture (623 total, each with provenance)<br/>raw output · token ids · tools · expected parse"]
     F --> N["Parse once,<br/>non-streaming"]
     F --> K["Stream it, split 8 ways<br/>one · special · token · 5 seeded random"]
     N --> P["Each engine's own parser code<br/>vLLM · vLLM Rust · SGLang · llama.cpp · Ollama · transformers · mlx-lm<br/>pinned versions · offline · no GPU · no weights"]
@@ -166,13 +166,15 @@ Lookup exits 0 even when the status is `fail`, so scripts must read the JSON. Se
 
   | Engine | Version |
   |---|---|
-  | vLLM | 0.36.0 |
-  | vLLM Rust | 0.36.0 (Linux only; `vllm serve` uses it only with `VLLM_USE_RUST_FRONTEND=1`, or with `auto` when it supports the setup; not in the committed snapshot yet) |
+  | vLLM | 0.36.0 (Python frontend, the one plain `vllm serve` uses in this version) |
+  | vLLM Rust | 0.36.0 (Rust frontend; Linux only; `vllm serve` uses it only with `VLLM_USE_RUST_FRONTEND=1` or `auto`; not in the committed snapshot yet) |
   | SGLang | 1.0.1 |
   | llama.cpp | `a25c9865` |
   | HF transformers | 5.27.1 |
   | Ollama | 0.40.26 (built-in and Go template parsers) |
   | mlx-lm | 0.32.2 (needs mlx: macOS arm64, or Linux through the `mlx-cpu` wheels) |
+
+On vLLM's main branch the default is now `auto`, which sends many text-only models to the Rust frontend. [What changes for your model](docs/vllm-rust-frontend.md) lists the differences we measured and how to opt out.
 
 [`docs/DESIGN.md`](docs/DESIGN.md) explains how each adapter runs its engine's parser.
 
