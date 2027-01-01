@@ -165,13 +165,15 @@ Lookup exits 0 even when the status is `fail`, so scripts must read the JSON. Se
 
   | Engine | Version |
   |---|---|
-  | vLLM | 0.36.0 |
-  | vLLM Rust | 0.36.0 (Linux only; `vllm serve` uses it only with `VLLM_USE_RUST_FRONTEND=1` or `auto`; not in the committed snapshot yet) |
+  | vLLM | 0.36.0 (Python frontend, the one plain `vllm serve` uses in this version) |
+  | vLLM Rust | 0.36.0 (Rust frontend; Linux only; `vllm serve` uses it only with `VLLM_USE_RUST_FRONTEND=1` or `auto`; not in the committed snapshot yet) |
   | SGLang | 1.0.1 |
   | llama.cpp | `a25c9865` |
   | HF transformers | 5.27.1 |
   | Ollama | `7af39318` (built-in parsers) |
   | mlx-lm | 0.32.2 (needs mlx: macOS arm64, or Linux through the `mlx-cpu` wheels) |
+
+On vLLM's main branch the default is now `auto`, which sends many text-only models to the Rust frontend. [What changes for your model](docs/vllm-rust-frontend.md) lists the differences we measured and how to opt out.
 
 [`docs/DESIGN.md`](docs/DESIGN.md) explains how each adapter runs its engine's parser.
 

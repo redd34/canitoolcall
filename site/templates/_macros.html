@@ -10,6 +10,13 @@
 {% if d %}{{ "released" if d.kind == "release" else "committed" }} <time datetime="{{ d.date }}">{{ d.date }}</time>{% endif %}
 {%- endmacro %}
 
+{# Tied to the vLLM pin by a test: recheck the default when the pin moves. #}
+{% macro vllm_frontend_note() -%}
+<p class="muted">vLLM has two frontends with separate parsers. <code>vllm</code> is the Python frontend, which plain <code>vllm serve</code> uses in every release up to 0.36.0.
+<code>vllm_rust</code> is the Rust frontend, which needs <code>VLLM_USE_RUST_FRONTEND=1</code> or <code>auto</code> there. On vLLM's main branch the default is <code>auto</code>.
+<a href="https://github.com/redd34/canitoolcall/blob/main/docs/vllm-rust-frontend.md">What changes for your model</a>.</p>
+{%- endmacro %}
+
 {% macro dispute_reasons(disputed) -%}
 <ul class="disputes">
   {% for r in disputed.reasons %}

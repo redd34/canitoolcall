@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import counts_line, freshness_flag, headline, legend, version_date %}
+{% from "_macros.html" import counts_line, freshness_flag, headline, legend, version_date, vllm_frontend_note %}
 {% set fe = freshness.engines %}
 {% set attention = fe|dictsort|selectattr("1.status", "ne", "fresh")|list + fe|dictsort|selectattr("1.status", "eq", "fresh")|selectattr("1.last_attempt", "in", ["failed", "withheld"])|list %}
 {% block main %}
@@ -29,6 +29,7 @@ Select a cell for fixture evidence, expected parses and replay commands.</p>
 
 <section aria-labelledby="grid-h">
 <h2 id="grid-h">Families × engines</h2>
+{% if matrix.runs|selectattr("engine.name", "in", ["vllm", "vllm_rust"])|list %}{{ vllm_frontend_note() }}{% endif %}
 <div class="scroll" role="region" aria-labelledby="grid-h" tabindex="0">
 <table class="grid">
   <caption>Headline status, strict pass rate and case counts per family and engine version.

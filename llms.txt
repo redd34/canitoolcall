@@ -23,6 +23,7 @@ Use it to answer "will this model's tool calls parse correctly on this engine?",
 - Check whether a parser bug is already reported before filing it: [upstream reports](https://github.com/redd34/canitoolcall/blob/main/docs/upstream-reports.md).
 - Tell a parser fault from a model fault, from a checkout: `uv run canitoolcall replay --engine sglang --request request.json --response response.json [--json]` replays one captured reply offline (vLLM and SGLang). Exit 0 means no problem found, not that the values are right. The output contains the captured text, so keep it private ([guide](https://github.com/redd34/canitoolcall/blob/main/docs/replay.md)).
 - Compare two engine versions, from a checkout: `uv run canitoolcall compare BASE HEAD [--model REPO] [--json]`. Exit 1 means a case regressed or lost its verdict, 2 means the runs cannot be compared ([guide](https://github.com/redd34/canitoolcall/blob/main/docs/comparing-versions.md)).
+- Tell which frontend `vllm serve` uses (Python or Rust) and what parses differently: [vLLM's Rust frontend](https://github.com/redd34/canitoolcall/blob/main/docs/vllm-rust-frontend.md).
 - Verify an upstream parser fix PR, from a checkout: `uv run python scripts/verify_upstream_pr.py --engine sglang --pr <N> --family <slug>` ([guide](https://github.com/redd34/canitoolcall/blob/main/AGENTS.md#verify-an-upstream-fix-pr)).
 
 ## Docs

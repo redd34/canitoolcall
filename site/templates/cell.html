@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import badge, counts_line, dispute_reasons, freshness_note, headline, legend, report_link, report_note, version_date %}
+{% from "_macros.html" import badge, counts_line, dispute_reasons, freshness_note, headline, legend, report_link, report_note, version_date, vllm_frontend_note %}
 {% set fam_name = family_names.get(cell.family, cell.family) %}
 {% set page_description = "How " ~ cell.engine ~ " " ~ cell.engine_version ~ "'s own parsers handle " ~ fam_name ~ " on recorded outputs replayed offline: " ~ ("disputed" if cell.withheld else cell.status|label) ~ ", with each failing fixture, its expected parse and a repro command." %}
 {% block title %}{{ fam_name }} on {{ cell.engine }} {{ cell.engine_version }} · CanIToolCall{% endblock %}
@@ -18,6 +18,7 @@
   <span class="counts">{{ counts_line(cell.counts, cell.disputed) }}</span>
 </p>
 {{ freshness_note(cell.engine, freshness.engines.get(cell.engine), freshness.stale_after_hours, generated_at) }}
+{% if cell.engine in ["vllm", "vllm_rust"] %}{{ vllm_frontend_note() }}{% endif %}
 
 {% if models %}
 <section aria-labelledby="models-h">

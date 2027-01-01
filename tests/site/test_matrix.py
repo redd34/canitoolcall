@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from canitoolcall.adapters.vllm import VllmAdapter
 from canitoolcall.cli import EXIT_ERROR, EXIT_OK, main
 from canitoolcall.fixtures import fixtures_digest, load_fixtures
 from canitoolcall.lookup import lookup
@@ -352,6 +353,16 @@ def test_render_site(tmp_path: Path, sample_fixtures_dir: Path) -> None:
     sg = (out / cell_path("sglang", "0.5.20", "qwen3-hermes")).read_text(encoding="utf-8")
     assert "worker timed out" in sg
     assert "<code>special</code> skipped for 1 fixture(s): adapter does not expose special token ids" in cell_html
+
+
+def test_vllm_pages_name_the_frontend(tmp_path: Path, sample_fixtures_dir: Path) -> None:
+    out = tmp_path / "site"
+    render_site(_write(tmp_path, _sample_runs()), out, fixtures_dir=sample_fixtures_dir)
+    # When the pin moves, check again which frontend plain `vllm serve` uses.
+    note = f"<code>vllm serve</code> uses in every release up to {VllmAdapter.pinned_version}."
+    pages = {p.relative_to(out).as_posix(): note in p.read_text(encoding="utf-8") for p in out.glob("cells/**/*.html")}
+    assert note in (out / "index.html").read_text(encoding="utf-8")
+    assert pages and all(shown == ("/vllm/" in name) for name, shown in pages.items()), pages
 
 
 def test_digest_match_is_reported(tmp_path: Path, sample_fixtures_dir: Path) -> None:
